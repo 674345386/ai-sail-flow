@@ -8,6 +8,18 @@
 .iui-video video { display: block; width: 100%; max-height: 600px; border-radius: var(--iui-radius-lg); background: #101614; }
 .iui-video figcaption { margin-top: 8px; }
 
+.iui-pronunciation { gap: var(--iui-space-group); }
+.iui-pronunciation-word { margin: 0; }
+.iui-pronunciation-variants { list-style: none; margin: 0; padding: 0; }
+.iui-pronunciation-variant { display: grid; grid-template-columns: minmax(0, 5em) minmax(0, 1fr) auto; align-items: center; gap: var(--iui-space-inner); padding: var(--iui-space-tight) 0; }
+.iui-pronunciation-variant + .iui-pronunciation-variant { border-top: 1px solid var(--iui-border); }
+.iui-pronunciation-ipa { color: var(--iui-ink); font-size: 16px; overflow-wrap: anywhere; }
+.iui-pronunciation .iui-pronunciation-play { width: 44px; height: 44px; }
+.iui-pronunciation-play[data-playing] { color: var(--iui-ink); background: var(--iui-pressed); border-color: var(--iui-border-strong); }
+.iui-pronunciation-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--iui-space-inner); }
+.iui-pronunciation-error { color: var(--iui-danger); }
+.iui-pronunciation-error:empty { position: absolute; }
+
 /* Layout */
 .iui-col, .iui-box { display: flex; flex-direction: column; min-width: 0; }
 .iui-row { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
 import { defaultWorkspace, validateTimeline, type Project, type Asset } from '../shared/domain';
 import { sentAgentAttachmentIds } from '../shared/agent-message';
+import { PLATFORM_TOOL_PREFIXES } from '../shared/agent-tools';
 import { completeReferenceSceneTable, referenceFramesInput, referenceFramesPath, referenceFrameWindowSeconds, referenceSceneRanges, referenceSceneTableTitle, saveReferenceAnalysisInput } from '../shared/agent-video-analysis';
 import { H3_MAX_SECONDS, H3_MIN_SECONDS, OMNI_FLASH_12, OMNI_FLASH_12_SECONDS, productionCompositionInput, productionStoryboardInput, productionVideoInput, videoProductionInput } from '../shared/video-production';
 import { ffmpegSkillInput } from '../shared/ffmpeg-skill';
@@ -30,7 +31,6 @@ import { skillSelectionSchema } from '../shared/skill-assets';
 import { createLandingPageStore, registerLandingPageReadRoutes, registerLandingPageWriteRoutes, registerLandingPlaygroundRoutes } from './landing-editor';
 import { registerLocalDefaultsRoutes } from './local-defaults';
 import { agentThemeDefaultsSchema } from '../shared/agent-theme';
-import { currentWeatherInput, getCurrentWeather } from './current-weather';
 import { summarizeAgentActivity, type AgentActivities } from '../shared/agent-activity';
 import type { WorkspaceUpdate } from '../shared/workspace-updates';
 
@@ -172,12 +172,6 @@ app.use('/api/agent-internal/:id', (req, res, next) => {
   return capability.accountId ? withWorkspaceAccount(capability.accountId, next) : next();
 });
 registerSkillInternalRoutes(app, skillAgentAccess);
-app.post('/api/agent-internal/:id/weather', async (req, res) => {
-  record(req);
-  const input = currentWeatherInput.parse(req.body);
-  try { res.json(await getCurrentWeather(input)); }
-  catch { throw new HttpError(502, '暂时无法取得该地点的气象数据。'); }
-});
 function referenceVideoInfo(video: Asset) {
   const { id, name, duration, width, height, hasAudio, size, averageFrameRate, frameCount, videoCodec } = video;
   return { id, name, duration, width, height, hasAudio, size, averageFrameRate, frameCount, videoCodec };
@@ -689,7 +683,8 @@ app.post('/api/projects/:id/agent/intelligent-tool', async (req, res, next) => {
   try {
     const p = record(req);
     const { name, args } = z.object({ name: z.string().min(1).max(120), args: z.record(z.string(), z.unknown()).default({}) }).parse(req.body);
-    const tool = name.replace(/^sail_creation\//, '');
+    const prefix = PLATFORM_TOOL_PREFIXES.find(candidate => name.startsWith(candidate));
+    const tool = prefix ? name.slice(prefix.length) : name;
     if (tool === 'analyze_reference') {
       editable(p);
       if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');

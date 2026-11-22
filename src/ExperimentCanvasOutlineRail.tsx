@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 
 export type CanvasOutlineItem = {
   id: string;
@@ -8,136 +8,109 @@ export type CanvasOutlineItem = {
   maxY: number;
 };
 
+const TICK_HEIGHT = 24;
+const outlineStyle = { '--lab-outline-tick-height': `${TICK_HEIGHT}px` } as CSSProperties;
+
 export default function ExperimentCanvasOutlineRail({
   items,
   activeId,
   onSelect,
-  onWheelScroll,
 }: {
   items: CanvasOutlineItem[];
   activeId: string;
   onSelect: (id: string) => void;
-  onWheelScroll: (deltaY: number) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const zoneRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const closeTimer = useRef<number | null>(null);
-  const wheelHandlerRef = useRef(onWheelScroll);
-  wheelHandlerRef.current = onWheelScroll;
+  const railRef = useRef<HTMLDivElement>(null);
+  const settleTimer = useRef<number | undefined>(undefined);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const optionId = useId();
+  const activeIndex = Math.max(0, items.findIndex(item => item.id === activeId));
+  const cursorIndex = previewIndex !== null && items[previewIndex] ? previewIndex : activeIndex;
+  const cursorItem = items[cursorIndex];
 
-  const cancelClose = () => {
-    if (closeTimer.current !== null) {
-      window.clearTimeout(closeTimer.current);
-      closeTimer.current = null;
+  useLayoutEffect(() => {
+    setPreviewIndex(null);
+    if (railRef.current) railRef.current.scrollTop = activeIndex * TICK_HEIGHT;
+    return () => window.clearTimeout(settleTimer.current);
+  }, [activeId, activeIndex, items.length]);
+
+  const clampIndex = (index: number) => Math.min(Math.max(0, index), items.length - 1);
+  const indexAtCursor = (rail: HTMLDivElement) => clampIndex(Math.round(rail.scrollTop / TICK_HEIGHT));
+  const selectIndex = (index: number) => {
+    const item = items[index];
+    if (!item) return;
+    window.clearTimeout(settleTimer.current);
+    setPreviewIndex(null);
+    if (railRef.current) railRef.current.scrollTop = index * TICK_HEIGHT;
+    onSelect(item.id);
+  };
+  const settleScroll = (rail: HTMLDivElement) => {
+    const index = indexAtCursor(rail);
+    if (index !== activeIndex) selectIndex(index);
+    else setPreviewIndex(null);
+  };
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    let index = indexAtCursor(event.currentTarget);
+    switch (event.key) {
+      case 'ArrowUp': index -= 1; break;
+      case 'ArrowDown': index += 1; break;
+      case 'Home': index = 0; break;
+      case 'End': index = items.length - 1; break;
+      case 'Enter':
+      case ' ': break;
+      default: return;
     }
+    event.preventDefault();
+    selectIndex(clampIndex(index));
   };
 
-  const scheduleClose = () => {
-    cancelClose();
-    closeTimer.current = window.setTimeout(() => setOpen(false), 160);
-  };
-
-  useEffect(() => () => cancelClose(), []);
-
-  useEffect(() => {
-    if (!open || !listRef.current) return;
-    const activeButton = listRef.current.querySelector<HTMLButtonElement>('[aria-current="true"]');
-    activeButton?.scrollIntoView({ block: 'nearest' });
-  }, [open, activeId]);
-
-  useEffect(() => {
-    const element = zoneRef.current;
-    if (!element) return;
-    const onWheel = (event: WheelEvent) => {
-      const list = listRef.current;
-      const inList = !!(list && event.target instanceof Node && list.contains(event.target));
-      if (inList && list && list.scrollHeight > list.clientHeight + 1) {
-        event.stopPropagation();
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      const deltaY = event.deltaMode === 1
-        ? event.deltaY * 32
-        : event.deltaMode === 2
-          ? event.deltaY * 320
-          : event.deltaY;
-      if (deltaY !== 0) wheelHandlerRef.current(deltaY);
-    };
-    element.addEventListener('wheel', onWheel, { passive: false });
-    return () => element.removeEventListener('wheel', onWheel);
-  }, []);
-
-  if (!items.length) return null;
+  if (!cursorItem) return null;
 
   return (
     <div
-      ref={zoneRef}
-      className={`lab-canvas-outline-zone${open ? ' is-open' : ''}`}
-      onMouseLeave={scheduleClose}
-      aria-label="画布快速导航与滚轮滚动区"
+      className={`lab-canvas-outline-zone${previewIndex !== null ? ' is-scrolling' : ''}`}
+      style={outlineStyle}
     >
-      {open && (
-        <div
-          className="lab-canvas-outline-popover"
-          role="region"
-          aria-label="画布目录"
-          onMouseEnter={() => {
-            cancelClose();
-            setOpen(true);
-          }}
-        >
-          <div className="lab-canvas-outline-list" ref={listRef}>
-            {items.map(item => {
-              const isActive = item.id === activeId;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`lab-canvas-outline-item${isActive ? ' is-active' : ''}`}
-                  aria-current={isActive ? 'true' : undefined}
-                  title={item.title || item.label}
-                  onClick={() => onSelect(item.id)}
-                >
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      <nav
+      <div className="lab-canvas-outline-readout" aria-hidden="true">
+        <span>{cursorItem.label}</span>
+        {cursorItem.title && <strong>{cursorItem.title}</strong>}
+      </div>
+      <div
+        ref={railRef}
         className="lab-canvas-outline-rail"
-        aria-label="画布刻度导航"
-        onMouseEnter={() => {
-          cancelClose();
-          setOpen(true);
+        role="listbox"
+        tabIndex={0}
+        aria-label="画布快速导航"
+        aria-activedescendant={`${optionId}-${cursorIndex}`}
+        onKeyDown={handleKeyDown}
+        onScroll={event => {
+          const rail = event.currentTarget;
+          const index = indexAtCursor(rail);
+          setPreviewIndex(index === activeIndex ? null : index);
+          if (!('onscrollend' in rail)) {
+            window.clearTimeout(settleTimer.current);
+            settleTimer.current = window.setTimeout(() => settleScroll(rail), 140);
+          }
         }}
-        onFocus={() => {
-          cancelClose();
-          setOpen(true);
-        }}
-        onBlur={event => {
-          if (!zoneRef.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
-        }}
+        onScrollEnd={event => settleScroll(event.currentTarget)}
       >
-        {items.map(item => {
-          const isActive = item.id === activeId;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`lab-canvas-outline-tick${isActive ? ' is-active' : ''}`}
-              aria-label={item.title || item.label}
-              aria-current={isActive ? 'true' : undefined}
-              onClick={() => onSelect(item.id)}
-            >
-              <span />
-            </button>
-          );
-        })}
-      </nav>
+        {items.map((item, index) => (
+          <div
+            key={item.id}
+            id={`${optionId}-${index}`}
+            className="lab-canvas-outline-tick"
+            role="option"
+            aria-label={item.title ? `${item.label} · ${item.title}` : item.label}
+            aria-selected={index === cursorIndex}
+            onClick={() => {
+              railRef.current?.focus({ preventScroll: true });
+              selectIndex(index);
+            }}
+          >
+            <span aria-hidden="true" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

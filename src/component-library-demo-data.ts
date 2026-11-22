@@ -23,6 +23,7 @@ export const groupLabels: Record<string, string> = {
 };
 
 export const componentNotes: Record<string, string> = {
+  Pronunciation: '对照英美音标、试听发音并打开词典原声',
   Col: '纵向组织一条完整回答', Row: '把相关内容横向排列', Box: '控制尺寸、留白和背景', Grid: '排列多个候选方案或图片', Card: '归组一段信息', Carousel: '横向浏览候选内容', Popover: '点开查看来源或补充说明', Divider: '分隔内容段落', Spacer: '分配横向剩余空间',
   Title: '标题或重点数字', Text: '简短说明与富文本', Caption: '辅助说明', Label: '表单字段名称', Badge: '状态与简短事实', Link: '打开来源链接', List: '清单、步骤和时间安排', ListItem: '列表中的一个条目', Markdown: '长文、解释与结构化文字', Quote: '引用和提示', Code: '代码块与复制按钮', Math: '数学公式',
   Button: '运行前端动作或继续对话', IconButton: '紧凑的图标操作', Pressable: '让卡片、色块可以选择', Input: '文字或数字输入', TextArea: '多行输入', Select: '从较多选项中选择', SegmentedControl: '切换少量选项', Slider: '连续调整数值', Checkbox: '多选或任务勾选', RadioGroup: '单选一项', DatePicker: '选择日期', Timer: '倒计时与关联状态', Form: '把字段值交给 Agent',
@@ -61,7 +62,7 @@ export function createDemoScenarios(origin: string): DemoScenario[] {
   const budgetSource = `root = Col([Title("视频预算计算器", "lg"), Text("修改预算和单条价格，结果在当前页面直接更新。单价是演示输入。", "sm", "muted"), Form([Card([Input($budget, "总预算（元）", "number"), Slider($price, 5, 100, 5, "单条视频价格", "元"), Divider(), Caption("约可生成"), Title(@Format(@Round(@Clamp(@Default($budget, 0), 0, 1000000) / @Clamp(@Default($price, 30), 5, 100), 0)) + " 条", "3xl")], "soft"), Button("请 Agent 制定生成计划", @ToAssistant("请根据当前预算和单条价格制定视频生成计划"), "outline")])])
 $budget = 1200
 $price = 30`;
-  const weatherSource = `root = Col([Title("先确定天气查询地点", "lg"), Text("你想看哪个城市的天气？", "sm"), Form([Input($city, "城市", "text", "例如：上海"), Button("告诉 Agent 查询地点", @ToAssistant("请查询这个城市的天气"))]), Card([Badge("需要天气数据接口", "warning"), Text("当前项目尚未注册实时天气查询工具。这张表单只演示收集城市；真实温度需要工具返回，不能由界面编造。", "sm")], "soft")])
+  const weatherSource = `root = Col([Title("先确定天气查询地点", "lg"), Text("你想看哪个城市的天气？", "sm"), Form([Input($city, "城市", "text", "例如：上海"), Button("告诉 Agent 查询地点", @ToAssistant("请查询这个城市的天气"))]), Card([Text("此表单演示如何收集城市。实际天气通过 Agent 的网页搜索查询。", "sm")], "soft")])
 $city = ""`;
   const videoSource = `root = Col([Video(${JSON.stringify(video)}, "视频播放示例 · 站内已有素材", "")])`;
   return [
@@ -142,11 +143,11 @@ $city = ""`;
     },
     {
       id: 'weather', domain: 'text', title: '天气与信息补充', subtitle: '表单 + 数据依赖',
-      prompt: '今天天气如何？', answer: '需要先知道查询城市。当前应用还需要接入天气数据工具，才能展示可信的实时温度。',
+      prompt: '今天天气如何？', answer: '你想查哪个城市？确定地点后，我会搜索并注明天气来源。',
       kind: 'intelligent', components: ['Form', 'Input', 'Button', 'Card'], source: weatherSource, tools: [publish('天气查询地点', weatherSource)],
       trigger: '缺少城市时，Agent 可以发布澄清表单；有了天气数据后，再组合天气展示界面。',
       interaction: '填写城市后提交，@ToAssistant 会把城市字段一起交回 Agent。',
-      dependency: '天气界面与天气数据源是两件事。当前工具清单里没有实时天气查询工具。',
+      dependency: '查询实际天气需要 Agent 的网页搜索能力。',
     },
     {
       id: 'diagram', domain: 'text', title: '可交互原理图', subtitle: '原生 SVG 绘图',

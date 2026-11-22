@@ -5,8 +5,9 @@ import { agentPanelId, htmlPageTitle, parseAgentAnswer } from '../shared/agent-a
 import type { AgentMessage } from '../shared/agent-message';
 import type { AgentImage } from '../shared/domain';
 import { demoProject } from '../shared/demo';
-import { groupAgentMedia } from '../src/agentMediaTimeline';
+import { groupAgentDeliverables, groupAgentMedia } from '../src/agentMediaTimeline';
 import { collectAgentArtifacts } from '../src/intelligent-ui/AgentArtifacts';
+import { AgentChatDeliverables } from '../src/intelligent-ui/AgentChatDeliverables';
 import { AgentConversationText } from '../src/intelligent-ui/AgentConversationText';
 import { SandboxedHtml } from '../src/intelligent-ui/components/html-view';
 import { isValidIntelligentUIProgram } from '../src/intelligent-ui/library';
@@ -60,6 +61,13 @@ const messages: AgentMessage[] = [
 const generatedImages: AgentImage[] = [firstImage, secondImage].map(url => ({
   id: url, url, prompt: '生成图片', referenceIds: [], status: 'completed', createdAt: '2026-11-06T18:00:01Z',
 }));
+const imageGroup = groupAgentDeliverables(messages, generatedImages.slice(0, 1), []).deliverablesByMessage.get('result');
+assert(imageGroup);
+const imageDeliverableMarkup = renderToStaticMarkup(createElement(AgentChatDeliverables, {
+  group: imageGroup, onOpenArtifact: () => {},
+}));
+const imageBadge = imageDeliverableMarkup.match(/<span class="iua-deliv-badge is-primary">(.*?)<\/span>/)?.[1];
+assert.match(imageBadge ?? '', /\blucide-image\b.*图像产物/, 'the image deliverable badge uses the image icon');
 const { mediaByMessage, imageUrlsByMessage } = groupAgentMedia(messages, generatedImages, []);
 assert.deepEqual(mediaByMessage.get('result')?.map(item => item.value.url), [firstImage, secondImage], 'each distinct image keeps its artifact preview');
 const renderReply = (index: number) => renderToStaticMarkup(createElement(AgentConversationText, {

@@ -1,3 +1,4 @@
+import { PLATFORM_TOOL_SERVER_NAME } from '../../shared/agent-tools';
 import { capabilityEvolutionArticle } from './capabilityEvolutionArticle';
 
 export type ResearchIllustration = { src: string; alt: string; caption: string; width: number; height: number };
@@ -80,7 +81,7 @@ AI Creative Lab 的做法，是把对话、工具调用、可视化组件与创�
       },
       body: `在现有实现中，应用服务通过 JSON-RPC 与 Codex App Server 的标准输入、输出通信，完成会话创建或恢复、轮次启动与中断。创意拥有自己的会话与消息记录；页面离开后，任务状态仍由服务端维护。
 
-创作能力经 sail_creation MCP 工具暴露，包括读取创意、分析参考视频、生成图片与视频、更新画布组件和发布交互界面。应用负责把工具调用连接到真实的项目状态与生成任务，而不是把一段描述当成已经完成的产物。
+创作能力经 ${PLATFORM_TOOL_SERVER_NAME} MCP 工具暴露，包括读取创意、分析参考视频、生成图片与视频、更新画布组件和发布交互界面。应用负责把工具调用连接到真实的项目状态与生成任务，而不是把一段描述当成已经完成的产物。
 
 一次完整的循环可以分为五步：
 

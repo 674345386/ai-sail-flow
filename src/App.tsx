@@ -1,16 +1,18 @@
 import { DEFAULT_IMAGE_MODEL, IMAGE_MODELS } from '../shared/image-generation-options';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from 'react';
-import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Check, ChevronRight, Clapperboard, FolderOpen, Grid2X2, ImagePlus, Info, ListChecks, LoaderCircle, Mail, MessageCirclePlus, Package, Settings, ShieldCheck, Sparkles, UserRound, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Check, ChevronRight, Clapperboard, FolderOpen, Grid2X2, ImagePlus, Info, ListChecks, LoaderCircle, MessageCirclePlus, Package, Settings, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { defaultWorkspace, type Project, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { api } from './api';
 import { promptMediaKind } from '../shared/prompt-media';
 import { useAgentTheme } from './intelligent-ui/useAgentTheme';
 import { AgentThemePicker } from './intelligent-ui/AgentThemePicker';
 import { authDisplayName, authEmail, authErrorMessage, authRedirectUrl, initialAuthState, publicAuthRequired, syncPublicServerSession, supabase, loadAuthAvailability, unknownAuthAvailability, validEmail, validEmailCode, withAuthTimeout, readAuthCallback, clearAuthCallback, type AuthAvailability, type SailAuthState } from './auth';
+import AccountMenu from './AccountMenu';
 import AuthDialog from './AuthDialog';
 import WelcomeProfileDialog from './WelcomeProfileDialog';
-import { isNewUserFirstLogin, needsProfileSetup, useProfileAvatar, useProfileBloub } from './userProfile';
-import { BloubAvatar } from './bloub/BloubAvatar';
+import { isNewUserFirstLogin, needsProfileSetup, saveUserProfile, useProfileAvatar, useProfileBloub } from './userProfile';
+import { COLORS, SHAPES } from './bloub/bot/skins';
+import { EXPRESSIONS } from './bloub/bot/expressions';
 import AssetLibrary, { MediaLibraryPage } from './AssetLibrary';
 import { SkillAssetPicker } from './SkillAssetCenter';
 import type { SkillSelection } from '../shared/skill-assets';
@@ -59,16 +61,19 @@ function SidebarToggleIcon({ expanded }: { expanded: boolean }) {
     {expanded ? <rect x="5.5" y="5.5" width="4" height="13" rx="1" fill="currentColor" stroke="none" /> : <path d="M9 3.5v17" />}
   </svg>;
 }
-type OrganizationDialog = { kind: 'project-new' | 'project-edit' | 'creative-new' | 'creative-edit'; parentId: string; title: string };
+type OrganizationDialog = { kind: 'project-new' | 'project-edit' | 'creative-new' | 'creative-edit'; parentId: string; title: string; parentLocked?: boolean };
 function OrganizationForm({ dialog, groups, busy, error, onSubmit, onClose }: { dialog: OrganizationDialog; groups: WorkspaceProject[]; busy: boolean; error: string; onSubmit: (title: string, parentId: string, skills: SkillSelection[]) => void; onClose: () => void }) {
   const [title, setTitle] = useState(dialog.title);
-  const [parentId, setParentId] = useState(dialog.parentId);
+  const [selectedParentId, setSelectedParentId] = useState(dialog.parentId);
   const [skills, setSkills] = useState<SkillSelection[]>([]);
   const creative = dialog.kind.startsWith('creative');
+  const parentId = dialog.parentLocked ? dialog.parentId : selectedParentId;
+  const lockedParent = dialog.parentLocked ? groups.find(group => group.id === parentId) : undefined;
   const heading = { 'project-new': '新建工作空间', 'project-edit': '重命名工作空间', 'creative-new': '新建创意', 'creative-edit': '编辑创意' }[dialog.kind];
   return <Modal title={heading} onClose={onClose}><form onSubmit={event => { event.preventDefault(); onSubmit(title.trim(), parentId, skills); }}>
     <p className="modal-description">{creative ? '每个创意独立保存参考素材、镜头拆解、Prompt 与生成结果。' : '工作空间用于归类相关创意，例如“夏装”。一个工作空间可以包含多个创意。'}</p>
-    {creative && <Field label="所属工作空间"><select className="input" value={parentId} disabled={busy} onChange={event => setParentId(event.target.value)}>{groups.map(group => <option key={group.id} value={group.id}>{group.title}</option>)}</select></Field>}
+    {lockedParent && <div className="field"><span className="field-label">所属工作空间</span><span style={{ overflowWrap: 'anywhere' }}>{lockedParent.title}</span></div>}
+    {creative && !dialog.parentLocked && <Field label="所属工作空间"><select className="input" value={selectedParentId} disabled={busy} onChange={event => setSelectedParentId(event.target.value)}>{groups.map(group => <option key={group.id} value={group.id}>{group.title}</option>)}</select></Field>}
     <Field label={creative ? '创意名称' : '工作空间名称'}><Input autoFocus required maxLength={120} value={title} disabled={busy} placeholder={creative ? '例如：色卡夏装换装上、青少年夏装' : '例如：夏装'} onChange={event => setTitle(event.target.value)} /></Field>
     {dialog.kind === 'creative-new' && <SkillAssetPicker value={skills} onChange={setSkills} disabled={busy} />}
     {error && <p className="field-error" role="alert">{error}</p>}
@@ -123,6 +128,7 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileEditing, setProfileEditing] = useState(false);
   const [profileSetupPrompt, setProfileSetupPrompt] = useState(false);
+  const [shufflingBloub, setShufflingBloub] = useState(false);
   const accountAvatar = useProfileAvatar(auth.user);
   const accountBloub = useProfileBloub(auth.user);
   const profileWelcomeOpen = auth.initialized && !!auth.user && (profileEditing || (profileSetupPrompt && !showLanding && !!project && needsProfileSetup(auth.user)));
@@ -357,9 +363,14 @@ export default function App() {
     setShowGenerationTasks(false);
     setSidebarOpen(false);
   });
-  const newProject = (parentId = current.current?.parentProjectId || projectGroups[0]?.id || '') => {
+  const openNewCreative = (fixedParentId?: string) => {
     setError('');
-    setOrganizationDialog({ kind: 'creative-new', parentId, title: '' });
+    setOrganizationDialog({
+      kind: 'creative-new',
+      parentId: fixedParentId ?? (current.current?.parentProjectId || projectGroups[0]?.id || ''),
+      title: '',
+      parentLocked: fixedParentId !== undefined,
+    });
   };
   const submitOrganization = (title: string, parentId: string, skills: SkillSelection[] = []) => perform('正在保存', async () => {
     if (!organizationDialog) return;
@@ -507,9 +518,26 @@ export default function App() {
   useUrlSync({ path: viewRoute ? routePath(viewRoute) : '', title: viewTitle, ready: routeReady && workspaceVisible, paused: !!busy && !showLanding && !showGenerationTasks, onRoute: applyRoute });
 
   const L = useDict(LANDING);
-  const accountName = authDisplayName(auth.user);
-  const profileName = accountName && accountName !== authEmail(auth.user) ? accountName : '';
-  const profileDialog = profileWelcomeOpen && auth.user ? <WelcomeProfileDialog key={auth.user.id} user={auth.user} avatarUrl={accountAvatar} firstRun={profileSetupPrompt && needsProfileSetup(auth.user)} onCancel={() => { setProfileEditing(false); setProfileSetupPrompt(false); }} onComplete={user => {
+  const profileDialogTheme = showLanding ? 'dark' : agentTheme.chatTheme === 'studio-white' ? 'light' : 'dark';
+  const shuffleAccountBloub = async () => {
+    if (!auth.user || shufflingBloub || auth.busy) return;
+    setShufflingBloub(true);
+    try {
+      const nextBloub = {
+        shape: SHAPES[Math.floor(Math.random() * SHAPES.length)]!.id,
+        color: COLORS[Math.floor(Math.random() * COLORS.length)]!.id,
+        expression: EXPRESSIONS[Math.floor(Math.random() * EXPRESSIONS.length)]!.id,
+      };
+      const updated = await saveUserProfile(auth.user, authDisplayName(auth.user), { kind: 'bloub', bloub: nextBloub });
+      setAuth(current => current.user?.id === updated.id ? { ...current, user: updated, session: current.session ? { ...current.session, user: updated } : null } : current);
+      setNotice('已为你更换新的 Bloub 头像');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '更换头像失败，请稍后重试。');
+    } finally {
+      setShufflingBloub(false);
+    }
+  };
+  const profileDialog = profileWelcomeOpen && auth.user ? <WelcomeProfileDialog key={auth.user.id} user={auth.user} avatarUrl={accountAvatar} firstRun={profileSetupPrompt && needsProfileSetup(auth.user)} theme={profileDialogTheme} onCancel={() => { setProfileEditing(false); setProfileSetupPrompt(false); }} onComplete={user => {
     setAuth(current => current.user?.id === user.id ? { ...current, user, session: current.session ? { ...current.session, user } : null } : current);
     setProfileEditing(false); setProfileSetupPrompt(false); setAuthOpen(false); setShowLanding(false);
   }} /> : null;
@@ -534,10 +562,7 @@ export default function App() {
       </nav>
       <div className="landing-social">
         <LanguageSwitch />
-        <button type="button" className="landing-account" onClick={openAuth} title={profileName || undefined}>
-          {auth.user ? (accountBloub ? <BloubAvatar size={26} shape={accountBloub.shape} color={accountBloub.color} expression={accountBloub.expression} framed frozenAt={0} /> : <img src={accountAvatar} alt="" />) : <UserRound size={16} aria-hidden="true" />}
-          <span>{auth.user ? profileName || L.nav.account : L.nav.signIn}</span>
-        </button>
+        <AccountMenu variant="landing" theme="dark" user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel={L.nav.signIn} onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onSignOut={() => { void signOut(); }} />
       </div>
     </header>
     <LandingPromptHero onStart={startAgentEntry} busy={!!busy || pendingAgentPrompt !== null} error={error || bootError} />
@@ -574,17 +599,17 @@ export default function App() {
         setShowLanding(true);
         window.scrollTo(0, 0);
       }}><span className="brand-compact" aria-hidden="true">CL</span><div className="brand-icon"><img src="/assets/brand/sail-mark-dark.svg" alt="" width={40} height={40} /></div><div><strong>AI Creative Lab</strong><span>跨境内容工作台</span></div><Badge>V1</Badge></a><button className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button></div>
-      <button type="button" className="sidebar-new-session" aria-label="新建会话" title="新建会话" disabled={!!busy} onClick={() => newProject()}><MessageCirclePlus size={18} strokeWidth={1.7} aria-hidden="true" /><span>New Session</span></button>
+      <button type="button" className="sidebar-new-session" aria-label="新建会话" title="新建会话" disabled={!!busy} onClick={() => openNewCreative()}><MessageCirclePlus size={18} strokeWidth={1.7} aria-hidden="true" /><span>New Session</span></button>
       <div className="workspace-picker" title={defaultWorkspace.title}><span className="workspace-avatar workspace-brand-avatar"><AnimatedBrandMark /></span><span>{defaultWorkspace.title}<small>工作空间与创意</small></span></div>
       <button type="button" className={`nav-item sidebar-media-button ${showMediaLibrary ? 'active' : ''}`} aria-label="所有媒体" title="所有媒体" aria-pressed={showMediaLibrary} disabled={!!busy} onClick={() => { setShowGenerationTasks(false); setShowMediaLibrary(true); setSidebarOpen(false); }}><Grid2X2 size={18} /><span>所有媒体</span></button>
       <button type="button" className={`nav-item sidebar-generation-button ${showGenerationTasks ? 'active' : ''}`} aria-label="任务进度" title="任务进度" aria-pressed={showGenerationTasks} onClick={openGenerationTasks}><ListChecks size={18} /><span>任务进度</span></button>
       <a href="/research" className="nav-item sidebar-research-button" title="Research" aria-label="Research"><BookOpen size={18} /><span>Research</span></a>
       <ProjectNavigation collapsed={sidebarIsCollapsed} onExpand={() => { setSidebarCollapsed(false); }} onSearch={() => setSearchPaletteOpen(true)} groups={projectGroups} creatives={projects} currentId={showGenerationTasks ? '' : project.id} currentParentId={project.parentProjectId} busy={!!busy} running={running} showArchived={showArchived} onShowArchived={setShowArchived}
         agentActivities={agentActivity.activities} unreadIds={agentActivity.unreadIds}
-        onNewProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onRenameProject={editParentProject} onNewCreative={parentId => newProject(parentId)} onSelect={switchProject} onArchive={setProjectArchived} />
+        onNewProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onRenameProject={editParentProject} onNewCreative={openNewCreative} onSelect={switchProject} onArchive={setProjectArchived} />
       <div className="sidebar-footer-row"><AgentThemePicker theme={agentTheme} backgroundControlsOpen={backgroundControlsOpen} onOpenBackgroundControls={() => { setBackgroundControlsOpen(true); setSidebarOpen(false); }} /><button className="sidebar-config" title="配置" aria-label="配置" onClick={openConfiguration}><Settings size={16} /><span>配置</span></button></div>
     </aside>
-    {searchPaletteOpen && <WorkspaceSearchPalette creatives={projects} groups={projectGroups} busy={!!busy} onChoose={id => { setShowArchived(false); void switchProject(id); }} onCreateCreative={() => { setError(''); newProject(); }} onCreateProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onClose={() => setSearchPaletteOpen(false)} />}
+    {searchPaletteOpen && <WorkspaceSearchPalette creatives={projects} groups={projectGroups} busy={!!busy} onChoose={id => { setShowArchived(false); void switchProject(id); }} onCreateCreative={openNewCreative} onCreateProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onClose={() => setSearchPaletteOpen(false)} />}
     <div className="main-shell">
       <header className={`topbar ${chatBackground ? 'agent-shell-surface intelligent-ui-surface' : shellThemeClass}`} data-theme={shellTheme} data-region-background={chatBackground ? 'on' : undefined} style={chatBackground ? agentTheme.backgroundStyle : undefined}><div className="topbar-leading"><button className="icon-btn sidebar-toggle mobile-menu" aria-label={sidebarOpen ? '关闭导航' : '打开导航'} title={sidebarOpen ? '关闭导航' : '打开导航'} aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(!sidebarOpen)}><SidebarToggleIcon expanded={sidebarOpen} /></button><span className="topbar-leading-divider" aria-hidden="true" /><div className="breadcrumbs">{showGenerationTasks ? <><ListChecks size={16} /><span>{defaultWorkspace.title}</span><ChevronRight size={14} /><span className="breadcrumb-current">任务进度</span></> : <><FolderOpen size={16} /><span>{defaultWorkspace.title}</span><ChevronRight size={14} /><button className="breadcrumb-project" onClick={() => parentProject && editParentProject(parentProject)} disabled={!!busy} title="重命名工作空间">{parentProject?.title || '默认项目'}</button><ChevronRight size={14} /><button className="breadcrumb-current breadcrumb-creative" onClick={editCreative} disabled={disabled} title="编辑创意名称与所属工作空间">{project.title}</button></>}</div></div><div className="topbar-actions">
         {agentConversationVisible && taskAssetSummary?.projectId === project.id && <button type="button" className="btn small topbar-task-assets" title="当前任务素材" aria-label="当前任务素材" aria-expanded={taskAssetsProjectId === project.id} aria-controls="iua-task-assets" onClick={() => setTaskAssetsProjectId(current => current === project.id ? null : project.id)}>
@@ -593,7 +618,7 @@ export default function App() {
         <button type="button" className="btn small topbar-assets" disabled={disabled} onClick={() => openAssetLibrary()} title="素材库" aria-label="素材库"><FolderOpen size={15} /><span>素材库</span></button>
         <span className="topbar-divider" />
         <LanguageSwitch />
-        <button className="account-chip" onClick={openAuth}><span>{auth.user ? (accountBloub ? <BloubAvatar size={24} shape={accountBloub.shape} color={accountBloub.color} expression={accountBloub.expression} framed frozenAt={0} /> : <img src={accountAvatar} alt="" />) : (accountBloub ? <BloubAvatar size={24} shape={accountBloub.shape} color={accountBloub.color} expression={accountBloub.expression} framed frozenAt={0} /> : <Mail size={14} />)}</span>{auth.user ? authDisplayName(auth.user) : '登录'}</button>
+        <AccountMenu variant="workspace" theme={studioWhiteShell ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={openConfiguration} onSignOut={() => { void signOut(); }} />
       </div></header>
       <main className={showGenerationTasks ? 'generation-workspace-main' : showMediaLibrary ? 'media-workspace-main' : 'canvas-workspace-main'}>
         {showGenerationTasks ? <GenerationTasks theme={shellTheme} busy={!!busy} onOpenCreative={id => { void switchProject(id); }} /> : showMediaLibrary ? <MediaLibraryPage user={auth.user} onSelect={item => openAssetLibrary(item)} onUpload={() => openAssetLibrary()} onSignIn={openAuth} /> : <>

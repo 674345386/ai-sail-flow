@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
 
 // Answer the MCP handshake before loading the tool schemas and their dependencies.
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -9,7 +10,7 @@ input.on('line', line => { void (async () => {
     id = message.id;
     if (id === undefined) return;
     let result: unknown;
-    if (message.method === 'initialize') result = { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'sail-creation', version: '1.0.0' } };
+    if (message.method === 'initialize') result = { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: PLATFORM_TOOL_SERVER_NAME, version: '1.0.0' } };
     else if (message.method === 'tools/list') {
       const { tools } = await import('./creative-agent-tools');
       result = { tools };

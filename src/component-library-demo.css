@@ -12,7 +12,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 button, a { touch-action: manipulation; }
 a { color: inherit; }
 .lab-app { --lab-ink: #23372d; --lab-muted: #77827b; --lab-border: #dce2da; --lab-green: #256c4f; max-width: 1600px; margin: 0 auto; padding: 0 40px; font-size: 13px; line-height: 1.6; }
-.lab-app button { color: inherit; }
+.lab-app button:not(:where(.lab-compare-surface button)) { color: inherit; }
 .lab-header { display: flex; justify-content: space-between; align-items: center; min-height: 84px; border-bottom: 1px solid var(--lab-border); }
 .lab-brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none; }
 .lab-brand > span:first-child { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid #b7c7b8; border-radius: 9px; background: #edf2e9; }

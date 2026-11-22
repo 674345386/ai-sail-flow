@@ -145,7 +145,6 @@
   .lab-media-canvas .lab-inspector { top: 9px; right: 9px; bottom: 110px; width: min(300px, calc(100% - 18px)); }
   .lab-media-canvas .lab-toolbar-actions { gap: 3px; }
   .lab-media-canvas .lab-toolbar-popover > summary { min-width: 29px; padding-inline: 6px; }
-  .lab-media-canvas .lab-footer > span:last-child { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lab-media-canvas .react-flow__edge.animated path { animation: none; }

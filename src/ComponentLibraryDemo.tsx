@@ -1,10 +1,11 @@
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowDown, ArrowLeft, ArrowRight, BookOpen, Box, Check, ChevronRight, Code2, Copy, Film, Image as ImageIcon, Layers3, MessageSquare, MousePointer2, Play, RotateCcw, Search, SlidersHorizontal, Terminal, Text, Workflow, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, BookOpen, Box, Check, ChevronRight, Code2, Columns2, Copy, Film, Image as ImageIcon, Layers3, MessageSquare, MousePointer2, Play, RotateCcw, Search, SlidersHorizontal, Terminal, Text, Workflow, X } from 'lucide-react';
 import AgentCanvasUI from './AgentCanvasUI';
+import ComponentPreviewBoundary from './ComponentPreviewBoundary';
 import { baseComponents, baseComponentGroups, library as intelligentLibrary } from './intelligent-ui/library';
 import { functions as intelligentFunctions } from './intelligent-ui/functions';
 import { runLibraryAction } from './intelligent-ui/actions';
@@ -22,6 +23,7 @@ import './intelligent-ui/components/components.css';
 import './intelligent-ui/components/map/map.css';
 import './component-library-demo.css';
 
+const ComponentComparison = lazy(() => import('./component-comparison/ComponentComparison'));
 const scenarios = createDemoScenarios(location.origin);
 const allPrograms = [...programs, ...toolPrograms, ...compositionPrograms];
 const domains = [{ id: 'video', label: '视频与画布', icon: Film }, { id: 'image', label: '图片生成', icon: ImageIcon }, { id: 'text', label: '文字与交互', icon: MessageSquare }] as const;
@@ -32,14 +34,8 @@ function canvasFor(scenario: DemoScenario): CanvasComponent[] {
   return scenario.canvas ? [{ ...scenario.canvas, id: `demo-${scenario.canvas.kind}`, createdAt: '2026-11-04T00:00:00Z', updatedAt: new Date().toISOString() }] : [];
 }
 
-class PreviewBoundary extends Component<{ children: ReactNode }, { error: string }> {
-  state = { error: '' };
-  static getDerivedStateFromError(error: Error) { return { error: error.message }; }
-  render() { return this.state.error ? <div className="lab-preview-error"><strong>这个示例未能渲染</strong><p>{this.state.error}</p><p>可以切换其他示例，或刷新后重试。</p></div> : this.props.children; }
-}
-
 function ComponentLibraryDemo() {
-  const [mode, setMode] = useState<'scenarios' | 'catalog' | 'gallery'>('scenarios');
+  const [mode, setMode] = useState<'comparison' | 'scenarios' | 'catalog' | 'gallery'>('comparison');
   const [scenarioId, setScenarioId] = useState('camera');
   const scenario = scenarios.find(item => item.id === scenarioId)!;
   const [stage, setStage] = useState(3);
@@ -111,11 +107,12 @@ function ComponentLibraryDemo() {
       <a className="lab-back" href="/"><ArrowLeft size={14} />返回工作区</a>
     </header>
     <div className="lab-intro">
-      <div><p className="lab-eyebrow">COMPONENTS · INTENT · ACTION</p><h1>组件，如何被触发。</h1><p>从一句话到一个界面。查看真实组件、试用交互，再看 Agent 是怎样把它们带到右侧的。</p></div>
-      <div className="lab-counts"><div><strong>{baseComponents.length}</strong><span>原生组件</span></div><div><strong>3</strong><span>画布扩展</span></div><div><strong>{intelligentFunctions.length}</strong><span>响应式函数</span></div></div>
+      <div><h1>组件实验室</h1><p>对照组件库、试用交互、保存选型，也可以查看 Agent 如何将组件带到工作区。</p></div>
+      <div className="lab-counts"><div><strong>{baseComponents.length}</strong><span>Intelligent UI 组件</span></div><div><strong>3</strong><span>画布扩展</span></div><div><strong>{intelligentFunctions.length}</strong><span>响应式函数</span></div></div>
     </div>
     <div className="lab-toolbar">
       <nav className="lab-mode-tabs" aria-label="示范页视图">
+        <button type="button" aria-pressed={mode === 'comparison'} className={mode === 'comparison' ? 'active' : ''} onClick={() => setMode('comparison')}><Columns2 size={16} />组件对照</button>
         <button type="button" aria-selected={mode === 'scenarios'} className={mode === 'scenarios' ? 'active' : ''} onClick={() => setMode('scenarios')}><Workflow size={16} />场景与触发</button>
         <button type="button" aria-selected={mode === 'catalog'} className={mode === 'catalog' ? 'active' : ''} onClick={() => setMode('catalog')}><Box size={16} />全部组件</button>
         <button type="button" aria-selected={mode === 'gallery'} className={mode === 'gallery' ? 'active' : ''} onClick={() => setMode('gallery')}><BookOpen size={16} />上游原生示例</button>
@@ -123,7 +120,7 @@ function ComponentLibraryDemo() {
       <span className="lab-demo-note"><span />真实组件 · 预设流程 · 不调用生成服务</span>
     </div>
 
-    {mode === 'catalog' ? <main className="lab-catalog">
+    {mode === 'comparison' ? <Suspense fallback={<main className="lab-catalog" role="status">正在加载组件对照…</main>}><ComponentComparison /></Suspense> : mode === 'catalog' ? <main className="lab-catalog">
       <div className="lab-section-heading"><div><p className="lab-eyebrow">REGISTERED COMPONENTS</p><h2>当前支持的组件</h2><p>目录来自项目实际注册的库。点击名称，打开它所在的真实交互示例。</p></div><label className="lab-search"><Search size={16} /><input aria-label="搜索组件" placeholder="搜索组件或用途…" value={search} onChange={event => setSearch(event.target.value)} /></label></div>
       <section className="lab-custom-catalog"><div><span className="lab-badge custom">AI Creative Lab 扩展</span><h3>视频业务中的专业控制器</h3><p>通过 show_canvas_component 发布，参数进入当前创意。</p></div><div>{scenarios.filter(item => item.kind === 'canvas').map(item => <button type="button" key={item.id} onClick={() => chooseScenario(item)}><SlidersHorizontal size={17} /><span><strong>{item.components[0]}</strong><small>{item.title} · kind={item.canvas?.kind}</small></span><ArrowRight size={16} /></button>)}</div></section>
       <div className="lab-catalog-grid">{filteredGroups.map(group => <section className="lab-catalog-group" key={group.name}><header><h3>{groupLabels[group.name]}</h3><span>{group.components.length}</span></header>{group.components.map(name => <button type="button" key={name} onClick={() => openComponentExample(name)}><span><code>{name}</code><small>{componentNotes[name]}</small></span><ChevronRight size={14} /></button>)}</section>)}</div>
@@ -145,9 +142,9 @@ function ComponentLibraryDemo() {
 
         <section className="lab-preview-panel">
           <header className="lab-preview-header"><div><span className="lab-eyebrow">{isGallery ? 'COMPONENT PREVIEW' : '02 / RESULT'}</span><h2>{isGallery ? galleryName : scenario.kind === 'canvas' ? '视频画布 · 动态控制器' : scenario.kind === 'plain' ? '文字回答' : 'Agent UI · 结果预览'}</h2></div><div className="lab-preview-tabs"><button type="button" aria-pressed={previewTab === 'preview'} className={previewTab === 'preview' ? 'active' : ''} onClick={() => setPreviewTab('preview')}>效果</button><button type="button" aria-pressed={previewTab === 'source'} className={previewTab === 'source' ? 'active' : ''} onClick={() => setPreviewTab('source')}><Code2 size={13} />{!isGallery && scenario.kind === 'canvas' ? '参数' : '代码'}</button></div></header>
-          {previewTab === 'source' ? <div className="lab-source"><button type="button" onClick={() => void copy(shownSource)}><Copy size={14} />复制</button><pre><code>{shownSource || '本例直接返回普通文字，不调用界面工具。'}</code></pre></div> : <><PreviewBoundary key={`${mode}:${scenarioId}:${galleryId}:${run}`}>
+          {previewTab === 'source' ? <div className="lab-source"><button type="button" onClick={() => void copy(shownSource)}><Copy size={14} />复制</button><pre><code>{shownSource || '本例直接返回普通文字，不调用界面工具。'}</code></pre></div> : <><ComponentPreviewBoundary key={`${mode}:${scenarioId}:${galleryId}:${run}`}>
             {isGallery ? <div className="lab-native-preview intelligent-ui-surface" data-theme="light"><Renderer response={gallerySource} library={intelligentLibrary} toolProvider={demoTools} onAction={onAction} /></div> : stage < 3 ? <div className="lab-preview-wait"><div className="lab-preview-skeleton" /><p>Agent {stage < 2 ? '正在整理参数' : '正在发布界面'}…</p></div> : scenario.kind === 'canvas' ? <div className="lab-canvas-preview"><div className="lab-canvas-base"><span className="lab-canvas-label"><Film size={13} />示例视频画布</span><div className="lab-frame"><img src="/assets/landing/workflow-merchant-daylight.webp" alt="作为视频画布背景的商家示例画面" /><span>当前片段 <i>00:00 / 00:10</i></span></div><div className="lab-flow-nodes"><span>参考素材</span><ArrowDown size={18} /><span>分镜与 Prompt</span><ArrowDown size={18} /><span>生成视频</span></div><small>演示画布 · 参数仅保存在本页</small></div><AgentCanvasUI panelsOnly components={canvas} grids={demoGrids} onUpdate={updateCanvas} onClose={id => { setCanvas(current => current.filter(item => item.id !== id)); setActionLog(current => ['关闭组件（演示） DELETE /canvas-components/:id', ...current].slice(0, 5)); }} onDraft={text => { setDraft(text); flash('参数已填入下方演示聊天草稿。'); }} />{!canvas.length && <button type="button" className="lab-reopen" onClick={() => setCanvas(canvasFor(scenario))}><RotateCcw size={14} />重新打开控制器</button>}</div> : scenario.kind === 'plain' ? <div className="lab-plain-preview"><Text size={32} strokeWidth={1.2} /><h3>这类回答可以直接用文字。</h3><p>左侧已经给出完整解释，无需额外的专业组件。右侧只显示生成的交互界面。</p><span className="lab-badge neutral">没有调用 show_intelligent_ui</span></div> : <div className="lab-native-preview intelligent-ui-surface" data-theme="light"><Renderer response={scenario.source || ''} library={intelligentLibrary} toolProvider={demoTools} onAction={onAction} /></div>}
-          </PreviewBoundary></>}
+          </ComponentPreviewBoundary></>}
           <footer className="lab-preview-footer"><span className={`lab-badge ${!isGallery && scenario.kind === 'canvas' ? 'custom' : 'native'}`}>{isGallery ? 'Open Intelligent UI' : scenario.kind === 'canvas' ? 'AI Creative Lab 自定义扩展' : scenario.kind === 'plain' ? '普通聊天' : 'Open Intelligent UI'}</span><span>{isGallery ? '可操作的上游示例' : scenario.components.join(' · ') || 'Markdown 文字'}</span></footer>
         </section>
 

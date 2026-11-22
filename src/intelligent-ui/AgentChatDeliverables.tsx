@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, FileText, Film, Image as ImageIcon, LayoutDashboard, Maximize2, Play, Sparkles, X } from 'lucide-react';
+import { ExternalLink, LayoutDashboard, Maximize2, Play, Sparkles, X } from 'lucide-react';
 import type { AgentDeliverable, MessageDeliverableGroup } from '../agentMediaTimeline';
 import type { AgentAnswerPanel } from '../../shared/agent-answer';
+import { AgentArtifactIcon } from './AgentArtifacts';
 
 function DeliverableStatus({ item }: { item: AgentDeliverable }) {
   return <div className="iua-deliv-status" role="status">
@@ -22,7 +23,7 @@ function DeliverableMedia({ item, onExpand }: { item: AgentDeliverable; onExpand
     return <video key={item.id} src={item.url} poster={item.thumbnail} controls playsInline preload="metadata" aria-label={item.title} />;
   }
   return <div className="iua-deliv-text-card">
-    <FileText size={20} aria-hidden="true" />
+    <AgentArtifactIcon kind={item.kind} size={20} />
     <span>{item.title}</span>
   </div>;
 }
@@ -35,10 +36,7 @@ function StripThumb({ item, index, active, onSelect, onOpenRight }: {
   return <div className={`iua-deliv-thumb${active ? ' is-active' : ''}${isPrimary ? ' is-primary' : ''}`}>
     <button type="button" className="iua-deliv-thumb-select" aria-pressed={active} onClick={onSelect} title={item.title}>
       <span className="iua-deliv-thumb-cover">
-        {item.thumbnail ? <img src={item.thumbnail} alt="" loading="lazy" />
-          : item.kind === 'video' ? <Film size={16} aria-hidden="true" />
-            : item.kind === 'image' ? <ImageIcon size={16} aria-hidden="true" />
-              : <FileText size={16} aria-hidden="true" />}
+        {item.thumbnail ? <img src={item.thumbnail} alt="" loading="lazy" /> : <AgentArtifactIcon kind={item.kind} size={16} />}
         {item.kind === 'video' && <span className="iua-deliv-play-dot" aria-hidden="true"><Play size={10} fill="currentColor" /></span>}
         <span className="iua-deliv-thumb-role">{isPrimary ? '主' : String(index).padStart(2, '0')}</span>
       </span>
@@ -95,7 +93,7 @@ export function AgentChatDeliverables({
     {!showParallel && active && <header className="iua-deliv-header">
       <div className="iua-deliv-title">
         <span className={`iua-deliv-badge is-${active.role}`}>
-          {active.role === 'primary' && <Sparkles size={11} aria-hidden="true" />}
+          {active.role === 'primary' && <AgentArtifactIcon kind={active.kind} size={11} />}
           {active.badge}
         </span>
         <strong title={active.title}>{active.title}</strong>
@@ -197,7 +195,7 @@ export function AgentChatDeliverables({
               title={item.title}
               onClick={() => item.url && item.kind !== 'text' ? setLightboxItem(item) : onOpenArtifact(item.artifactId)}
             >
-              {item.kind === 'image' ? <ImageIcon size={12} aria-hidden="true" /> : item.kind === 'video' ? <Film size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
+              <AgentArtifactIcon kind={item.kind} size={12} />
               <span>{item.title}</span>
               {item.meta && <small>{item.meta}</small>}
             </button>

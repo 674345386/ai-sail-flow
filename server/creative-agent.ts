@@ -6,9 +6,10 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { dataDir, getProject, saveProject } from './store';
 import { createWorkspaceCapabilities, workspaceDirectory, workspacePath, workspaceResource, workspaceUploadPath } from './workspace-storage';
-import { agentAttachmentContext, agentAttachmentDescription, agentMessageAttachments, sentAgentAttachmentIds, type AgentMessage, type AgentMessageImage } from '../shared/agent-message';
-import { createAgentWork, finishAgentWork, recordAgentWork } from '../shared/agent-work';
+import { agentAttachmentContext, agentAttachmentDescription, agentMessageAttachments, sentAgentAttachmentIds, type AgentMessage, type AgentMessageImage, type AgentWorkStepKind } from '../shared/agent-message';
+import { appendAgentWorkDetail, createAgentWork, finishAgentWork, recordAgentWork, updateAgentWorkStep, type AgentWorkStepMeta } from '../shared/agent-work';
 import { AGENT_MODELS } from '../shared/agent-models';
+import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
 import { agentProvider, agentProviderArgs, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode } from './agent-provider';
 import { canvasComponentInput, type CanvasComponent, type CanvasComponentInput } from '../shared/agent-canvas-ui';
 import type { AgentState } from '../shared/intelligent-ui';
@@ -247,7 +248,7 @@ class AppServerClient {
     this.proc.stdin.on('error', error => this.fail(error));
     this.proc.on('exit', () => this.fail(new Error('Codex app server 已退出。')));
     // Cold SQLite initialization on the shared host can exceed the normal RPC timeout.
-    this.ready = this.request('initialize', { clientInfo: { name: 'sail_creation', title: 'AI Creative Lab Agent', version: '0.1.0' } }, 120_000).then(() => {
+    this.ready = this.request('initialize', { clientInfo: { name: PLATFORM_TOOL_SERVER_NAME, title: 'AI Creative Lab Agent', version: '0.1.0' } }, 120_000).then(() => {
       this.proc.stdin.write(`${JSON.stringify({ method: 'initialized', params: {} })}\n`);
       this.initialized = true;
     }).catch(error => {
@@ -306,7 +307,7 @@ class AppServerClient {
 const threadStartupTimeoutMs = 100_000;
 
 function configFor(id: string, nativeReference: boolean) {
-  return { mcp_servers: { sail_creation: {
+  return { mcp_servers: { [PLATFORM_TOOL_SERVER_NAME]: {
     command: process.execPath,
     args: ['--import', import.meta.resolve('tsx'), path.join(process.cwd(), 'server/creative-agent-mcp.ts')],
     env: { SOP_AGENT_PROJECT_ID: id, SOP_AGENT_INTERNAL_TOKEN: agentCapabilities.issue(id), SOP_AGENT_INTERNAL_URL: `http://127.0.0.1:${process.env.SOP_PORT || '4317'}` },
@@ -318,7 +319,6 @@ function configFor(id: string, nativeReference: boolean) {
 }
 
 const workToolLabels: Record<string, string> = {
-  get_current_weather: '查询实时天气',
   discover_experiment_methods: '寻找创作方法', read_experiment_method: '阅读方法与运行条件',
   get_creative: '读取创意素材', analyze_reference: '读取参考视频画面', save_reference_analysis: '保存场景表与分镜',
   save_video_production: '保存视频制作方案', build_video_storyboard: '生成制作故事板',
@@ -334,9 +334,73 @@ const workToolLabels: Record<string, string> = {
 const submittingTurn = '正在提交本轮请求…';
 const waitingForAgent = '正在等待 Agent 响应…';
 
-function reportAgentProgress(id: string, state: AgentState, activity: string) {
+type WireItem = {
+  id?: string;
+  type?: string;
+  tool?: string;
+  query?: string;
+  url?: string;
+  command?: string | string[];
+  text?: string;
+  phase?: AgentMessage['phase'];
+  arguments?: unknown;
+  action?: { type?: string; query?: string; url?: string };
+  summary?: (string | { text?: string })[];
+  content?: ({ type?: string; text?: string } | string)[];
+  changes?: { path?: string }[];
+};
+
+function extractWireText(parts?: (string | { type?: string; text?: string })[]) {
+  if (!Array.isArray(parts)) return '';
+  return parts.map(part => typeof part === 'string' ? part : part?.text || '').filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function summarizeToolArguments(args: unknown): string | undefined {
+  if (typeof args === 'string') {
+    const trimmed = args.trim();
+    if (!trimmed) return undefined;
+    try { return summarizeToolArguments(JSON.parse(trimmed)); } catch { return trimmed.slice(0, 140); }
+  }
+  if (!args || typeof args !== 'object') return undefined;
+  const record = args as Record<string, unknown>;
+  const preferredKeys = ['query', 'q', 'url', 'city', 'location', 'title', 'prompt', 'name', 'skill', 'path', 'filename', 'action', 'mode'];
+  for (const key of preferredKeys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 140);
+  }
+  for (const value of Object.values(record)) {
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 140);
+  }
+  return undefined;
+}
+
+function describeWireItem(item?: WireItem): { activity: string; kind: AgentWorkStepKind; detail?: string } {
+  if (!item) return { activity: '正在思考…', kind: 'think' };
+  if (item.type === 'webSearch') {
+    const targetUrl = item.action?.url || item.url;
+    if (targetUrl) return { activity: '正在读取网页…', kind: 'fetch', detail: targetUrl };
+    return { activity: '正在查询资料…', kind: 'search', detail: item.query || item.action?.query };
+  }
+  if (item.type === 'mcpToolCall') {
+    const label = workToolLabels[item.tool || ''] || item.tool || '执行创作工具';
+    return { activity: `${label}…`, kind: 'tool', detail: summarizeToolArguments(item.arguments) };
+  }
+  if (item.type === 'commandExecution') {
+    const cmd = Array.isArray(item.command) ? item.command.join(' ') : item.command;
+    return { activity: '正在执行命令…', kind: 'command', detail: cmd?.trim().slice(0, 140) };
+  }
+  if (item.type === 'fileChange') {
+    const paths = item.changes?.map(change => change.path).filter(Boolean).join(', ');
+    return { activity: '正在更新文件…', kind: 'tool', detail: paths?.slice(0, 140) };
+  }
+  if (item.type === 'agentMessage') return { activity: '正在生成回答…', kind: 'reply' };
+  const reasoningText = extractWireText(item.summary) || extractWireText(item.content) || item.text;
+  return { activity: '正在思考…', kind: 'think', detail: reasoningText || undefined };
+}
+
+function reportAgentProgress(id: string, state: AgentState, activity: string, meta?: AgentWorkStepMeta) {
   state.activity = activity;
-  recordAgentWork(state.messages, activity);
+  recordAgentWork(state.messages, activity, meta);
   events.emit(id, state);
 }
 
@@ -379,13 +443,24 @@ function onNotification(id: string, message: Wire) {
   if (message.method === 'turn/started' && state.status === 'running') {
     const turnId = (params.turn as { id?: string } | undefined)?.id;
     if (turnId && turnId !== referenceVideoWork.get(id)?.continuedFrom) state.turnId = turnId;
-    if (state.activity === submittingTurn) reportAgentProgress(id, state, waitingForAgent);
+    if (state.activity === submittingTurn) reportAgentProgress(id, state, waitingForAgent, { kind: 'status' });
   }
   if (message.method === 'item/started') {
-    const item = params.item as { type?: string; tool?: string } | undefined;
+    const item = params.item as WireItem | undefined;
     if (item?.type === 'userMessage') return;
-    const activity = item?.type === 'webSearch' ? '正在查询资料…' : item?.type === 'mcpToolCall' ? `${workToolLabels[item.tool || ''] || '执行创作工具'}…` : item?.type === 'agentMessage' ? '正在生成回答…' : '正在思考…';
-    reportAgentProgress(id, state, activity);
+    const described = describeWireItem(item);
+    reportAgentProgress(id, state, described.activity, { kind: described.kind, detail: described.detail, itemId: item?.id });
+  }
+  if ((message.method === 'item/reasoning/summaryTextDelta' || message.method === 'item/reasoning/textDelta') && typeof params.delta === 'string') {
+    const itemId = String(params.itemId || 'reasoning');
+    if (appendAgentWorkDetail(state.messages, itemId, params.delta, { label: '正在思考…', kind: 'think' })) {
+      events.emit(id, state);
+    }
+  }
+  if (message.method === 'item/mcpToolCall/progress' && typeof params.message === 'string' && params.itemId) {
+    if (updateAgentWorkStep(state.messages, String(params.itemId), { detail: params.message })) {
+      events.emit(id, state);
+    }
   }
   if (message.method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
     let item = state.messages.find(entry => entry.itemId === params.itemId);
@@ -394,13 +469,18 @@ function onNotification(id: string, message: Wire) {
     events.emit(id, state);
   }
   if (message.method === 'item/completed') {
-    const item = params.item as { id?: string; type?: string; text?: string; phase?: AgentMessage['phase']; content?: { type: string; text?: string }[] } | undefined;
+    const item = params.item as WireItem | undefined;
     if (item?.type === 'agentMessage') {
-      const text = item.text || item.content?.filter(part => part.type === 'text').map(part => part.text || '').join('') || '';
+      const text = item.text || item.content?.filter((part): part is { type?: string; text?: string } => typeof part !== 'string' && part.type === 'text').map(part => part.text || '').join('') || '';
       const existing = state.messages.find(entry => entry.itemId === item.id);
       if (text && existing) { existing.text = text; existing.phase = item.phase; }
       else if (text) state.messages.push({ id: randomUUID(), itemId: item.id, role: 'assistant', phase: item.phase, text, createdAt: new Date().toISOString() });
       save(id);
+    } else if (item?.id && item.type !== 'userMessage') {
+      const described = describeWireItem(item);
+      if (updateAgentWorkStep(state.messages, item.id, { kind: described.kind, detail: described.detail })) {
+        events.emit(id, state);
+      }
     }
   }
   if (message.method === 'turn/completed') {
@@ -535,7 +615,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     const upgrade = !!state.threadId && state.instructionsVersion !== instructionsVersion;
     if (!state.threadId || upgrade) {
       reportAgentProgress(id, state, '正在创建会话…');
-      const started = await client.call('thread/start', { model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, serviceName: 'sail_creation', developerInstructions, config: configFor(id, !!referenceWork) }, threadStartupTimeoutMs);
+      const started = await client.call('thread/start', { model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, serviceName: PLATFORM_TOOL_SERVER_NAME, developerInstructions, config: configFor(id, !!referenceWork) }, threadStartupTimeoutMs);
       if (!started.thread?.id) throw new Error('无法创建 Codex 对话。');
       if (upgrade) state.previousThreadId = state.threadId;
       state.threadId = started.thread.id;

@@ -1,7 +1,16 @@
-import type { AgentMessage, AgentWork } from './agent-message';
+import type { AgentMessage, AgentWork, AgentWorkStep, AgentWorkStepKind } from './agent-message';
+
+export type AgentWorkStepMeta = {
+  at?: string;
+  kind?: AgentWorkStepKind;
+  detail?: string;
+  itemId?: string;
+};
+
+const MAX_STEP_DETAIL_LENGTH = 500;
 
 export function createAgentWork(at = new Date().toISOString()): AgentWork {
-  return { startedAt: at, status: 'running', steps: [{ at, label: '已接收请求' }] };
+  return { startedAt: at, status: 'running', steps: [{ at, label: '已接收请求', kind: 'status' }] };
 }
 
 function activeWork(messages: AgentMessage[]) {
@@ -10,11 +19,79 @@ function activeWork(messages: AgentMessage[]) {
   }
 }
 
-export function recordAgentWork(messages: AgentMessage[], label: string, at = new Date().toISOString()) {
+function normalizeDetail(text?: string) {
+  if (!text) return undefined;
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  return cleaned ? cleaned.slice(0, MAX_STEP_DETAIL_LENGTH) : undefined;
+}
+
+export function recordAgentWork(messages: AgentMessage[], label: string, meta?: string | AgentWorkStepMeta) {
   const work = activeWork(messages);
-  if (!work || work.steps.at(-1)?.label === label) return;
-  work.steps.push({ at, label });
+  if (!work) return;
+  const options: AgentWorkStepMeta = typeof meta === 'string' ? { at: meta } : meta || {};
+  const at = options.at || new Date().toISOString();
+  const detail = normalizeDetail(options.detail);
+  const last = work.steps.at(-1);
+  if (options.itemId && last?.itemId === options.itemId) {
+    last.label = label;
+    if (options.kind) last.kind = options.kind;
+    if (detail) last.detail = detail;
+    return;
+  }
+  if (last && last.label === label && (last.detail || '') === (detail || '') && !options.itemId) return;
+  const step: AgentWorkStep = {
+    at,
+    label,
+    ...(options.kind ? { kind: options.kind } : {}),
+    ...(detail ? { detail } : {}),
+    ...(options.itemId ? { itemId: options.itemId } : {}),
+  };
+  work.steps.push(step);
   if (work.steps.length > 100) work.steps.splice(1, work.steps.length - 100);
+}
+
+export function appendAgentWorkDetail(
+  messages: AgentMessage[],
+  itemId: string,
+  delta: string,
+  fallback?: { label: string; kind: AgentWorkStepKind },
+) {
+  const work = activeWork(messages);
+  if (!work || !delta) return false;
+  let step: AgentWorkStep | undefined;
+  for (let i = work.steps.length - 1; i >= 0; i--) {
+    if (work.steps[i].itemId === itemId) { step = work.steps[i]; break; }
+  }
+  if (!step) {
+    if (!fallback) return false;
+    step = { at: new Date().toISOString(), label: fallback.label, kind: fallback.kind, itemId, detail: '' };
+    work.steps.push(step);
+    if (work.steps.length > 100) work.steps.splice(1, work.steps.length - 100);
+  }
+  const combined = `${step.detail || ''}${delta}`.replace(/\s+/g, ' ');
+  step.detail = combined.length > MAX_STEP_DETAIL_LENGTH
+    ? combined.slice(-MAX_STEP_DETAIL_LENGTH)
+    : combined;
+  return true;
+}
+
+export function updateAgentWorkStep(
+  messages: AgentMessage[],
+  itemId: string,
+  patch: { label?: string; detail?: string; kind?: AgentWorkStepKind },
+) {
+  const work = activeWork(messages);
+  if (!work || !itemId) return false;
+  for (let i = work.steps.length - 1; i >= 0; i--) {
+    const step = work.steps[i];
+    if (step.itemId !== itemId) continue;
+    if (patch.label) step.label = patch.label;
+    if (patch.kind) step.kind = patch.kind;
+    const detail = normalizeDetail(patch.detail);
+    if (detail) step.detail = detail;
+    return true;
+  }
+  return false;
 }
 
 export function finishAgentWork(messages: AgentMessage[], status: Exclude<AgentWork['status'], 'running'>, at = new Date().toISOString()) {
@@ -38,7 +115,7 @@ export function agentWorkHistory(messages: AgentMessage[], running: boolean): Ma
       const work = result.get(request.id)!;
       const start = Date.parse(work.startedAt), reply = Date.parse(message.createdAt);
       if (Number.isFinite(start) && Number.isFinite(reply) && reply >= start && (!work.finishedAt || reply >= Date.parse(work.finishedAt))) work.finishedAt = message.createdAt;
-      if (message.phase === 'commentary') work.steps.push({ at: message.createdAt, label: message.text });
+      if (message.phase === 'commentary') work.steps.push({ at: message.createdAt, label: message.text, kind: 'think' });
     }
   }
   if (request && !request.work && running) {

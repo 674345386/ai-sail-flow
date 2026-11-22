@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Background, BackgroundVariant, Handle, MiniMap, Position, ReactFlow, applyNodeChanges, type Node, type NodeProps, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
+import { Background, BackgroundVariant, Handle, MiniMap, Position, ReactFlow, applyNodeChanges, type Node, type NodeProps, type NodeChange, type OnMove, type ReactFlowInstance } from '@xyflow/react';
 import { AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookOpen, Boxes, Check, CheckCheck, ChevronDown, Clapperboard, Code2, Ellipsis, ExternalLink, FileText, Film, FlaskConical, GitBranch, GitFork as Github, Image, Layers, LayoutGrid, Link2, LoaderCircle, Map as MapIcon, Maximize2, Minus, Play, Plus, Save, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Workflow, X, XCircle } from 'lucide-react';
 import type { Project } from '../shared/domain';
 import { activeExperimentMethod, assetRoleLabels, assetRoles, emptyExperiment, normalizeExperimentGraph, experimentKindLabels, experimentRecipes, experimentStatusLabels, type AssetRole, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
@@ -115,6 +115,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const viewportElement = useRef<HTMLDivElement>(null), previewDialog = useRef<HTMLDialogElement>(null);
   const canvasActions = useRef({ menu: (_id: string, _point: { x: number; y: number }) => {}, size: (_id: string, _width: number, _height: number) => {}, resize: (_id: string, _width: number, _ratio: number, _position: { x: number; y: number }) => {} });
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
+  const fittingOutline = useRef(false);
   const busy = working || disabled;
   const dirty = !!selected && Object.entries(draft).some(([key, value]) => selected[key as keyof Draft] !== value);
   const conflict = !!selected && selected.revision !== editRevision;
@@ -143,8 +144,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         const entries = turnCanvas.items.filter(item => item.turnId === turn.id);
         const minY = entries.length ? Math.min(...entries.map(item => item.position.y)) : 0;
         const maxY = entries.length ? Math.max(...entries.map(item => item.position.y + (item.role === 'heading' ? 72 : item.width / Math.max(item.ratio, 0.2) + 78))) : minY + 360;
-        const label = turn.title ? `Turn ${turn.index} · ${turn.title}` : `Turn ${turn.index}`;
-        return { id: turn.id, label, title: label, minY, maxY };
+        return { id: turn.id, label: `Turn ${turn.index}`, title: turn.title, minY, maxY };
       });
     }
     const visibleNodes = (plan && related ? graph.nodes.filter(node => related.has(node.id)) : graph.nodes)
@@ -152,8 +152,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       .sort((a, b) => (a.position.y - b.position.y) || (a.position.x - b.position.x));
     return visibleNodes.map(node => ({
       id: node.id,
-      label: node.title || experimentKindLabels[node.kind],
-      title: `${experimentKindLabels[node.kind]} · ${node.title || node.id}`,
+      label: experimentKindLabels[node.kind],
+      title: node.title || node.id,
       minY: node.position.y,
       maxY: node.position.y + 260,
     }));
@@ -178,25 +178,26 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     else setActiveViewportOutlineId(current => current === matched!.id ? current : matched!.id);
   }, [outlineItems, turnMode]);
   const handleOutlineSelect = useCallback((id: string) => {
-    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
-    if (turnMode) {
-      const turn = turnCanvas.turns.find(item => item.id === id);
-      if (!turn) return;
-      setActiveTurnId(id); setSelectedId(undefined); setSelectedInstance(''); setDrawer(null);
-      void flow.current?.fitView({ nodes: turn.nodeIds.map(nodeId => ({ id: nodeId })), padding: .12, minZoom: .65, maxZoom: 1, duration });
-      return;
-    }
-    setActiveViewportOutlineId(id);
-    void flow.current?.fitView({ nodes: [{ id }], padding: .45, minZoom: .65, maxZoom: 1, duration });
-  }, [turnMode, turnCanvas.turns]);
-  const handleOutlineWheelScroll = useCallback((deltaY: number) => {
+    const turn = turnMode ? turnCanvas.turns.find(item => item.id === id) : undefined;
+    if (turnMode && !turn) return;
+    if (turn) setActiveTurnId(id);
+    else setActiveViewportOutlineId(id);
+    setSelectedId(undefined);
+    setSelectedInstance('');
+    setDrawer(null);
     const instance = flow.current;
     if (!instance) return;
-    const viewport = instance.getViewport();
-    const nextViewport = { x: viewport.x, y: viewport.y - deltaY, zoom: viewport.zoom };
-    void instance.setViewport(nextViewport, { duration: 0 });
-    syncOutlineFromViewport(nextViewport);
-  }, [syncOutlineFromViewport]);
+    fittingOutline.current = true;
+    void instance.fitView({ nodes: (turn?.nodeIds || [id]).map(nodeId => ({ id: nodeId })), padding: turn ? .12 : .45, minZoom: .65, maxZoom: 1, duration: 0 });
+  }, [turnMode, turnCanvas.turns]);
+  const handleCanvasMove: OnMove = (event, viewport) => {
+    if (event || !fittingOutline.current) syncOutlineFromViewport(viewport);
+  };
+  const handleCanvasMoveEnd: OnMove = (event, viewport) => {
+    setCanvasZoom(viewport.zoom);
+    handleCanvasMove(event, viewport);
+    fittingOutline.current = false;
+  };
   useEffect(() => {
     if (turnMode) {
       setNodes(previous => turnCanvas.items.map(entry => {
@@ -421,7 +422,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         </WorkbenchPopover>
       </div>
     </header>
-    {view === 'execution' && turnMode ? <div className="lab-plan-navigation lab-turn-navigation"><nav aria-label="尝试轮次">{turnCanvas.turns.map(turn => <button type="button" key={turn.id} aria-pressed={activeTurnId === turn.id} title={`Turn ${turn.index} · ${turn.title}`} onClick={() => { setActiveTurnId(turn.id); setSelectedId(undefined); setSelectedInstance(''); setDrawer(null); void flow.current?.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: .12, minZoom: .65, maxZoom: 1, duration: 0 }); }}><span>Turn {turn.index}</span><small>{turn.title}</small></button>)}</nav></div> : view === 'execution' && !!graph.plans?.length && <div className="lab-plan-navigation">
+    {view === 'execution' && turnMode ? <div className="lab-plan-navigation lab-turn-navigation"><nav aria-label="尝试轮次">{turnCanvas.turns.map(turn => <button type="button" key={turn.id} aria-pressed={activeOutlineId === turn.id} title={`Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id)}><span>Turn {turn.index}</span><small>{turn.title}</small></button>)}</nav></div> : view === 'execution' && !!graph.plans?.length && <div className="lab-plan-navigation">
       <nav aria-label="制作方案"><button type="button" aria-pressed={!plan} onClick={() => setPlanId('')}>全部节点</button>{graph.plans.map(item => <button type="button" key={item.id} title={item.goal || item.title} aria-pressed={item.id === planId} onClick={() => { setPlanId(item.id); setSelectedId(undefined); }}>{item.adopted ? <Check size={13} /> : <GitBranch size={13} />}<span>{item.title}</span></button>)}</nav>
       <div className="lab-plan-actions">{plan && <button type="button" title={plan.goal || '方案详情'} aria-label="方案详情" onClick={() => setDrawer('plan')}><FileText size={13} /><span>方案详情</span></button>}<button type="button" aria-label="比较方案" title="比较方案" onClick={() => setDrawer('compare')}><GitBranch size={13} /><span>比较方案</span></button></div>
     </div>}
@@ -484,7 +485,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
             if (turnCanvas.turns.find(turn => turn.id === target.turnId)?.runId) { setNotice('这一轮已有执行记录。点击输出节点的 +，创建备选做法后再连接素材。'); return; }
             void connectFrom(source.canonicalId || source.item.sourceId || source.item.id, target.stepId).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。'));
           }}
-          nodesDraggable={!busy} nodesConnectable={!busy} panOnDrag onMove={(_, viewport) => syncOutlineFromViewport(viewport)} onMoveEnd={(_, viewport) => { setCanvasZoom(viewport.zoom); syncOutlineFromViewport(viewport); }} colorMode={theme === 'dark' ? 'dark' : 'light'} connectionLineStyle={{ stroke: 'var(--lab-accent)', strokeWidth: 1.8 }} edgesReconnectable={false} deleteKeyCode={null} minZoom={0.2} maxZoom={1.5} fitView={!turnMode} defaultViewport={{ x: 60, y: 40, zoom: .85 }} fitViewOptions={{ padding: 0.18, maxZoom: 1 }} proOptions={{ hideAttribution: true }}
+          nodesDraggable={!busy} nodesConnectable={!busy} panOnDrag onMove={handleCanvasMove} onMoveEnd={handleCanvasMoveEnd} colorMode={theme === 'dark' ? 'dark' : 'light'} connectionLineStyle={{ stroke: 'var(--lab-accent)', strokeWidth: 1.8 }} edgesReconnectable={false} deleteKeyCode={null} minZoom={0.2} maxZoom={1.5} fitView={!turnMode} defaultViewport={{ x: 60, y: 40, zoom: .85 }} fitViewOptions={{ padding: 0.18, maxZoom: 1 }} proOptions={{ hideAttribution: true }}
         >
           <Background variant={BackgroundVariant.Dots} gap={theme === 'studio-white' ? 20 : 22} size={theme === 'studio-white' ? 1 : .7} color="var(--lab-dot)" bgColor="var(--lab-bg)" />
           {minimapOpen && <MiniMap<FlowNode> pannable zoomable nodeColor="var(--lab-minimap-node)" bgColor="var(--lab-paper)" maskColor="var(--lab-minimap-mask)" />}
@@ -509,10 +510,9 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
             items={outlineItems}
             activeId={activeOutlineId}
             onSelect={handleOutlineSelect}
-            onWheelScroll={handleOutlineWheelScroll}
           />
         )}
-        {!!graph.nodes.length && <div className="lab-canvas-hint">拖动画布平移 · 右侧滚轮上下滚动 · 拖动节点移动 · 拖动 + 连接</div>}
+        {!!graph.nodes.length && <div className="lab-canvas-hint">拖动画布平移 · 右侧滚轮切换{turnMode ? '轮次' : '节点'} · 拖动节点移动 · 拖动 + 连接</div>}
         {nextMenu && <div className="lab-next-menu" style={{ left: nextMenu.left, top: nextMenu.top }} role="region" aria-label="选择下一步"><header><strong>下一步做什么</strong><button type="button" aria-label="关闭下一步菜单" onClick={() => setNextMenu(null)}><X size={13} /></button></header>
           <button type="button" disabled={busy} onClick={() => proposeFromNode(nextMenu.id)}><Sparkles size={17} /><span>发起新一轮路线提案<small>让 Agent 基于此产物探索多种往下做法</small></span></button>
           <button type="button" disabled={busy || !models.some(model => model.kind === 'image') || graph.nodes.find(node => node.id === nextMenu.id)?.mediaType === 'video'} onClick={() => void nextFrom(nextMenu.id, 'image')}><Image size={17} /><span>继续创作图片<small>带入当前图片与输入关系</small></span></button>
@@ -589,6 +589,9 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       </aside>}
     </div>}
     {previewNode?.url && <dialog className="lab-media-preview-dialog" ref={previewDialog} onCancel={event => { event.preventDefault(); setPreviewId(undefined); }} onClick={event => { if (event.target === event.currentTarget) { const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) setPreviewId(undefined); } }}><header><div><strong>{previewNode.title}</strong><span>关闭后返回原画布位置</span></div><a href={previewNode.url} target="_blank" rel="noreferrer" aria-label="打开原始素材"><ExternalLink size={15} /></a><button type="button" aria-label="关闭素材预览" onClick={() => setPreviewId(undefined)}><X size={18} /></button></header>{previewNode.mediaType === 'video' ? <video src={previewNode.url} controls playsInline preload="metadata" /> : <img src={previewNode.url} alt={previewNode.title} />}</dialog>}
-    <footer className="lab-footer"><span><span className="lab-live-dot" />{working ? '正在保存…' : dirty || methodDirty ? '当前节点或方法有未保存的修改' : '与当前创意一起保存'}</span><span>{graph.nodes.length ? '方案 → 步骤 → 方法 + 输入 → 独立产物' : 'Agent 自由探索 · 画布记录关系'}</span></footer>
+    {(working || dirty || methodDirty) && <footer className="lab-footer">
+      <span className="lab-live-dot" aria-hidden="true" />
+      {working ? '正在保存…' : '当前节点或方法有未保存的修改'}
+    </footer>}
   </section>;
 }

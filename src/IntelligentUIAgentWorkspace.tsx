@@ -12,6 +12,7 @@ import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-acti
 import type { AgentState } from '../shared/intelligent-ui';
 import { agentPanelId, htmlPageTitle, parseAgentAnswer, type AgentAnswerPanel } from '../shared/agent-answer';
 import { AGENT_MODELS, DEFAULT_AGENT_MODEL } from '../shared/agent-models';
+import { PLATFORM_TOOL_PREFIXES } from '../shared/agent-tools';
 import { AGENT_ADAPTATIONS, normalizeAgentAdaptation, type AgentAdaptation } from '../shared/agent-adaptation';
 import { AGENT_PRESENTATIONS, normalizeAgentPresentation, type AgentPresentation } from '../shared/agent-presentation';
 import { api } from './api';
@@ -299,7 +300,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   };
   const tools = useMemo(() => Object.fromEntries(
     ['get_creative', 'discover_experiment_methods', 'read_experiment_method', 'show_intelligent_ui', 'show_canvas_component', 'analyze_reference', 'save_video_production', 'build_video_storyboard', 'compose_video', 'ffmpeg_skill', 'generate_image', 'generate_video', 'generate_minimax_video', 'generate_first_last_frame_video', 'recover_video', 'edit_grid_prompt', 'generate_grid_video', 'update_experiment', 'import_experiment_skill', 'bind_experiment_source'].flatMap(name =>
-      [name, `sail_creation/${name}`].map(alias => [alias, (args: Record<string, unknown>) => api(`/api/projects/${project.id}/agent/intelligent-tool`, { method: 'POST', body: JSON.stringify({ name, args }) })]),
+      [name, ...PLATFORM_TOOL_PREFIXES.map(prefix => `${prefix}${name}`)].map(alias => [alias, (args: Record<string, unknown>) => api(`/api/projects/${project.id}/agent/intelligent-tool`, { method: 'POST', body: JSON.stringify({ name, args }) })]),
     ),
   ), [project.id]);
   const latestUser = messages.filter(message => message.role === 'user').at(-1);

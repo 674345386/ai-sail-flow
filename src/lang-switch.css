@@ -28,14 +28,29 @@
 .landing-nav .landing-account > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lang-switch-button:focus-visible, .lang-switch-menu button:focus-visible { outline: 2px solid #d9a46a; outline-offset: 2px; }
 .lang-switch-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; min-width: 150px; margin: 0; padding: 6px; list-style: none; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; background: rgba(18,18,20,.92); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 18px 50px rgba(0,0,0,.5); }
-.landing-nav .landing-social .lang-switch-menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: #e9e8e4; text-align: left; cursor: pointer; }
+.landing-nav .landing-social .lang-switch-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #e9e8e4;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
 .landing-nav .landing-social .lang-switch-menu button:hover { background: rgba(255,255,255,.08); }
 .lang-switch-menu [aria-selected="true"] button { color: #fff; font-weight: 600; }
 /* Keep the open menu above the background-config pill. */
 .landing-page > .landing-nav:has(.lang-switch.is-open) { z-index: 50; }
 @media (max-width: 680px) {
   .landing-nav .landing-social :is(.lang-switch-button, .landing-account) { padding-inline: 9px; }
-  .landing-nav .landing-social .landing-account { max-width: min(144px, 26vw); }
 }
 @media (max-width: 400px) {
   .landing-nav .landing-social .lang-switch-button > span { display: none; }

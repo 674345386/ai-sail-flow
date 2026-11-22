@@ -47,6 +47,11 @@ function Field({ label, children: content }: { label?: string; children: ReactNo
   );
 }
 
+// Generated panels sometimes pass a string in the optional full-width slot.
+const blockSchema = z.union([z.boolean(), z.string()]).optional();
+const isFullWidth = (value: z.infer<typeof blockSchema>) =>
+  value === true || (typeof value === "string" && value.trim().toLowerCase() === "true");
+
 // Actions
 export const Button = defineComponent({
   name: "Button",
@@ -58,9 +63,9 @@ export const Button = defineComponent({
     size: z.enum(["sm", "md", "lg"]).optional(),
     icon: z.string().optional(),
     disabled: z.boolean().optional(),
-    block: z.boolean().optional(),
+    block: blockSchema,
   }),
-  description: "icon is a lucide name.",
+  description: "icon is a lucide name. For full width, set block to the unquoted boolean true.",
   component: ({ props }) => {
     const run = useRunAction();
     const streaming = useIsStreaming();
@@ -73,7 +78,7 @@ export const Button = defineComponent({
           `iui-button-${props.variant ?? "solid"}`,
           props.color && props.color !== "primary" && `iui-button-${props.color}`,
           `iui-button-${props.size ?? "md"}`,
-          props.block && "iui-block",
+          isFullWidth(props.block) && "iui-block",
         )}
         disabled={!!props.disabled || streaming}
         onClick={() => run(label, props.action, true)}
@@ -262,13 +267,13 @@ export const Select = defineComponent({
 
 export const SegmentedControl = defineComponent({
   name: "SegmentedControl",
-  props: z.object({ value: reactive(z.string()), options, block: z.boolean().optional() }),
-  description: "2 to 4 short choices in a row.",
+  props: z.object({ value: reactive(z.string()), options, block: blockSchema }),
+  description: "2 to 4 short choices in a row. For full width, set block to the unquoted boolean true.",
   component: function SegmentedView({ props, statementId }) {
     const field = useStateField(useFieldName(undefined, statementId), props.value);
     const value = field.value == null ? "" : String(field.value);
     return (
-      <div className={cx("iui-segmented", props.block && "iui-block")} role="radiogroup">
+      <div className={cx("iui-segmented", isFullWidth(props.block) && "iui-block")} role="radiogroup">
         {optionList(props.options).map((o, i) => (
           <button
             key={`${o.value}-${i}`}

@@ -24,6 +24,16 @@ Provider 设置集中在 `server/agent-provider.ts`，只通过启动参数传�
 
 参考视频分析跟随当前创意所选的 Agent 模型。专用 Codex 目录避免创作 Agent 继承开发者的其它插件和 MCP 工具。公网默认关闭 Agent 内部体验；只在单用户内部环境配置 `SOP_AGENT_ENABLED=true` 和独立的 `SOP_AGENT_CODEX_HOME` 后开放。
 
+连接 DeepSeek 官方 API 时，平台默认启用 Codex Alpha Search 的实时搜索，所有创意会话共用此服务端配置。天气等公开信息通过网页搜索查询。设置 `SOP_AGENT_WEB_SEARCH_ENABLED=false` 并重启应用可关闭。搜索和网页读取按 DeepSeek 的成功请求计费。本地启动配置可用 `node --import tsx scripts/agent-search-check.ts` 核验。 [DeepSeek 接入文档](https://api-docs.deepseek.com/quick_start/agent_integrations/codex/#web-search)
+
+| 关键配置 | 线上影响 |
+| --- | --- |
+| `SOP_REQUIRE_AUTH` | 公网按账号隔离数据。Agent 使用只读沙箱，关闭命令联网、Shell、程序化创作和宿主技能扫描。网页搜索及业务工具通过各自的服务端接口调用。 |
+| `SOP_AGENT_ENABLED`、`SOP_AGENT_CODEX_HOME` | 公网 Agent 需要显式启用和专用 Codex 目录。自定义 Provider 按账号分配 Codex 目录，平台内置技能由应用复制到该目录。 |
+| `SOP_AGENT_MODEL_CATALOG`、`SOP_AGENT_EFFORT` | 模型目录声明图片输入、上下文大小和可选推理强度。会话指定的强度需要模型目录支持。`supports_search_tool` 控制查找可用工具。 |
+| `platform_tools` MCP | 创意、素材、媒体生成和实验台操作由平台工具提供。该 MCP 是 Agent 的启动依赖，握手超时为 45 秒，工具调用超时为 650 秒。 |
+| 会话指令版本 | 指令变化会为旧会话建立新模型上下文。页面保留历史，模型最多带入最近 16 条消息、每条最多 2,000 字符且合计最多 16,000 字符。 |
+
 创作 Agent 的视频复刻分析共五档，依次为快速看风格、分段拆结构、逐镜头拆解、逐帧和声音对齐、复刻制作方案。五档共用本地抽帧和原片时间码，升级时补查所需证据。完整拆解保存可编辑镜头、分镜网格和「视频复刻 · 场景表」。只制作指定场景时，沿用已有分析并按目标片段取证。逐帧核对可测量短窗口音轨能量，具体鼓点、口播和音效需听辨确认。
 
 需要 Node.js 22.12+（推荐 24）、npm、FFmpeg / ffprobe。

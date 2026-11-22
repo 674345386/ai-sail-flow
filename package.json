@@ -12,11 +12,13 @@
     "check:agent-media": "node --import tsx scripts/agent-media-check.ts",
     "check:agent-adaptation": "node --import tsx scripts/agent-adaptation-check.ts",
     "check:agent-presentation": "node --import tsx scripts/agent-presentation-check.ts",
+    "check:component-comparison": "node --import tsx scripts/component-comparison-check.ts",
     "smoke": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/smoke.ts"
   },
   "dependencies": {
     "@openuidev/lang-core": "^1.0.2",
     "@openuidev/react-lang": "^1.0.2",
+    "@openuidev/react-ui": "0.18.1",
     "@paper-design/shaders-react": "0.0.81",
     "@supabase/supabase-js": "^2.116.0",
     "@xyflow/react": "^12.12.0",

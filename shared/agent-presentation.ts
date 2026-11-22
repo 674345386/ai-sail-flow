@@ -18,7 +18,7 @@ export function normalizeAgentPresentation(value: unknown): AgentPresentation {
 const presentationRequests: Record<AgentPresentation, string> = {
   openui: '先用 Markdown 简要说明结论或成果，再把完整的 Open Intelligent UI 程序放在 openui 代码块中供右侧展示。使用已提供的组件，不使用 HtmlView 或另写 HTML。',
   html: '先用 Markdown 简要说明结论或成果，再把完整、自包含的 HTML 页面放在 html 代码块中供右侧展示。使用内联 CSS，必要时加入 JavaScript。',
-  auto: '聊天正文默认用 Markdown 直接回答。识图、解释、建议和普通对比用段落、列表或表格即可。用户要求独立的页面、可视化或交互界面，或者任务需要这类成果时，再把组件程序放在 openui 代码块中、完整 HTML 页面放在 html 代码块中供右侧展示。聊天正文概括主要结论或成果。',
+  auto: '聊天正文默认用 Markdown 直接回答。识图、解释、建议和普通对比用段落、列表或表格即可。询问英语单词读音或比较英语口音时，在右侧展示可试听的 OpenUI 发音卡。用户要求独立的页面、可视化或交互界面，或者任务需要这类成果时，把组件程序放在 openui 代码块中、完整 HTML 页面放在 html 代码块中供右侧展示。聊天正文概括主要结论或成果。',
 };
 
 export function appendPresentationRequest(prompt: string, presentation: AgentPresentation): string {

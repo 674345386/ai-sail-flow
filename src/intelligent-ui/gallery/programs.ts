@@ -26,6 +26,12 @@ draw();
 
 export const programs: Program[] = [
   {
+    id: "pronunciation",
+    title: "英美发音",
+    note: "对照 Reality 的英美音标，使用设备语音试听，或前往剑桥词典听原声。",
+    code: `root = Col([Pronunciation("reality", "/riˈæl.ə.ti/", "/riˈæl.ə.t̬i/", "https://dictionary.cambridge.org/pronunciation/english/reality")])`,
+  },
+  {
     id: "answer",
     title: "An answer, composed",
     note: "Root Col without a gap spaces blocks like an article. Title, Text, Markdown, Grid, Card.",

@@ -132,9 +132,9 @@ export function AgentTaskAssets({ artifacts, active = true, onOpen, onClose }: {
   </section>;
 }
 
-export function AgentArtifactIcon({ kind }: { kind: AgentArtifact['kind'] }) {
+export function AgentArtifactIcon({ kind, size = 18 }: { kind: AgentArtifact['kind']; size?: number }) {
   const Icon = kind === 'image' ? ImageIcon : kind === 'video' ? Film : kind === 'scene-table' ? Table2 : FileText;
-  return <Icon size={18} aria-hidden="true" />;
+  return <Icon size={size} aria-hidden="true" />;
 }
 
 export function AgentArtifacts({ artifacts, activeId, onOpen, onClose }: {

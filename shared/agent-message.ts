@@ -2,12 +2,20 @@ export type AgentMessageImage = { id: string; name: string; url: string; filenam
 export type AgentMessageVideo = AgentMessageImage & { thumbnail?: string };
 export type AgentMessageAudio = AgentMessageImage & { duration?: number; localPath?: string };
 export type AgentMessageAttachment = (AgentMessageImage & { kind: 'image' }) | (AgentMessageVideo & { kind: 'video' }) | (AgentMessageAudio & { kind: 'audio' });
+export type AgentWorkStepKind = 'think' | 'search' | 'fetch' | 'tool' | 'command' | 'reply' | 'status';
+export type AgentWorkStep = {
+  at: string;
+  label: string;
+  kind?: AgentWorkStepKind;
+  detail?: string;
+  itemId?: string;
+};
 export type AgentWork = {
   startedAt: string;
   finishedAt?: string;
   estimated?: boolean;
   status: 'running' | 'completed' | 'failed' | 'interrupted';
-  steps: { at: string; label: string }[];
+  steps: AgentWorkStep[];
 };
 export type AgentMessage = {
   id: string;

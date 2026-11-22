@@ -10,7 +10,8 @@ import { ensureSystemSkills } from './system-skills';
 const id = process.env.SOP_AGENT_PROVIDER?.trim() || 'deepseek';
 if (!/^[a-zA-Z][\w-]{0,63}$/.test(id)) throw new Error('SOP_AGENT_PROVIDER 格式无效。');
 const custom = id !== 'codex';
-const baseUrl = process.env.SOP_AGENT_BASE_URL?.trim().replace(/\/+$/, '') || (id === 'deepseek' ? 'https://api.deepseek.com' : undefined);
+const deepSeekBaseUrl = 'https://api.deepseek.com';
+const baseUrl = process.env.SOP_AGENT_BASE_URL?.trim().replace(/\/+$/, '') || (id === 'deepseek' ? deepSeekBaseUrl : undefined);
 
 export const agentProvider = {
   id,
@@ -54,6 +55,12 @@ export function agentProviderArgs(): string[] {
       [`model_providers.${providerId}.requires_openai_auth`]: false,
       [`model_providers.${providerId}.supports_websockets`]: false,
     });
+    if (id === 'deepseek' && baseUrl === deepSeekBaseUrl) {
+      const searchEnabled = process.env.SOP_AGENT_WEB_SEARCH_ENABLED?.trim() !== 'false';
+      config.web_search = searchEnabled ? 'live' : 'disabled';
+      config['features.standalone_web_search'] = searchEnabled;
+      config[`model_providers.${providerId}.supports_standalone_web_search`] = true;
+    }
   }
   if (agentProvider.catalog) config.model_catalog_json = agentProvider.catalog;
   // Passed directly to spawn, never through a shell; credentials stay in env.
