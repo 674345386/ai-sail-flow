@@ -8,8 +8,36 @@ export type TurnCanvasItem = {
   id: string; turnId: string; stepId: string; canonicalId?: string;
   role: 'input' | 'output' | 'heading'; item: ExperimentNode;
   position: { x: number; y: number }; width: number; ratio: number;
+  retryAttempt?: number; retryOfTurnIndex?: number;
 };
-export type CanvasTurn = { id: string; title: string; index: number; stepId: string; runId?: string; nodeIds: string[]; method: ExperimentMethod };
+export type CanvasTurn = {
+  id: string; title: string; index: number; stepId: string; runId?: string; nodeIds: string[]; method: ExperimentMethod;
+  retryAttempt?: number; retryOfTurnIndex?: number; runStatus?: ExperimentRun['status'];
+};
+
+const AUTO_RETRY_FINISHED_GAP_MS = 180_000;
+const AUTO_RETRY_STARTED_GAP_MS = 300_000;
+
+function methodSignature(method: ExperimentMethod) {
+  const parameters = Object.keys(method.parameters || {}).sort().map(key => [key, method.parameters[key]]);
+  return JSON.stringify([method.id, method.prompt.trim(), method.inputs, method.referenceIds, method.model, parameters]);
+}
+
+function isAutoRetryAttempt(
+  prev: { step: ExperimentNode; method: ExperimentMethod; run?: ExperimentRun } | undefined,
+  current: { step: ExperimentNode; method: ExperimentMethod; run?: ExperimentRun },
+) {
+  if (!prev?.run || !current.run) return false;
+  if (prev.step.id !== current.step.id) return false;
+  if (prev.run.status !== 'failed') return false;
+  if (methodSignature(prev.method) !== methodSignature(current.method)) return false;
+  const prevTimestamp = Date.parse(prev.run.finishedAt || prev.run.startedAt);
+  const currentTimestamp = Date.parse(current.run.startedAt);
+  if (!Number.isFinite(prevTimestamp) || !Number.isFinite(currentTimestamp)) return true;
+  const gap = currentTimestamp - prevTimestamp;
+  const maxGap = prev.run.finishedAt ? AUTO_RETRY_FINISHED_GAP_MS : AUTO_RETRY_STARTED_GAP_MS;
+  return gap >= -5_000 && gap <= maxGap;
+}
 
 /** View instances only. Nothing here is written back as a project node or media file. */
 export function executionTurnCanvas(graph: ExperimentGraph, project: Project, sources: WorkbenchSource[], natural: Record<string, number> = {}, saved: Record<string, TurnPosition> = {}) {
@@ -17,7 +45,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
   const items: TurnCanvasItem[] = [], turns: CanvasTurn[] = [], edges: { id: string; source: string; target: string; animated: boolean }[] = [];
   const counts = new Map<string, number>();
   let y = 120;
-  const sameMethod = (a: ExperimentMethod, b: ExperimentMethod) => a.id === b.id && JSON.stringify([a.prompt, a.inputs, a.referenceIds, a.model, a.parameters]) === JSON.stringify([b.prompt, b.inputs, b.referenceIds, b.model, b.parameters]);
+  const sameMethod = (a: ExperimentMethod, b: ExperimentMethod) => methodSignature(a) === methodSignature(b);
   const attempts: { step: ExperimentNode; method: ExperimentMethod; run?: ExperimentRun; outputs: ExperimentNode[] }[] = (graph.runs || []).flatMap(run => {
     const step = byId.get(run.stepId);
     return step ? [{ step, method: run.method, run, outputs: run.artifactIds.map(id => byId.get(id)).filter((node): node is ExperimentNode => !!node) }] : [];
@@ -26,12 +54,18 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
     const method = activeExperimentMethod(step);
     if (method && !attempts.some(attempt => attempt.step.id === step.id && sameMethod(attempt.method, method))) attempts.push({ step, method, run: undefined, outputs: graph.nodes.filter(node => node.kind === 'artifact' && !node.runId && node.inputs.includes(step.id)) });
   }
-  for (const attempt of attempts) {
+  for (let attemptIndex = 0; attemptIndex < attempts.length; attemptIndex++) {
+    const attempt = attempts[attemptIndex];
+    const previousAttempt = attemptIndex > 0 ? attempts[attemptIndex - 1] : undefined;
+    const previousTurn = attemptIndex > 0 ? turns[attemptIndex - 1] : undefined;
+    const autoRetry = isAutoRetryAttempt(previousAttempt, attempt);
+    const retryAttempt = autoRetry ? (previousTurn?.retryAttempt || 0) + 1 : undefined;
+    const retryOfTurnIndex = autoRetry ? (previousTurn?.retryOfTurnIndex ?? previousTurn?.index) : undefined;
     const { step, method, run } = attempt;
     const ordinal = (counts.get(step.id) || 0) + 1; counts.set(step.id, ordinal);
     // The ordinal remains stable when a draft becomes a real run.
     const turnId = `turn:${step.id}:${ordinal}`;
-    const turn: CanvasTurn = { id: turnId, title: step.title, index: turns.length + 1, stepId: step.id, runId: run?.id, nodeIds: [], method };
+    const turn: CanvasTurn = { id: turnId, title: step.title, index: turns.length + 1, stepId: step.id, runId: run?.id, nodeIds: [], method, retryAttempt, retryOfTurnIndex, runStatus: run?.status };
     turns.push(turn);
     const inputs: { item: ExperimentNode; canonicalId?: string }[] = [];
     const used = new Set<string>();
@@ -51,11 +85,17 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
       const ratio = override?.ratio || canvasNodeRatio(item, graph, project, natural[id] || natural[item.sourceId || item.id]);
       const media = item.mediaType === 'image' || item.mediaType === 'video';
       const width = override?.width || (media ? ratio > 1.3 ? 280 : 200 : 250);
-      const entry: TurnCanvasItem = { id, turnId, stepId: step.id, canonicalId, role, item, position: override ? { x: override.x, y: override.y } : { x, y: top }, width, ratio };
+      const entry: TurnCanvasItem = {
+        id, turnId, stepId: step.id, canonicalId, role, item,
+        position: override ? { x: override.x, y: override.y } : { x, y: top }, width, ratio,
+        ...(role !== 'input' && retryAttempt ? { retryAttempt, retryOfTurnIndex } : {}),
+      };
       items.push(entry); turn.nodeIds.push(id);
       return { entry, height: media ? width / ratio + 78 : 296 };
     };
-    const heading: ExperimentNode = { ...step, title: `Turn ${turn.index} · ${step.title}`, description: `${inputs.length} 个输入 → ${attempt.outputs.length || 1} 个输出 · ${run ? run.status === 'running' ? '执行中' : '已执行' : '待执行'}`, content: method.model || method.title, inputs: [], position: { x: 0, y }, status: run?.status || step.status };
+    const runStateText = !run ? '待执行' : run.status === 'running' ? '执行中' : run.status === 'failed' ? '执行失败' : '已执行';
+    const retryText = retryAttempt ? ` · 系统自动重试（第 ${retryAttempt} 次，承接 Turn ${retryOfTurnIndex}）` : '';
+    const heading: ExperimentNode = { ...step, title: `Turn ${turn.index} · ${step.title}`, description: `${inputs.length} 个输入 → ${attempt.outputs.length || 1} 个输出 · ${runStateText}${retryText}`, content: method.model || method.title, inputs: [], position: { x: 0, y }, status: run?.status || step.status };
     const header = add(heading, 'heading', `${turnId}:heading`, 0, y - 108, step.id);
     header.entry.width = 1200;
     let inputBottom = y, outputBottom = y;

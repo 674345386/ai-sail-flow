@@ -70,19 +70,12 @@
 }
 
 /* Give the wordmark the serif display hierarchy of the Claude reference. */
-.app-shell .sidebar-brand-row .brand strong,
-.app-shell .sidebar-brand-row .brand-compact {
-  font-family: var(--sail-font-ui);
-  font-weight: 600;
-  font-kerning: normal;
-  font-optical-sizing: none;
-  letter-spacing: 0;
-  word-spacing: 0;
-}
 .app-shell .sidebar-brand-row .brand strong {
   font-family: var(--sail-font-prose);
   font-size: 18px;
   font-weight: 500;
+  font-kerning: normal;
+  font-optical-sizing: none;
   line-height: 24px;
   letter-spacing: .03em;
   word-spacing: .07em;

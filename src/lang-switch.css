@@ -47,8 +47,8 @@
 }
 .landing-nav .landing-social .lang-switch-menu button:hover { background: rgba(255,255,255,.08); }
 .lang-switch-menu [aria-selected="true"] button { color: #fff; font-weight: 600; }
-/* Keep the open menu above the background-config pill. */
-.landing-page > .landing-nav:has(.lang-switch.is-open) { z-index: 50; }
+/* Raise the header stacking context above Playground while a menu is open. */
+.landing-page > .landing-nav:has(.lang-switch.is-open, .account-menu-trigger.is-open) { z-index: 50; }
 @media (max-width: 680px) {
   .landing-nav .landing-social :is(.lang-switch-button, .landing-account) { padding-inline: 9px; }
 }

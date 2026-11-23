@@ -4,6 +4,11 @@ lululib.cn, www.lululib.cn, 47-254-32-230.sslip.io {
 		reverse_proxy 127.0.0.1:18000
 	}
 	handle {
-		reverse_proxy 127.0.0.1:4317
+		reverse_proxy 127.0.0.1:4317 {
+			transport http {
+				# Expire idle connections before Node's 5s keep-alive timeout.
+				keepalive 4s
+			}
+		}
 	}
 }

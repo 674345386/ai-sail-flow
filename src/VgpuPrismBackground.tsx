@@ -37,7 +37,8 @@ export default function VgpuPrismBackground() {
       setState('unavailable');
       console.warn('The vgpu prism background is unavailable.', error);
     };
-    const moduleUrl = '/vendor/vgpu/prism-renderer.js';
+    // Vite leaves absolute HTTP URLs alone when importing public assets in dev.
+    const moduleUrl = new URL('/vendor/vgpu/prism-renderer.js', window.location.origin).href;
     void import(/* @vite-ignore */ moduleUrl).then((module: OriginalPrismModule) => {
       if (disposed) return;
       renderer = module.createPrismRenderer({

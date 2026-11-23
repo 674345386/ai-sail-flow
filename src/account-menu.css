@@ -91,8 +91,7 @@
   --am-divider: rgba(255, 255, 255, 0.08);
   --am-ink: #eeeff2;
   --am-muted: #9296a3;
-  --am-badge-bg: rgba(188, 230, 200, 0.11);
-  --am-badge-ink: #bce6c8;
+  --am-sign-out: #db9189;
   --am-danger: #f07b72;
   --am-danger-bg: rgba(240, 123, 114, 0.12);
   --am-shadow: 0 18px 46px rgba(0, 0, 0, 0.45), 0 2px 10px rgba(0, 0, 0, 0.28);
@@ -106,8 +105,7 @@
   --am-divider: #edf0f3;
   --am-ink: #1d232a;
   --am-muted: #667085;
-  --am-badge-bg: #eaf5ee;
-  --am-badge-ink: #276347;
+  --am-sign-out: #a54c47;
   --am-danger: #c63e34;
   --am-danger-bg: #fdf1f0;
   --am-shadow: 0 16px 40px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06);
@@ -191,20 +189,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.account-menu-method {
-  display: inline-flex;
-  align-self: flex-start;
-  margin-top: 3px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-style: normal;
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.4;
-  background: var(--am-badge-bg);
-  color: var(--am-badge-ink);
 }
 
 .account-menu-quick-edit {
@@ -293,11 +277,11 @@
 }
 
 .account-menu-item.is-danger {
-  color: var(--am-danger);
+  color: var(--am-sign-out);
 }
 
 .account-menu-item.is-danger > svg:first-child {
-  color: var(--am-danger);
+  color: inherit;
 }
 
 .account-menu-item.is-danger:hover:not(:disabled) {

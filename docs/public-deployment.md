@@ -42,6 +42,10 @@ In Supabase Authentication URL configuration, add the exact production redirect 
 
 Replace the application source with the new release, rerun `npm ci --include=dev` and `npm run build`, then restart `ai-sail-flow`. Caddy stores certificates under `/var/lib/caddy`, and `data/` persists projects and uploaded media.
 
+Use `npm run dev` for local iteration. For the Alibaba ECS Docker deployment, stage a locally built release archive with `bash scripts/stage-release.sh /path/to/release.tar.gz`. The archive contains `app/REVISION`, the prebuilt `app/dist`, and `SHA256SUMS`. The script reuses matching files from the deployed release, verifies the new tree on ECS, and prints the staging directory. Use that directory as the Docker build context with `--build-arg SOP_PREBUILT_DIST=true`. Keep staged `app/` trees immutable because releases can share hard links.
+
+On an isolated candidate, verify `/api/status` and the served build. Verify data-backed settings such as the image generation configuration after the live container mounts production data.
+
 When upgrading from a shared workspace, keep the existing `data/` and leave historical records in place until their owners are verified. The new server opens an independent workspace for each account. Apply `deploy/supabase/isolate-workspace-media.sql` on the Supabase database as part of the cutover. Current backups use `<user ID>/workspace-media/` and profile images keep `<user ID>/profile/`. The policy excludes old flat media paths from account access while retaining the objects for review. Existing signed URLs can remain valid until expiry. Use the configured bucket name in the SQL if the deployment overrides `ai-sail-flow-files`.
 
 ## US-West network pacing

@@ -8,7 +8,7 @@ RUN apt-get update \
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev \
   && npm install --global @openai/codex@0.166.0
-COPY . .
+COPY --chown=node:node . .
 ARG VITE_SUPABASE_URL
 ARG VITE_SUPABASE_PUBLISHABLE_KEY
 ARG VITE_REQUIRE_AUTH=true
@@ -17,8 +17,8 @@ ENV VITE_SUPABASE_URL=${VITE_SUPABASE_URL} \
   VITE_SUPABASE_PUBLISHABLE_KEY=${VITE_SUPABASE_PUBLISHABLE_KEY} \
   VITE_REQUIRE_AUTH=${VITE_REQUIRE_AUTH}
 RUN if [ "$SOP_PREBUILT_DIST" = true ]; then test -s dist/index.html; else npx vite build; fi
-RUN mkdir -p /app/data \
-  && chown -R node:node /app
+RUN install -d -o node -g node /app/data \
+  && chown node:node /app
 
 USER node
 ENV NODE_ENV=production SOP_HOST=0.0.0.0 SOP_PORT=4317 SOP_DATA_DIR=/app/data

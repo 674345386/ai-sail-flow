@@ -113,9 +113,11 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const [droppedReference, setDroppedReference] = useState<{ nodeId: string; at: number }>();
   const [previewId, setPreviewId] = useState<string>();
   const viewportElement = useRef<HTMLDivElement>(null), previewDialog = useRef<HTMLDialogElement>(null);
+  const turnNavRef = useRef<HTMLElement>(null);
   const canvasActions = useRef({ menu: (_id: string, _point: { x: number; y: number }) => {}, size: (_id: string, _width: number, _height: number) => {}, resize: (_id: string, _width: number, _ratio: number, _position: { x: number; y: number }) => {} });
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const fittingOutline = useRef(false);
+  const fittingTimer = useRef<number | undefined>(undefined);
   const busy = working || disabled;
   const dirty = !!selected && Object.entries(draft).some(([key, value]) => selected[key as keyof Draft] !== value);
   const conflict = !!selected && selected.revision !== editRevision;
@@ -144,7 +146,15 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         const entries = turnCanvas.items.filter(item => item.turnId === turn.id);
         const minY = entries.length ? Math.min(...entries.map(item => item.position.y)) : 0;
         const maxY = entries.length ? Math.max(...entries.map(item => item.position.y + (item.role === 'heading' ? 72 : item.width / Math.max(item.ratio, 0.2) + 78))) : minY + 360;
-        return { id: turn.id, label: `Turn ${turn.index}`, title: turn.title, minY, maxY };
+        return {
+          id: turn.id,
+          label: `Turn ${turn.index}`,
+          badge: turn.retryAttempt ? `系统重试 #${turn.retryAttempt}` : undefined,
+          isRetry: !!turn.retryAttempt,
+          title: turn.title,
+          minY,
+          maxY,
+        };
       });
     }
     const visibleNodes = (plan && related ? graph.nodes.filter(node => related.has(node.id)) : graph.nodes)
@@ -161,6 +171,12 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const activeOutlineId = turnMode
     ? (activeTurnId || outlineItems[0]?.id || '')
     : (selectedId && outlineItems.some(item => item.id === selectedId) ? selectedId : activeViewportOutlineId || outlineItems[0]?.id || '');
+  useEffect(() => () => window.clearTimeout(fittingTimer.current), []);
+  useEffect(() => {
+    if (!turnMode || !activeOutlineId) return;
+    const button = turnNavRef.current?.querySelector<HTMLButtonElement>(`button[data-turn-id="${CSS.escape(activeOutlineId)}"]`);
+    button?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  }, [turnMode, activeOutlineId]);
   const syncOutlineFromViewport = useCallback((viewport: { x: number; y: number; zoom: number }) => {
     if (!outlineItems.length) return;
     const height = viewportElement.current?.clientHeight || 600;
@@ -177,7 +193,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     if (turnMode) setActiveTurnId(current => current === matched!.id ? current : matched!.id);
     else setActiveViewportOutlineId(current => current === matched!.id ? current : matched!.id);
   }, [outlineItems, turnMode]);
-  const handleOutlineSelect = useCallback((id: string) => {
+  const handleOutlineSelect = useCallback((id: string, source: 'scroll' | 'click' = 'click') => {
     const turn = turnMode ? turnCanvas.turns.find(item => item.id === id) : undefined;
     if (turnMode && !turn) return;
     if (turn) setActiveTurnId(id);
@@ -186,16 +202,64 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     setSelectedInstance('');
     setDrawer(null);
     const instance = flow.current;
+    const container = viewportElement.current;
     if (!instance) return;
+    const targetIds = new Set(turn ? turn.nodeIds : [id]);
+    const liveNodes = instance.getNodes().filter(node => targetIds.has(node.id));
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const node of liveNodes) {
+      const width = node.measured?.width || Number(node.style?.width) || 266;
+      const height = node.measured?.height || (node.data?.role === 'heading' ? 72 : 260);
+      minX = Math.min(minX, node.position.x);
+      minY = Math.min(minY, node.position.y);
+      maxX = Math.max(maxX, node.position.x + width);
+      maxY = Math.max(maxY, node.position.y + height);
+    }
+    if (!Number.isFinite(minX) && turn) {
+      for (const entry of turnCanvas.items) {
+        if (entry.turnId !== turn.id) continue;
+        const height = entry.role === 'heading' ? 72 : entry.width / Math.max(entry.ratio, 0.2) + 78;
+        minX = Math.min(minX, entry.position.x);
+        minY = Math.min(minY, entry.position.y);
+        maxX = Math.max(maxX, entry.position.x + entry.width);
+        maxY = Math.max(maxY, entry.position.y + height);
+      }
+    }
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = reducedMotion ? 0 : source === 'scroll' ? 140 : 220;
+    window.clearTimeout(fittingTimer.current);
     fittingOutline.current = true;
-    void instance.fitView({ nodes: (turn?.nodeIds || [id]).map(nodeId => ({ id: nodeId })), padding: turn ? .12 : .45, minZoom: .65, maxZoom: 1, duration: 0 });
-  }, [turnMode, turnCanvas.turns]);
+    fittingTimer.current = window.setTimeout(() => { fittingOutline.current = false; }, duration + 80);
+    if (container && Number.isFinite(minX) && Number.isFinite(minY)) {
+      const rect = container.getBoundingClientRect();
+      const vw = rect.width || container.clientWidth || 800;
+      const vh = rect.height || container.clientHeight || 600;
+      const boundsW = Math.max(maxX - minX, 260);
+      const boundsH = Math.max(maxY - minY, 180);
+      const currentZoom = instance.getViewport().zoom;
+      const fitZoom = Math.min((vw - 120) / boundsW, (vh - 140) / boundsH);
+      const zoom = turn
+        ? Math.max(0.45, Math.min(1, Number.isFinite(currentZoom) && currentZoom >= 0.45 && currentZoom <= 1.05 ? Math.min(currentZoom, Math.max(0.55, fitZoom)) : Math.max(0.65, fitZoom)))
+        : Math.max(0.65, Math.min(1, Number.isFinite(currentZoom) ? currentZoom : 0.85));
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
+      const x = vw * 0.5 - centerX * zoom;
+      const centeredY = vh * 0.42 - centerY * zoom;
+      const topPaddingY = Math.max(56, vh * 0.1) - minY * zoom;
+      const y = minY * zoom + centeredY < 48 ? topPaddingY : centeredY;
+      setCanvasZoom(zoom);
+      void instance.setViewport({ x, y, zoom }, { duration });
+      return;
+    }
+    void instance.fitView({ nodes: (turn?.nodeIds || [id]).map(nodeId => ({ id: nodeId })), padding: turn ? .12 : .45, minZoom: .65, maxZoom: 1, duration });
+  }, [turnMode, turnCanvas]);
   const handleCanvasMove: OnMove = (event, viewport) => {
     if (event || !fittingOutline.current) syncOutlineFromViewport(viewport);
   };
   const handleCanvasMoveEnd: OnMove = (event, viewport) => {
     setCanvasZoom(viewport.zoom);
     handleCanvasMove(event, viewport);
+    window.clearTimeout(fittingTimer.current);
     fittingOutline.current = false;
   };
   useEffect(() => {
@@ -204,6 +268,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         const old = previous.find(node => node.id === entry.id);
         return { id: entry.id, type: 'experiment', position: old?.dragging ? old.position : entry.position, style: { width: entry.width }, selectable: entry.role !== 'heading', draggable: entry.role !== 'heading', connectable: entry.role !== 'heading', data: {
           item: entry.item, ratio: entry.ratio, role: entry.role, referenceId: entry.canonicalId || entry.item.sourceId,
+          retryAttempt: entry.retryAttempt, retryOfTurnIndex: entry.retryOfTurnIndex,
           presentation: entry.role === 'input' ? { label: '本轮输入' } : experimentNodePresentation(entry.item, graph),
           onOpenCompleted: (id: string) => { setSelectedId(id); setInspectorOpen(false); setComposerOpen(true); },
           onPreview: () => setPreviewId(entry.id),
@@ -422,7 +487,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         </WorkbenchPopover>
       </div>
     </header>
-    {view === 'execution' && turnMode ? <div className="lab-plan-navigation lab-turn-navigation"><nav aria-label="尝试轮次">{turnCanvas.turns.map(turn => <button type="button" key={turn.id} aria-pressed={activeOutlineId === turn.id} title={`Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id)}><span>Turn {turn.index}</span><small>{turn.title}</small></button>)}</nav></div> : view === 'execution' && !!graph.plans?.length && <div className="lab-plan-navigation">
+    {view === 'execution' && turnMode ? <div className="lab-plan-navigation lab-turn-navigation"><nav ref={turnNavRef} aria-label="尝试轮次">{turnCanvas.turns.map(turn => <button type="button" key={turn.id} data-turn-id={turn.id} className={turn.retryAttempt ? 'is-auto-retry' : undefined} aria-pressed={activeOutlineId === turn.id} title={turn.retryAttempt ? `Turn ${turn.index}（系统自动重试 #${turn.retryAttempt}）· ${turn.title}` : `Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id, 'click')}><span>Turn {turn.index}</span>{turn.retryAttempt ? <em className="lab-turn-pill-retry">系统重试 #{turn.retryAttempt}</em> : null}<small>{turn.title}</small></button>)}</nav></div> : view === 'execution' && !!graph.plans?.length && <div className="lab-plan-navigation">
       <nav aria-label="制作方案"><button type="button" aria-pressed={!plan} onClick={() => setPlanId('')}>全部节点</button>{graph.plans.map(item => <button type="button" key={item.id} title={item.goal || item.title} aria-pressed={item.id === planId} onClick={() => { setPlanId(item.id); setSelectedId(undefined); }}>{item.adopted ? <Check size={13} /> : <GitBranch size={13} />}<span>{item.title}</span></button>)}</nav>
       <div className="lab-plan-actions">{plan && <button type="button" title={plan.goal || '方案详情'} aria-label="方案详情" onClick={() => setDrawer('plan')}><FileText size={13} /><span>方案详情</span></button>}<button type="button" aria-label="比较方案" title="比较方案" onClick={() => setDrawer('compare')}><GitBranch size={13} /><span>比较方案</span></button></div>
     </div>}
@@ -522,7 +587,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           <button type="button" onClick={() => { const node = graph.nodes.find(item => item.id === nextMenu.id); const step = node?.kind === 'step' ? node : graph.nodes.find(item => item.kind === 'step' && node?.inputs.includes(item.id)); setPlanId(node?.planId || ''); setNextMenu(null); if (step) { selectNode(step.id); setDrawer('methods'); } else setDrawer('compare'); }}><Layers size={17} /><span>比较方案与结果<small>并排查看真实产物</small></span></button>
           <details><summary>连接到已有步骤<ChevronDown size={12} /></summary><div>{graph.nodes.filter(node => node.kind === 'step' && node.id !== nextMenu.id).map(node => <button type="button" key={node.id} disabled={busy} onClick={() => void connectFrom(nextMenu.id, node.id).then(() => setNextMenu(null)).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。'))}><Link2 size={12} /><span>{node.title}</span></button>)}{!graph.nodes.some(node => node.kind === 'step' && node.id !== nextMenu.id) && <p>先添加一个制作步骤。</p>}</div></details>
         </div>}
-        {selected && composerOpen && !inspectorOpen && !drawer && <ExperimentCanvasComposer projectId={project.id} selected={selected} step={composerTarget} graph={graph} sources={sources} models={models} busy={busy || !!graph.runs?.some(run => run.stepId === composerTarget?.id && run.status === 'running')} dropped={droppedReference} mutate={mutate} onExecute={(id, updated) => requestStep(false, id, updated)} onDetails={() => { setInspectorOpen(true); setComposerOpen(false); }} onClose={() => setComposerOpen(false)} onNext={(id, kind) => void nextFrom(id, kind)} onUpload={uploadReference} onDirty={setMethodDirty} />}
+        {selected && composerOpen && !inspectorOpen && !drawer && <ExperimentCanvasComposer projectId={project.id} selected={selected} step={composerTarget} graph={graph} sources={sources} models={models} busy={busy || !!graph.runs?.some(run => run.stepId === composerTarget?.id && run.status === 'running')} dropped={droppedReference} mutate={mutate} onExecute={(id, updated) => requestStep(false, id, updated)} onDetails={() => { setInspectorOpen(true); setComposerOpen(false); }} onPreview={selected.url ? () => setPreviewId(selectedInstance || selected.id) : undefined} onClose={() => setComposerOpen(false)} onNext={(id, kind) => void nextFrom(id, kind)} onUpload={uploadReference} onDirty={setMethodDirty} />}
         {selected && !composerOpen && !inspectorOpen && <button type="button" className="lab-open-composer" onClick={() => setComposerOpen(true)}><Sparkles size={14} />打开创作面板</button>}
       </div>
       {selected && inspectorOpen && <aside className="lab-inspector" aria-label="节点详情">

@@ -13,9 +13,10 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
   else if (publicAuthRequired && url !== '/api/status') throw new Error('请先登录后再使用工作台。');
   const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
-  const data = await response.json().catch(() => ({ error: '服务暂时不可用，请检查本地服务是否正在运行。' }));
+  const data = await response.json().catch(() => undefined);
   await assertSameAccount(session?.user.id);
-  if (!response.ok) throw new Error(data.error || `请求失败 (${response.status})`);
+  if (data === undefined && response.status !== 204) throw new Error(`服务响应异常（HTTP ${response.status}），请稍后重试。`);
+  if (!response.ok) throw new Error((typeof data?.error === 'string' ? data.error : '') || `请求失败 (${response.status})`);
   return data as T;
 }
 export function downloadBlob(blob: Blob, name: string) {

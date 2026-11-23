@@ -1025,7 +1025,7 @@
  "服务已重启，关键帧任务已中断；可单独重试此镜头。": "The service restarted and the keyframe task was interrupted; you can retry this shot on its own.",
  "服务已重启，已保留进度。请点击继续自动制作。": "The service restarted and progress was kept. Click to continue auto-production.",
  "服务已重启；已保存上游任务 ID，可恢复查询。": "The service restarted; the upstream task ID was saved and can be polled again.",
- "服务暂时不可用，请检查本地服务是否正在运行。": "Service temporarily unavailable. Check that the local service is running.",
+ "服务响应异常（HTTP {}），请稍后重试。": "Unexpected service response (HTTP {}). Try again in a moment.",
  "服务进程的网络访问被系统拒绝（{}{}）。请从允许联网的终端重新启动服务；本地素材已保存。": "The system denied network access to the service process ({}{}). Restart the service from a terminal with network access; local assets are saved.",
  "服务重启后已停止本地轮询；可恢复查询已提交的上游任务，不会新建或计费。": "Local polling stopped after the service restarted; you can resume polling submitted upstream tasks — nothing new is created or billed.",
  "服饰配件": "Apparel & accessories",

@@ -250,9 +250,10 @@ const en: LandingMessages = {
 export const LANDING: Dict<LandingMessages> = { en, 'zh-CN': zh };
 
 const authZh = {
-  close: '关闭账号窗口', account: '我的账号', signedIn: '已登录', avatar: '我的头像', method: (m: string) => `${m}登录`,
+  close: '关闭账号窗口', account: '我的账号', avatar: '我的头像', method: (m: string) => `${m}登录`,
   methods: { Google: 'Google', email: '邮箱', account: '账号' },
   kept: '登录状态会在此浏览器中保留，你可以使用自己的私有云端素材。', editProfile: '编辑个人资料', signOut: '退出登录',
+  menu: { editProfile: '编辑资料', shuffleAvatar: '随机换头像', shufflingAvatar: '正在更换头像…' },
   codeTitle: '输入邮箱验证码', title: '登录 AI Creative Lab', sentTo: '验证码已发送至 ', intro: '登录账号，进入你的创意工作区。',
   google: '使用 Google 登录', emailDivider: '或使用邮箱验证码', googleOff: 'Google 登录暂未开通，请使用邮箱验证码。',
   notConnected: '登录服务尚未连接，请联系管理员。', emailLabel: '邮箱地址', emailPlaceholder: '输入邮箱地址', emailOff: '邮箱登录暂未开通，请稍后再试。',
@@ -265,9 +266,10 @@ const authZh = {
 };
 export type AuthMessages = typeof authZh;
 const authEn: AuthMessages = {
-  close: 'Close account window', account: 'My account', signedIn: 'Signed in', avatar: 'My avatar', method: m => `Signed in with ${m}`,
+  close: 'Close account window', account: 'My account', avatar: 'My avatar', method: m => `Signed in with ${m}`,
   methods: { Google: 'Google', email: 'email', account: 'account' },
   kept: 'You’ll stay signed in on this browser and can use your own private cloud assets.', editProfile: 'Edit profile', signOut: 'Sign out',
+  menu: { editProfile: 'Edit profile', shuffleAvatar: 'Shuffle avatar', shufflingAvatar: 'Shuffling avatar…' },
   codeTitle: 'Enter your email code', title: 'Sign in to AI Creative Lab', sentTo: 'We sent a code to ', intro: 'Sign in to enter your creative workspace.',
   google: 'Sign in with Google', emailDivider: 'or use an email code', googleOff: 'Google sign-in is not available yet. Please use an email code.',
   notConnected: 'The sign-in service isn’t connected yet. Please contact your administrator.', emailLabel: 'Email address', emailPlaceholder: 'Enter your email', emailOff: 'Email sign-in isn’t available yet. Please try again later.',

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, FolderOpen, FolderPlus, LoaderCircle, MessageCirclePlus, MessageSquare, Pencil, Pin, Plus, Search } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, FolderClosed, FolderOpenDot, Inbox, LoaderCircle, MessageSquare, Pencil, Pin, Plus, ScanSearch, SquarePen, SquarePlus } from 'lucide-react';
 import type { ProjectSummary, WorkspaceProject } from '../shared/domain';
 import { agentActivityTime, type AgentActivities, type AgentActivity } from '../shared/agent-activity';
 
@@ -30,6 +30,11 @@ function TaskBadge({ count, showZero = false }: { count: number; showZero?: bool
 
 function UnreadDot() {
   return <span className="creative-unread-dot" role="img" aria-label="已完成，有新结果待查看" title="已完成，有新结果待查看" />;
+}
+
+function WorkspaceFolderIcon({ current }: { current: boolean }) {
+  const Icon = current ? FolderOpenDot : FolderClosed;
+  return <Icon size={18} strokeWidth={1.7} aria-hidden="true" />;
 }
 
 function CreativeActivityStatus({ creative, activity }: { creative: ProjectSummary; activity?: AgentActivity }) {
@@ -66,7 +71,7 @@ function NewCreativeButton({ group, current, busy, onCreate }: {
       onMouseEnter={event => showTooltip(event.currentTarget)} onMouseLeave={() => setTooltip(null)}
       onFocus={event => showTooltip(event.currentTarget)} onBlur={() => setTooltip(null)}
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setTooltip(null); } }}
-      onClick={() => { setTooltip(null); onCreate(group.id); }}><MessageCirclePlus size={17} strokeWidth={1.6} aria-hidden="true" /></button>
+      onClick={() => { setTooltip(null); onCreate(group.id); }}><SquarePen size={17} strokeWidth={1.7} aria-hidden="true" /></button>
     {tooltip && createPortal(<div id={tooltipId} role="tooltip" className="sidebar-new-creative-tooltip" style={tooltip}>
       <span>新建创意</span>{current && <span className="sidebar-new-creative-shortcut" aria-hidden="true"><kbd>{modifier}</kbd><kbd>N</kbd></span>}
     </div>, document.body)}
@@ -224,14 +229,20 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
   };
 
   if (collapsed) return <section className="sidebar-projects sidebar-workspaces sidebar-projects-compact" aria-label="工作空间与创意">
-    <button type="button" className="sidebar-rail-button" aria-label="搜索工作空间与创意" title="搜索工作空间与创意（⌘K）" onClick={onSearch}><Search size={17} /></button>
-    <button className="sidebar-rail-button" aria-label="新建工作空间" title="新建工作空间" disabled={busy} onClick={onNewProject}><FolderPlus size={17} /></button>
-    <div className="sidebar-project-rail">{groups.filter(group => !showArchived || creatives.some(creative => creative.parentProjectId === group.id && creative.archivedAt)).map(group => <button key={group.id} className={`sidebar-rail-button ${group.id === currentParentId ? 'active' : ''}`} title={group.title} aria-label={`打开工作空间：${group.title}`} onClick={() => { setExpanded(previous => ({ ...previous, [group.id]: true })); onExpand?.(); }}><FolderOpen size={17} /></button>)}</div>
-    <button className={`sidebar-rail-button ${showArchived ? 'active' : ''}`} aria-label={showArchived ? '返回全部创意' : `已归档创意：${archivedCount}`} title={showArchived ? '返回全部创意' : `已归档创意（${archivedCount}）`} aria-pressed={showArchived} onClick={() => { onShowArchived(!showArchived); onExpand?.(); }}>{showArchived ? <ArrowLeft size={17} /> : <Archive size={17} />}</button>
+    <button type="button" className="sidebar-rail-button" aria-label="搜索工作空间与创意" title="搜索工作空间与创意（⌘K）" onClick={onSearch}><ScanSearch size={18} strokeWidth={1.7} aria-hidden="true" /></button>
+    <button type="button" className="sidebar-rail-button" aria-label="新建工作空间" title="新建工作空间" disabled={busy} onClick={onNewProject}><SquarePlus size={18} strokeWidth={1.7} aria-hidden="true" /></button>
+    <div className="sidebar-project-rail">{groups.filter(group => !showArchived || creatives.some(creative => creative.parentProjectId === group.id && creative.archivedAt)).map(group => {
+      const current = group.id === currentParentId;
+      return <button type="button" key={group.id} className="sidebar-rail-button" title={group.title} aria-label={`打开工作空间：${group.title}`} aria-current={current ? 'true' : undefined} onClick={() => {
+        setExpanded(previous => ({ ...previous, [group.id]: true }));
+        onExpand?.();
+      }}><WorkspaceFolderIcon current={current} /></button>;
+    })}</div>
+    <button type="button" className="sidebar-rail-button" aria-label={showArchived ? '返回全部创意' : `已归档创意：${archivedCount}`} title={showArchived ? '返回全部创意' : `已归档创意（${archivedCount}）`} aria-pressed={showArchived} onClick={() => { onShowArchived(!showArchived); onExpand?.(); }}>{showArchived ? <ArrowLeft size={18} strokeWidth={1.7} aria-hidden="true" /> : <Inbox size={18} strokeWidth={1.7} aria-hidden="true" />}</button>
   </section>;
 
   return <section className="sidebar-projects sidebar-workspaces" aria-label="工作空间与创意">
-    <div className="nav-section-label recent-label sidebar-workspaces-heading"><span>Workspaces</span><div className="sidebar-workspaces-actions"><button type="button" className="icon-btn" aria-label="搜索工作空间与创意" title="搜索工作空间与创意（⌘K）" onClick={onSearch}><Search size={16} /></button><button type="button" className="icon-btn" aria-label="新建工作空间" title="新建工作空间" onClick={onNewProject} disabled={busy}><FolderPlus size={17} /></button></div></div>
+    <div className="nav-section-label recent-label sidebar-workspaces-heading"><span>Workspaces</span><div className="sidebar-workspaces-actions"><button type="button" className="icon-btn" aria-label="搜索工作空间与创意" title="搜索工作空间与创意（⌘K）" onClick={onSearch}><ScanSearch size={16} strokeWidth={1.7} aria-hidden="true" /></button><button type="button" className="icon-btn" aria-label="新建工作空间" title="新建工作空间" onClick={onNewProject} disabled={busy}><SquarePlus size={16} strokeWidth={1.7} aria-hidden="true" /></button></div></div>
     <div className="project-list project-tree">{groups.map(group => {
       const children = creatives.filter(creative => creative.parentProjectId === group.id && (showArchived ? Boolean(creative.archivedAt) : !creative.archivedAt)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '') || a.id.localeCompare(b.id));
       if (showArchived && !children.length) return null;
@@ -247,12 +258,12 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
 
       return <div className="project-tree-group" key={group.id}>
         <div className={`project-tree-heading ${isCurrentProject ? 'current' : ''}`}>
-          <button className="project-tree-folder" aria-expanded={open} onClick={() => {
+          <button className="project-tree-folder" aria-current={isCurrentProject ? 'true' : undefined} aria-expanded={open} onClick={() => {
             ensurePrefs(group.id);
             setExpanded(previous => ({ ...previous, [group.id]: !open }));
             if (open) { setMoreOpenFor(null); setViewAll(previous => ({ ...previous, [group.id]: false })); }
           }} title={group.title}>
-            <span className="project-tree-indicator" aria-hidden="true"><FolderOpen size={17} /></span>
+            <span className="project-tree-indicator"><WorkspaceFolderIcon current={isCurrentProject} /></span>
             <span>{group.title}</span>
           </button>
           <button className="project-tree-action" aria-label={`重命名工作空间：${group.title}`} title="重命名工作空间" disabled={busy} onClick={() => onRenameProject(group)}><Pencil size={13} /></button>
@@ -348,6 +359,6 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
         </div>}
       </div>;
     })}{showArchived && !archivedCount && <p className="project-list-empty">暂无已归档创意</p>}</div>
-    <button className={`archive-list-toggle ${showArchived ? 'active' : ''}`} aria-pressed={showArchived} onClick={() => onShowArchived(!showArchived)}>{showArchived ? <ArrowLeft size={15} /> : <Archive size={15} />}<span>{showArchived ? '返回全部创意' : '已归档创意'}</span>{!showArchived && <small>{archivedCount}</small>}</button>
+    <button className={`archive-list-toggle ${showArchived ? 'active' : ''}`} aria-pressed={showArchived} onClick={() => onShowArchived(!showArchived)}>{showArchived ? <ArrowLeft size={15} strokeWidth={1.7} aria-hidden="true" /> : <Inbox size={15} strokeWidth={1.7} aria-hidden="true" />}<span>{showArchived ? '返回全部创意' : '已归档创意'}</span>{!showArchived && <small>{archivedCount}</small>}</button>
   </section>;
 }

@@ -15,19 +15,8 @@ import { authDisplayName, authEmail, authLoginMethod } from './auth';
 import { BloubAvatar } from './bloub/BloubAvatar';
 import type { BloubAvatarConfig } from './bloub/bloubConfig';
 import { useDict } from './i18n';
-import { AUTH_TEXT } from './landing-i18n';
+import { AUTH_TEXT, LANDING } from './landing-i18n';
 import './account-menu.css';
-
-function compactDisplayName(user: User | null): string {
-  if (!user) return '';
-  const full = authDisplayName(user);
-  const email = authEmail(user);
-  if (email && full === email) {
-    const prefix = email.split('@')[0]?.trim();
-    if (prefix) return prefix;
-  }
-  return full;
-}
 
 export default function AccountMenu({
   user,
@@ -61,6 +50,7 @@ export default function AccountMenu({
   onSignOut: () => void;
 }) {
   const t = useDict(AUTH_TEXT);
+  const landingAccountLabel = useDict(LANDING).nav.account;
   const [open, setOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -129,9 +119,12 @@ export default function AccountMenu({
     );
   }
 
-  const fullName = authDisplayName(user);
-  const shortName = compactDisplayName(user);
   const email = authEmail(user);
+  const fullName = authDisplayName(user) || email || t.defaultUser;
+  const emailPrefix = email.split('@', 1)[0].trim();
+  const shortName = fullName === email ? emailPrefix || fullName : fullName;
+  const profileName = email && fullName === emailPrefix ? email : fullName;
+  const showEmail = Boolean(email) && profileName !== email;
   const methodLabel = t.method(authLoginMethod(user));
   const triggerClass =
     variant === 'landing'
@@ -147,7 +140,7 @@ export default function AccountMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        title={email && fullName !== email ? `${fullName} (${email})` : fullName}
+        title={showEmail ? `${profileName} (${email})` : profileName}
         onClick={() => setOpen(current => !current)}
       >
         <span className="account-menu-trigger-avatar">
@@ -164,7 +157,7 @@ export default function AccountMenu({
             <img src={avatarUrl} alt="" />
           )}
         </span>
-        <span className="account-menu-trigger-name">{variant === 'landing' ? t.signedIn : shortName}</span>
+        <span className="account-menu-trigger-name">{variant === 'landing' ? landingAccountLabel : shortName}</span>
         <ChevronDown
           size={13}
           aria-hidden="true"
@@ -196,15 +189,15 @@ export default function AccountMenu({
               )}
             </div>
             <div className="account-menu-identity">
-              <strong title={fullName}>{shortName}</strong>
-              {email && <span title={email}>{email}</span>}
-              <em className="account-menu-method">{methodLabel}</em>
+              <strong title={profileName}>{profileName}</strong>
+              {showEmail && <span title={email}>{email}</span>}
+              <span>{methodLabel}</span>
             </div>
             <button
               type="button"
               className="account-menu-quick-edit"
-              title={t.editProfile}
-              aria-label={t.editProfile}
+              title={t.menu.editProfile}
+              aria-label={t.menu.editProfile}
               disabled={busy}
               onClick={() => {
                 setOpen(false);
@@ -233,7 +226,7 @@ export default function AccountMenu({
               }}
             >
               <Pencil size={15} aria-hidden="true" />
-              <span>编辑个人资料与头像</span>
+              <span>{t.menu.editProfile}</span>
               <ChevronRight size={14} aria-hidden="true" className="account-menu-item-arrow" />
             </button>
 
@@ -252,7 +245,7 @@ export default function AccountMenu({
                 ) : (
                   <Shuffle size={15} aria-hidden="true" />
                 )}
-                <span>{shuffling ? '正在更换 Bloub…' : '随机换一个 Bloub 头像'}</span>
+                <span>{shuffling ? t.menu.shufflingAvatar : t.menu.shuffleAvatar}</span>
               </button>
             )}
 

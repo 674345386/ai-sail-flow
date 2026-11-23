@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowUpRight, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, ImagePlus, LoaderCircle, MoreHorizontal, Save, Search, Sparkles, X } from 'lucide-react';
-import { activeExperimentMethod, experimentMethodInput, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
+import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, ImagePlus, LoaderCircle, Maximize2, MoreHorizontal, Save, Search, ShieldCheck, Sparkles, X, XCircle } from 'lucide-react';
+import { activeExperimentMethod, experimentMethodInput, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { imageRequestSize } from '../shared/image-generation-options';
 import { addCanvasReference, canvasOutputKind, canvasReference, validateCanvasMethod, CANVAS_REFERENCE_MIME, type CanvasModel } from './experiment-canvas-model';
 import type { WorkbenchSource } from './ExperimentPlans';
 
 type DraftRecord = { baseline: string; method: ExperimentMethod };
 type Mutate = (operation: ExperimentOperation) => Promise<ExperimentGraph | undefined>;
-export default function ExperimentCanvasComposer({ projectId, selected, step, graph, sources, models, busy, dropped, mutate, onExecute, onDetails, onClose, onNext, onUpload, onDirty }: {
+export default function ExperimentCanvasComposer({ projectId, selected, step, graph, sources, models, busy, dropped, mutate, onExecute, onDetails, onPreview, onClose, onNext, onUpload, onDirty }: {
   projectId: string; selected: ExperimentNode; step?: ExperimentNode; graph: ExperimentGraph; sources: WorkbenchSource[]; models: CanvasModel[]; busy: boolean;
-  dropped?: { nodeId: string; at: number }; mutate: Mutate; onExecute: (id: string, graph: ExperimentGraph) => void; onDetails: () => void; onClose: () => void;
+  dropped?: { nodeId: string; at: number }; mutate: Mutate; onExecute: (id: string, graph: ExperimentGraph) => void; onDetails: () => void; onPreview?: () => void; onClose: () => void;
   onNext: (id: string, kind: 'image' | 'video' | 'step') => void; onUpload?: (file: File) => Promise<WorkbenchSource | undefined>; onDirty: (dirty: boolean) => void;
 }) {
   const storageKey = `sail-canvas-method-drafts:${projectId}`;
@@ -132,15 +132,25 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
     if (drag.current?.id === event.pointerId) { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }
   };
 
-  return <div className={`lab-floating-composer${collapsed ? ' is-collapsed' : ''}`} ref={panel} data-composer-step={step?.id} role="region" aria-label="画布创作面板"
+  const sourceRun = selected.runId ? graph.runs?.find(run => run.id === selected.runId) : undefined;
+  const sourcePrompt = (sourceRun?.method.prompt || selected.prompt || selected.content || selected.description || '').trim();
+  const sourceRatio = String(sourceRun?.method.parameters?.aspectRatio || sourceRun?.method.parameters?.size || '');
+  const sourceModel = sourceRun?.method.model || '';
+  const sourceAdopted = !!graph.plans?.some(plan => plan.adopted && plan.selectedArtifactId === selected.id);
+  const canContinueImage = !busy && models.some(item => item.kind === 'image') && selected.mediaType !== 'video';
+  const canMakeVideo = !busy && models.some(item => item.kind === 'video');
+  const isSourceCard = !(step && draft);
+
+  return <div className={`lab-floating-composer${collapsed ? ' is-collapsed' : ''}${isSourceCard ? ' is-source-card' : ''}`} ref={panel} data-composer-step={step?.id} role="region" aria-label={isSourceCard ? '产物快捷面板' : '画布创作面板'}
     style={offset ? { left: offset.left, top: offset.top, right: 'auto', bottom: 'auto' } : undefined}
     onDragOver={event => { if (step && (event.dataTransfer.types.includes(CANVAS_REFERENCE_MIME) || event.dataTransfer.types.includes('Files'))) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
     onDrop={event => { event.preventDefault(); event.stopPropagation(); const nodeId = event.dataTransfer.getData(CANVAS_REFERENCE_MIME); if (nodeId) { const reference = canvasReference(graph, nodeId, availableSources); if (reference) addReference(reference.source, reference.node); else setError('只能引用已完成的图片。'); } else if (event.dataTransfer.files[0]) void upload(event.dataTransfer.files[0]); }}>
     <header onPointerDown={moveStart} onPointerMove={movePanel} onPointerUp={finishMove} onPointerCancel={finishMove} onLostPointerCapture={() => { drag.current = null; }}>
-      <GripHorizontal size={15} /><strong>{step ? step.title : selected.title}</strong><span className="lab-composer-save-state">{dirty ? '草稿' : savedHint || '已保存'}</span>
-      <button type="button" title="节点详情与执行记录" aria-label="节点详情与执行记录" onClick={onDetails}><MoreHorizontal size={17} /></button>
-      <button type="button" title={collapsed ? '展开创作面板' : '收起创作面板'} aria-label={collapsed ? '展开创作面板' : '收起创作面板'} onClick={() => setCollapsed(value => !value)}>{collapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
-      <button type="button" title="关闭创作面板" aria-label="关闭创作面板" onClick={onClose}><X size={15} /></button>
+      <GripHorizontal size={15} /><strong>{step ? step.title : selected.title}</strong>
+      <span className={`lab-composer-save-state${isSourceCard ? ` is-status-${selected.status}` : ''}`}>{isSourceCard ? experimentStatusLabels[selected.status] : dirty ? '草稿' : savedHint || '已保存'}</span>
+      {!isSourceCard && <button type="button" title="节点详情与执行记录" aria-label="节点详情与执行记录" onClick={onDetails}><MoreHorizontal size={17} /></button>}
+      <button type="button" title={collapsed ? '展开面板' : '收起面板'} aria-label={collapsed ? '展开面板' : '收起面板'} onClick={() => setCollapsed(value => !value)}>{collapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
+      <button type="button" title="关闭面板" aria-label="关闭面板" onClick={onClose}><X size={15} /></button>
     </header>
     {!collapsed && (step && draft ? <>
       <div className="lab-composer-reference-toolbar"><button type="button" disabled={busy} onClick={() => { setPicker(value => !value); setQuery(''); }}><ImagePlus size={13} />引用素材<span>@</span></button>{onUpload && <button type="button" disabled={busy} onClick={() => file.current?.click()}><ImagePlus size={13} />上传</button>}<small>从画布拖入图片，或输入 @ 选择</small></div>
@@ -165,6 +175,41 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
       </div>
       <footer><span>{draft.prompt.length} 字 · {draft.referenceIds.length} 张参考图</span><button type="button" disabled={busy || !dirty || conflict} onClick={() => void save()}><Save size={13} />保存草稿</button><button type="button" className="lab-composer-generate" disabled={busy || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}{busy ? '处理中' : '生成'}<ArrowUpRight size={14} /></button></footer>
       <input type="file" ref={file} hidden accept="image/jpeg,image/png,image/webp" onChange={event => { const selectedFile = event.target.files?.[0]; event.target.value = ''; if (selectedFile) void upload(selectedFile); }} />
-    </> : <div className="lab-composer-source"><div>{selected.url && selected.mediaType === 'image' ? <img src={selected.url} alt={selected.title} /> : selected.mediaType === 'video' ? <Film size={28} /> : <Image size={28} />}<p>{selected.runId ? '这份结果和执行记录已经保留。可以用它继续创作，或查看来源方法。' : '选择下一步，把当前素材作为创作起点。'}</p></div><nav><button type="button" disabled={busy || !models.some(item => item.kind === 'image') || selected.mediaType === 'video'} onClick={() => onNext(selected.id, 'image')}><Image size={15} />继续创作图片</button><button type="button" disabled={busy || !models.some(item => item.kind === 'video')} onClick={() => onNext(selected.id, 'video')}><Film size={15} />制作视频</button><button type="button" onClick={onDetails}><MoreHorizontal size={15} />查看详情与历史</button></nav></div>)}
+    </> : <div className="lab-composer-source">
+      <div className="lab-composer-source-hero">
+        {selected.url && selected.mediaType === 'image' ? (
+          <button type="button" className="lab-composer-source-thumb" onClick={onPreview} disabled={!onPreview} title="放大预览原图" aria-label="放大预览原图">
+            <img src={selected.url} alt={selected.title} />
+            {onPreview && <span className="lab-composer-source-thumb-zoom" aria-hidden="true"><Maximize2 size={12} /></span>}
+          </button>
+        ) : (
+          <div className="lab-composer-source-thumb is-icon" aria-hidden="true">{selected.mediaType === 'video' ? <Film size={24} /> : <Image size={24} />}</div>
+        )}
+        <div className="lab-composer-source-meta">
+          {(sourceModel || sourceRatio || selected.qualityCheck || sourceAdopted) && (
+            <div className="lab-composer-source-tags">
+              {sourceModel && <span>{sourceModel}</span>}
+              {sourceRatio && <span>{sourceRatio}</span>}
+              {selected.qualityCheck && (
+                <span className={`is-qc is-${selected.qualityCheck.status}`} title={selected.qualityCheck.summary}>
+                  {selected.qualityCheck.status === 'pass' ? <ShieldCheck size={11} /> : selected.qualityCheck.status === 'warn' ? <AlertTriangle size={11} /> : <XCircle size={11} />}
+                  质检 {Math.round(selected.qualityCheck.score)}
+                </span>
+              )}
+              {sourceAdopted && <span className="is-adopted"><Check size={11} />已采用</span>}
+            </div>
+          )}
+          <p className="lab-composer-source-prompt" title={sourcePrompt || undefined}>
+            {sourcePrompt || (selected.runId ? '已保留本次执行产物与来源方法，可继续往下创作或查看完整记录。' : '选择下一步，将当前素材带入新一轮创作。')}
+          </p>
+        </div>
+      </div>
+      <nav className="lab-composer-source-actions" aria-label="产物操作">
+        <button type="button" className="lab-primary" disabled={!canContinueImage} onClick={() => onNext(selected.id, 'image')}><Image size={14} />继续创作图片</button>
+        <button type="button" disabled={!canMakeVideo} title={canMakeVideo ? '基于当前画面制作视频' : '当前未配置视频生成模型'} onClick={() => onNext(selected.id, 'video')}><Film size={14} />制作视频</button>
+        {onPreview && <button type="button" onClick={onPreview}><Maximize2 size={14} />放大预览</button>}
+        <button type="button" onClick={onDetails}><MoreHorizontal size={14} />详情与历史</button>
+      </nav>
+    </div>)}
   </div>;
 }
