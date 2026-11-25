@@ -104,7 +104,7 @@ function ArtifactThumbnail({ artifact }: { artifact: AgentArtifact }) {
   return src && !failed ? <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} /> : <AgentArtifactIcon kind={artifact.kind} />;
 }
 
-export function AgentTaskAssets({ artifacts, active = true, onOpen, onClose }: { artifacts: AgentArtifact[]; active?: boolean; onOpen: (artifact: AgentArtifact) => void; onClose?: () => void }) {
+export function AgentTaskAssets({ artifacts, active = true, onOpen, onClose }: { artifacts: AgentArtifact[]; active?: boolean; onOpen: (artifact: AgentArtifact, pin?: boolean) => void; onClose?: () => void }) {
   const [filter, setFilter] = useState('all');
   const [kind, setKind] = useState('all');
   const [lastOpenedId, setLastOpenedId] = useState<string>();
@@ -124,7 +124,7 @@ export function AgentTaskAssets({ artifacts, active = true, onOpen, onClose }: {
     <header><div><h2>当前任务素材 <span>{media.length}</span></h2><p>过程素材仅保存在本机，不会自动加入素材库或同步云端。</p></div>{onClose && <button type="button" className="iua-icon-button" aria-label="关闭任务素材" title="关闭任务素材" onClick={onClose}><X size={18} /></button>}</header>
     <div className="iua-asset-filters iua-asset-kind-filters" role="group" aria-label="素材类型">{kinds.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-pressed={kind === id} onClick={() => { setKind(id); setFilter('all'); }}><Icon size={15} aria-hidden="true" />{label}<span>{media.filter(artifact => matchesKind(artifact, id)).length}</span></button>)}</div>
     <div className="iua-asset-source-filters"><span>来源与用途</span><div className="iua-asset-filters" role="group" aria-label="筛选任务素材">{filters.map(item => <button type="button" key={item.id} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}<span>{kindMedia.filter(artifact => matches(artifact, item.id)).length}</span></button>)}</div></div>
-    {visible.length ? <ul className="iua-asset-grid">{visible.map(artifact => <li key={artifact.id}><button type="button" aria-current={lastOpenedId === artifact.id ? 'true' : undefined} onClick={() => { setLastOpenedId(artifact.id); onOpen(artifact); }} title={artifact.title}>
+    {visible.length ? <ul className="iua-asset-grid">{visible.map(artifact => <li key={artifact.id}><button type="button" aria-current={lastOpenedId === artifact.id ? 'true' : undefined} onClick={() => { setLastOpenedId(artifact.id); onOpen(artifact); }} onDoubleClick={() => { setLastOpenedId(artifact.id); onOpen(artifact, true); }} title={artifact.title}>
       <span className="iua-asset-cover"><ArtifactThumbnail artifact={artifact} /><span className="iua-asset-kind"><AgentArtifactIcon kind={artifact.kind} />{kindLabels[artifact.kind]}</span>{artifact.status === 'running' && <LoaderCircle className="spin" size={20} />}{artifact.status === 'failed' && <CircleAlert size={20} />}</span>
       <strong>{artifact.title}</strong><span className="iua-asset-description">{originLabels[artifact.origin]}{artifact.sourceTime !== undefined ? ` · ${artifact.sourceTime} 秒` : ''}{artifact.usedBy?.length ? ' · 已用于生成' : ''}</span>
       {artifact.stepTitle && <span className="iua-asset-description">{artifact.stepTitle}</span>}
@@ -138,12 +138,12 @@ export function AgentArtifactIcon({ kind, size = 18 }: { kind: AgentArtifact['ki
 }
 
 export function AgentArtifacts({ artifacts, activeId, onOpen, onClose }: {
-  artifacts: AgentArtifact[]; activeId: string; onOpen: (artifact: AgentArtifact) => void; onClose: () => void;
+  artifacts: AgentArtifact[]; activeId: string; onOpen: (artifact: AgentArtifact, pin?: boolean) => void; onClose: () => void;
 }) {
   return <aside className="iua-artifacts" id="iua-artifact-summary" aria-label="素材与产物">
     <header><h2>素材与产物 <span>{artifacts.length}</span></h2><button type="button" className="iua-icon-button" aria-label="收起产物" onClick={onClose}><X size={16} /></button></header>
     {artifacts.length ? <ul className="iua-artifact-list">{artifacts.map(artifact => <li key={artifact.id}>
-      <button type="button" className="iua-artifact-item" aria-current={activeId === artifact.id ? 'true' : undefined} onClick={() => onOpen(artifact)} title={artifact.title}>
+      <button type="button" className="iua-artifact-item" aria-current={activeId === artifact.id ? 'true' : undefined} onClick={() => onOpen(artifact)} onDoubleClick={() => onOpen(artifact, true)} title={artifact.title}>
         <span className="iua-artifact-thumbnail"><ArtifactThumbnail artifact={artifact} /></span>
         <span className="iua-artifact-description"><strong>{artifact.title}</strong><span>{originLabels[artifact.origin]}{artifact.status === 'running' ? ' · 生成中' : artifact.status === 'failed' ? ' · 生成失败' : ''}</span></span>
         {artifact.status === 'running' ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : artifact.status === 'failed' ? <CircleAlert size={14} aria-hidden="true" /> : null}

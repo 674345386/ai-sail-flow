@@ -1,6 +1,6 @@
 import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
-import { ArrowUp, Check, ChevronDown, CornerUpRight, ListFilter, ListPlus, LoaderCircle, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, CornerUpRight, FlaskConical, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, Pin, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
 import { BloubAvatar } from './bloub/BloubAvatar';
 import { BloubCustomizer } from './bloub/BloubCustomizer';
 import { DEFAULT_BLOUB_CONFIG, readStoredBloubConfig, resolveAgentBloubState, writeStoredBloubConfig, type BloubAvatarConfig } from './bloub/bloubConfig';
@@ -44,10 +44,11 @@ import SkillAssetCenter from './SkillAssetCenter';
 import AgentQueuedMessages from './AgentQueuedMessages';
 
 const workspaceTabs = [
-  { id: 'lab', title: '创作实验台' },
-  { id: 'assets', title: '资产中心' },
-  { id: 'ui', title: '生成结果' },
-];
+  { id: 'lab', title: '创作实验台', icon: FlaskConical },
+  { id: 'assets', title: '资产中心', icon: Layers },
+  { id: 'ui', title: '生成结果', icon: LayoutDashboard },
+] as const;
+const isWorkspaceTab = (tab: string) => workspaceTabs.some(item => item.id === tab);
 const isMediaTab = (tab: string) => tab === 'assets';
 
 class PanelBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -108,16 +109,23 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const preferenceSavingRef = useRef(false);
   const [models, setModels] = useState<{ model: string; displayName?: string }[]>([]);
   const [selectedTab, setSelectedTab] = useState('lab');
-  const [openTabs, setOpenTabs] = useState(() => workspaceTabs.map(tab => tab.id));
+  const [openArtifactTabs, setOpenArtifactTabs] = useState<string[]>([]);
+  const [previewTabId, setPreviewTabId] = useState<string | null>(null);
+  const lastWorkspaceView = useRef('lab');
   const mediaTask = hasAgentMediaTask(project, agent);
   const taskAssetsOpen = mediaTask && taskAssetsRequested;
-  const tabs = useMemo(() => mediaTask ? openTabs : openTabs.filter(tab => !isMediaTab(tab)), [mediaTask, openTabs]);
-  const rightView = tabs.includes(selectedTab) ? selectedTab : tabs[0] || '';
+  const coreTabs = useMemo(() => workspaceTabs.filter(tab => mediaTask || !isMediaTab(tab.id)), [mediaTask]);
+  const coreTabIds = useMemo(() => coreTabs.map(tab => tab.id), [coreTabs]);
+  const fallbackCoreView = coreTabIds.includes(lastWorkspaceView.current as (typeof coreTabIds)[number]) ? lastWorkspaceView.current : 'lab';
+  const rightView = coreTabIds.includes(selectedTab as (typeof coreTabIds)[number]) || openArtifactTabs.includes(selectedTab)
+    ? selectedTab
+    : fallbackCoreView;
   const [tabMenu, setTabMenu] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [panelError, setPanelError] = useState('');
   const split = useAgentWorkspaceSplit();
   const summaryToggle = useRef<HTMLButtonElement>(null);
+  const tabMenuContainer = useRef<HTMLDivElement>(null);
   const panelHistory = useRef<{ loaded: boolean; id?: string }>({ loaded: false });
   const output = useRef<HTMLDivElement>(null);
   const tabStrip = useRef<HTMLElement>(null);
@@ -163,19 +171,55 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const taskAssetCount = mediaTask ? artifacts.filter(artifact => artifact.kind !== 'ui').length : null;
   useEffect(() => { onTaskAssetCountChange(project.id, taskAssetCount); }, [project.id, taskAssetCount, onTaskAssetCountChange]);
   const activeArtifact = artifacts.find(artifact => artifact.id === rightView);
-  const openTaskAssets = () => { onOpenTaskAssets(); setTabMenu(false); };
-  const activate = (tab: string, automatic = false) => {
+  const activate = (tab: string, options?: boolean | { automatic?: boolean; pin?: boolean }) => {
+    const automatic = typeof options === 'boolean' ? options : !!options?.automatic;
+    const pin = typeof options === 'object' ? !!options.pin : false;
     if ((automatic && taskAssetsOpen) || (!mediaTask && isMediaTab(tab))) return;
-    closeTaskAssets.current(); setOpenTabs(current => current.includes(tab) ? current : [...current, tab]); setSelectedTab(tab); setTabMenu(false); setPanelError('');
+    closeTaskAssets.current();
+    if (isWorkspaceTab(tab)) {
+      lastWorkspaceView.current = tab;
+    } else {
+      const alreadyOpen = openArtifactTabs.includes(tab);
+      setOpenArtifactTabs(current => {
+        if (current.includes(tab)) return current;
+        if (!pin && previewTabId && current.includes(previewTabId)) {
+          return current.map(item => item === previewTabId ? tab : item);
+        }
+        return [...current, tab];
+      });
+      if (pin) {
+        setPreviewTabId(current => current === tab ? null : current);
+      } else if (!alreadyOpen) {
+        setPreviewTabId(tab);
+      }
+    }
+    setSelectedTab(tab);
+    setTabMenu(false);
+    setPanelError('');
+  };
+  const pinTab = (tab: string) => {
+    if (previewTabId === tab) setPreviewTabId(null);
   };
   const closeTab = (tab: string) => {
-    const index = tabs.indexOf(tab);
-    const next = tabs.filter(value => value !== tab);
-    setOpenTabs(current => current.filter(value => value !== tab));
+    const index = openArtifactTabs.indexOf(tab);
+    const next = openArtifactTabs.filter(value => value !== tab);
+    setOpenArtifactTabs(next);
+    if (previewTabId === tab) setPreviewTabId(null);
     if (rightView === tab) {
-      setSelectedTab(next[Math.min(index, next.length - 1)] || '');
-      if (!next.length && mediaTask) openTaskAssets();
+      setSelectedTab(next[Math.min(index, next.length - 1)] || fallbackCoreView);
     }
+  };
+  const closeAllArtifactTabs = () => {
+    setOpenArtifactTabs([]);
+    setPreviewTabId(null);
+    setTabMenu(false);
+    if (!isWorkspaceTab(rightView)) setSelectedTab(fallbackCoreView);
+  };
+  const closeOtherArtifactTabs = (keepTab: string) => {
+    setOpenArtifactTabs([keepTab]);
+    if (previewTabId && previewTabId !== keepTab) setPreviewTabId(null);
+    setSelectedTab(keepTab);
+    setTabMenu(false);
   };
   useEffect(() => {
     const strip = tabStrip.current;
@@ -185,10 +229,10 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const tab = active.getBoundingClientRect();
     if (tab.left < viewport.left) strip.scrollLeft += tab.left - viewport.left - 8;
     else if (tab.right > viewport.right) strip.scrollLeft += tab.right - viewport.right + 8;
-  }, [rightView, tabs, taskAssetsOpen]);
+  }, [rightView, openArtifactTabs, taskAssetsOpen]);
   const closeSummary = () => { setSummaryOpen(false); summaryToggle.current?.focus(); };
-  const openArtifact = (artifact: AgentArtifact) => {
-    activate(artifact.id);
+  const openArtifact = (artifact: AgentArtifact, pin = false) => {
+    activate(artifact.id, { pin });
     if ((output.current?.clientWidth || 1200) <= 720) setSummaryOpen(false);
   };
 
@@ -204,6 +248,21 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        const target = event.target;
+        const isEditable = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+        if (!isEditable) {
+          const digitMatch = /^Digit([1-3])$/.exec(event.code);
+          if (digitMatch) {
+            const targetTab = coreTabs[Number(digitMatch[1]) - 1];
+            if (targetTab) { event.preventDefault(); activate(targetTab.id); return; }
+          }
+          if (event.code === 'KeyW' && !taskAssetsOpen && !isWorkspaceTab(rightView) && openArtifactTabs.includes(rightView)) {
+            event.preventDefault(); closeTab(rightView); return;
+          }
+        }
+      }
       if (event.key !== 'Escape') return;
       if (bloubOpen) { setBloubOpen(false); bloubToggle.current?.focus(); return; }
       if (modelMenu) { setModelMenu(false); modelToggle.current?.focus(); return; }
@@ -217,12 +276,13 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       if (bloubOpen && event.target instanceof Node && !bloubPanel.current?.contains(event.target) && !bloubToggle.current?.contains(event.target)) setBloubOpen(false);
       if (preferencesOpen && event.target instanceof Node && !preferencesPanel.current?.contains(event.target) && !preferencesToggle.current?.contains(event.target)) setPreferencesOpen(false);
       if (modelMenu && event.target instanceof Node && !modelPicker.current?.contains(event.target)) setModelMenu(false);
+      if (tabMenu && event.target instanceof Node && !tabMenuContainer.current?.contains(event.target)) setTabMenu(false);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('pointerdown', onOutsideInteraction);
     window.addEventListener('focusin', onOutsideInteraction);
     return () => { window.removeEventListener('keydown', onKeyDown); window.removeEventListener('pointerdown', onOutsideInteraction); window.removeEventListener('focusin', onOutsideInteraction); };
-  }, [summaryOpen, preferencesOpen, taskAssetsOpen, modelMenu, bloubOpen]);
+  }, [summaryOpen, preferencesOpen, taskAssetsOpen, modelMenu, bloubOpen, tabMenu, coreTabs, rightView, openArtifactTabs, previewTabId]);
   useEffect(() => {
     if (!modelMenu) return;
     const selected = modelPicker.current?.querySelector<HTMLElement>('.iua-model-option[aria-pressed="true"]') || modelPicker.current?.querySelector<HTMLElement>('.iua-model-option');
@@ -567,29 +627,42 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       </div>
       <div className="iua-resizer intelligent-ui-surface" data-theme={chatRegion['data-theme']} data-region-background={chatRegion['data-region-background']} style={chatRegion.style} role="separator" aria-label="调整对话与工作区宽度" aria-orientation="vertical" aria-controls="iua-conversation" aria-valuemin={split.bounds.minimum} aria-valuemax={split.bounds.maximum} aria-valuenow={split.bounds.width} aria-valuetext={`对话区宽度 ${split.bounds.width} 像素`} title="左右拖拽调整宽度，双击恢复默认" tabIndex={0} {...split.separator} />
       <div className="iua-output intelligent-ui-surface" {...outputRegion} ref={output}>
-        <header className="iua-output-toolbar"><button type="button" className="iua-icon-button iua-summary-toggle" ref={summaryToggle} title="Toggle summary" aria-label={summaryOpen ? '收起产物' : '展开产物'} aria-expanded={!taskAssetsOpen && summaryOpen} aria-controls="iua-artifact-summary" onClick={() => { closeTaskAssets.current(); setSummaryOpen(open => !open); }}><ListFilter size={19} aria-hidden="true" /></button>
-          <nav className="iua-tabs" ref={tabStrip} aria-label="右侧工作区标签页">{tabs.map(tab => {
-          const artifact = artifacts.find(item => item.id === tab);
-          const title = workspaceTabs.find(item => item.id === tab)?.title || artifact?.title || '产物';
-          return <div className={!taskAssetsOpen && rightView === tab ? 'active' : ''} key={tab}><button type="button" className="iua-tab-title" aria-pressed={!taskAssetsOpen && rightView === tab} title={title} onClick={() => activate(tab)}>{artifact && <AgentArtifactIcon kind={artifact.kind} />}<span>{title}</span></button><button type="button" className="iua-tab-close" aria-label={`关闭${title}`} onClick={() => closeTab(tab)}><X size={14} /></button></div>;
-        })}</nav>
-          <div className="iua-tab-add">
-            <button type="button" className="iua-icon-button" aria-label="添加标签页" aria-expanded={tabMenu} onClick={() => setTabMenu(open => !open)}><Plus size={19} /></button>
-            {tabMenu && <div className="iua-menu">
-              {workspaceTabs.filter(tab => mediaTask || !isMediaTab(tab.id)).map(tab => <button type="button" key={tab.id} onClick={() => activate(tab.id)}>{tab.title}</button>)}
-              {sceneTableArtifact && <button type="button" onClick={() => openArtifact(sceneTableArtifact)}>{sceneTableArtifact.title}</button>}
-              {productionPlanArtifact && <button type="button" onClick={() => openArtifact(productionPlanArtifact)}>{productionPlanArtifact.title}</button>}
-              <button type="button" onClick={() => { closeTaskAssets.current(); setSummaryOpen(true); setTabMenu(false); }}>打开产物列表</button>
-            </div>}
+        <header className="iua-output-toolbar"><button type="button" className="iua-icon-button iua-summary-toggle" ref={summaryToggle} title="产物列表" aria-label={summaryOpen ? '收起产物' : '展开产物'} aria-expanded={!taskAssetsOpen && summaryOpen} aria-controls="iua-artifact-summary" onClick={() => { closeTaskAssets.current(); setSummaryOpen(open => !open); }}><ListFilter size={19} aria-hidden="true" /></button>
+          <div className="iua-workspace-views" role="group" aria-label="核心工作区视图">{coreTabs.map((tab, index) => {
+            const Icon = tab.icon;
+            const active = !taskAssetsOpen && rightView === tab.id;
+            return <button type="button" key={tab.id} className={active ? 'is-active' : ''} aria-pressed={active} title={`${tab.title} (Alt+${index + 1})`} onClick={() => activate(tab.id)}><Icon size={14} aria-hidden="true" /><span>{tab.title}</span></button>;
+          })}</div>
+          {openArtifactTabs.length > 0 && <span className="iua-toolbar-divider" aria-hidden="true" />}
+          <nav className="iua-tabs" ref={tabStrip} aria-label="已打开的产物标签页">{openArtifactTabs.map(tab => {
+            const artifact = artifacts.find(item => item.id === tab);
+            const title = artifact?.title || '产物';
+            const isPreview = previewTabId === tab;
+            const active = !taskAssetsOpen && rightView === tab;
+            return <div className={`${active ? 'active' : ''}${isPreview ? ' is-preview' : ''}`} key={tab}><button type="button" className="iua-tab-title" aria-pressed={active} title={isPreview ? `${title}（预览标签 · 双击或点图钉固定）` : title} onClick={() => activate(tab)} onDoubleClick={() => pinTab(tab)}>{artifact && <AgentArtifactIcon kind={artifact.kind} />}<span>{title}</span></button>{isPreview && <button type="button" className="iua-tab-pin" aria-label={`固定${title}`} title="固定标签（不再被下次预览替换）" onClick={() => pinTab(tab)}><Pin size={12} aria-hidden="true" /></button>}<button type="button" className="iua-tab-close" aria-label={`关闭${title}`} title="关闭标签 (Alt+W)" onClick={() => closeTab(tab)}><X size={14} /></button></div>;
+          })}</nav>
+          <div className="iua-tab-actions" ref={tabMenuContainer}>
+            {openArtifactTabs.length > 0 && <button type="button" className="iua-icon-button iua-tabs-clear" aria-label="关闭所有产物标签" title={`关闭所有产物标签 (${openArtifactTabs.length})`} onClick={closeAllArtifactTabs}><ListX size={16} aria-hidden="true" /></button>}
+            <div className="iua-tab-add">
+              <button type="button" className="iua-icon-button" aria-label="更多标签页操作" aria-expanded={tabMenu} onClick={() => setTabMenu(open => !open)}><Plus size={19} /></button>
+              {tabMenu && <div className="iua-menu">
+                {sceneTableArtifact && <button type="button" onClick={() => openArtifact(sceneTableArtifact, true)}>{sceneTableArtifact.title}</button>}
+                {productionPlanArtifact && <button type="button" onClick={() => openArtifact(productionPlanArtifact, true)}>{productionPlanArtifact.title}</button>}
+                <button type="button" onClick={() => { closeTaskAssets.current(); setSummaryOpen(true); setTabMenu(false); }}>打开产物列表</button>
+                {openArtifactTabs.length > 0 && <div className="iua-menu-divider" role="separator" />}
+                {openArtifactTabs.length > 1 && !isWorkspaceTab(rightView) && openArtifactTabs.includes(rightView) && <button type="button" onClick={() => closeOtherArtifactTabs(rightView)}>关闭其他产物标签</button>}
+                {openArtifactTabs.length > 0 && <button type="button" onClick={closeAllArtifactTabs}>关闭所有产物标签 ({openArtifactTabs.length})</button>}
+              </div>}
+            </div>
           </div>
         </header>
-        {mediaTask && <div className="iua-task-assets-panel" id="iua-task-assets" ref={taskAssetsPanel} hidden={!taskAssetsOpen} tabIndex={-1} role="region" aria-label="当前任务素材"><AgentTaskAssets artifacts={artifacts} active={taskAssetsOpen} onOpen={openArtifact} onClose={tabs.length ? onCloseTaskAssets : undefined} /></div>}
+        {mediaTask && <div className="iua-task-assets-panel" id="iua-task-assets" ref={taskAssetsPanel} hidden={!taskAssetsOpen} tabIndex={-1} role="region" aria-label="当前任务素材"><AgentTaskAssets artifacts={artifacts} active={taskAssetsOpen} onOpen={openArtifact} onClose={onCloseTaskAssets} /></div>}
         <div className="iua-output-body" hidden={taskAssetsOpen}>
           {summaryOpen && <AgentArtifacts artifacts={artifacts} activeId={rightView} onOpen={openArtifact} onClose={closeSummary} />}
           <div className="iua-panels">
-            <div className="iua-experiment-tab" hidden={rightView !== 'lab' || !tabs.includes('lab')}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} /></div>
+            <div className="iua-experiment-tab" hidden={rightView !== 'lab'}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} /></div>
             {mediaTask && <div className="iua-skill-assets-tab" hidden={rightView !== 'assets'}><SkillAssetCenter key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onContinue={() => { activate('lab'); composerText.current?.focus({ preventScroll: true }); }} disabled={disabled || running || !historyLoaded} active={rightView === 'assets' && !taskAssetsOpen} /></div>}
-            <div className="iua-generated" hidden={(rightView !== 'ui' && activeArtifact?.kind !== 'ui') || !tabs.includes(rightView)} onClick={event => {
+            <div className="iua-generated" hidden={rightView !== 'ui' && activeArtifact?.kind !== 'ui'} onClick={event => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-iui-media]');
               const artifact = link && artifacts.find(artifact => artifact.url === link.getAttribute('href') && artifact.kind === 'image');
@@ -607,8 +680,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               {panelError && <p className="iua-error" role="alert">界面生成有误：{panelError}</p>}
             </div>
             {activeArtifact && activeArtifact.kind !== 'ui' && <AgentArtifactPreview key={activeArtifact.id} artifact={activeArtifact} onOpen={activate} onLoadVideo={loadVideoDetails} disabled={disabled || running} onRecreate={video => { setDraft(current => [current.trim(), recreateVideoDraft(video)].filter(Boolean).join("\n\n")); composerText.current?.focus({ preventScroll: true }); }} />}
-            {tabs.includes(rightView) && !['lab', 'assets', 'ui'].includes(rightView) && !activeArtifact && <p className="iua-empty">这份产物已不在当前创意中，可以关闭标签页并从产物列表重新选择。</p>}
-            {!tabs.length && <p className="iua-empty">点击 + 打开工作区标签页。</p>}
+            {!isWorkspaceTab(rightView) && !activeArtifact && <p className="iua-empty">这份产物已不在当前创意中，可以关闭标签页并从产物列表重新选择。</p>}
           </div>
         </div>
       </div>

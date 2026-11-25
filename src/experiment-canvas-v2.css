@@ -6,6 +6,7 @@
 .lab-media-canvas .lab-turn-retry-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; background: var(--iui-warning-soft, #45341b); color: var(--iui-warning, #f2b866); font-size: 11px; font-weight: 600; line-height: 1.5; }
 .lab-media-canvas .lab-turn-heading > span { color: #aaa; font-size: 12px; }
 .lab-media-canvas .lab-turn-role { flex-shrink: 0; color: #bfd4c5; font-size: 12px; }
+.lab-media-canvas .lab-turn-role.is-upstream { color: var(--lab-muted, #9a9a9a); }
 .lab-media-canvas .lab-node-badges .lab-retry-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--iui-warning-soft, #45341b); color: var(--iui-warning, #f2b866); font-size: 10px; font-weight: 600; }
 .lab-media-canvas .lab-node-caption h3 { font-size: 13px; }
 .lab-media-canvas .lab-node-caption > .lab-turn-settings { flex-shrink: 0; min-height: 23px; padding: 2px 8px; margin-left: auto; border: 0; border-radius: 6px; background: #333; color: #d4dfd7; font-size: 11px; white-space: nowrap; }
@@ -73,10 +74,15 @@
 .lab-composer-reference-toolbar > button > span { margin-left: 4px; color: #aaa; }
 .lab-composer-reference-toolbar > small { margin-left: auto; color: #aaa; font-size: 9px; }
 .lab-composer-references { display: flex; flex: none; gap: 7px; max-height: 93px; margin: 0 13px 2px; padding-bottom: 7px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #666 transparent; }
+.lab-floating-composer input[hidden] { display: none !important; }
 .lab-composer-references > div { position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 61px; height: 61px; overflow: hidden; border-radius: 7px; background: #171717; }
+.lab-composer-references > div.is-upstream { outline: 1px dashed var(--iui-border-strong, #666); outline-offset: -1px; opacity: .82; }
+.lab-composer-references > div.is-upstream:hover { opacity: 1; }
+.lab-composer-references .lab-composer-upstream-tag { position: absolute; top: 2px; left: 2px; padding: 1px 4px; border-radius: 4px; background: rgb(20 20 20 / 78%); color: #d8d8d8; font-style: normal; font-size: 8px; line-height: 1.3; }
 .lab-composer-references img { width: 100%; height: 100%; object-fit: cover; }
 .lab-composer-references > div > span { position: absolute; right: 0; bottom: 0; left: 0; padding: 3px 4px; overflow: hidden; background: #171717d4; color: #e3e3e3; font-size: 8px; white-space: nowrap; text-overflow: ellipsis; }
 .lab-media-canvas .lab-composer-references > div > button { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; min-height: 16px; padding: 0; border: 0; border-radius: 4px; background: #171717d4; color: #eee; }
+.lab-media-canvas .lab-composer-references > div > button.is-promote { background: var(--lab-accent, #222); color: var(--iui-on-ink, #fff); }
 .lab-media-canvas textarea.lab-composer-prompt { display: block; flex: 1; width: calc(100% - 26px); min-height: 94px; max-height: 210px; margin: 3px 13px 8px; padding: 8px 0; resize: vertical; border: 0; border-radius: 0; outline: 0; background: transparent; color: #ededed; caret-color: #c6e3f7; font-size: 13px; line-height: 1.85; }
 .lab-media-canvas textarea.lab-composer-prompt::placeholder { color: #a3a3a3; }
 .lab-floating-composer:has(.lab-composer-prompt:focus-visible) { border-color: #7d9daf; }

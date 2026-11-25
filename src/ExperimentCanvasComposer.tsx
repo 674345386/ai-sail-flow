@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, ImagePlus, LoaderCircle, Maximize2, MoreHorizontal, Save, Search, ShieldCheck, Sparkles, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, ImagePlus, LoaderCircle, Maximize2, MoreHorizontal, Plus, Save, Search, ShieldCheck, Sparkles, X, XCircle } from 'lucide-react';
 import { activeExperimentMethod, experimentMethodInput, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { imageRequestSize } from '../shared/image-generation-options';
 import { addCanvasReference, canvasOutputKind, canvasReference, validateCanvasMethod, CANVAS_REFERENCE_MIME, type CanvasModel } from './experiment-canvas-model';
@@ -132,6 +132,13 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
     if (drag.current?.id === event.pointerId) { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }
   };
 
+  const upstreamInputs = useMemo(() => {
+    if (!draft) return [];
+    const refSet = new Set(draft.referenceIds);
+    return draft.inputs
+      .map(id => graph.nodes.find(node => node.id === id))
+      .filter((node): node is ExperimentNode => !!node && (!node.sourceId || !refSet.has(node.sourceId)));
+  }, [draft, graph.nodes]);
   const sourceRun = selected.runId ? graph.runs?.find(run => run.id === selected.runId) : undefined;
   const sourcePrompt = (sourceRun?.method.prompt || selected.prompt || selected.content || selected.description || '').trim();
   const sourceRatio = String(sourceRun?.method.parameters?.aspectRatio || sourceRun?.method.parameters?.size || '');
@@ -154,7 +161,18 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
     </header>
     {!collapsed && (step && draft ? <>
       <div className="lab-composer-reference-toolbar"><button type="button" disabled={busy} onClick={() => { setPicker(value => !value); setQuery(''); }}><ImagePlus size={13} />引用素材<span>@</span></button>{onUpload && <button type="button" disabled={busy} onClick={() => file.current?.click()}><ImagePlus size={13} />上传</button>}<small>从画布拖入图片，或输入 @ 选择</small></div>
-      {!!draft.referenceIds.length && <div className="lab-composer-references">{draft.referenceIds.map(id => { const source = availableSources.find(item => item.id === id); return <div key={id} title={source?.title || '参考素材不可用'}>{source?.url ? <img src={source.url} alt={source.title} /> : <Image size={19} />}<span>{source?.title || '素材不可用'}</span><button type="button" disabled={busy} aria-label={`移除 ${source?.title || id}`} onClick={() => update({ ...draft, referenceIds: draft.referenceIds.filter(value => value !== id) })}><X size={10} /></button></div>; })}</div>}
+      {(!!draft.referenceIds.length || !!upstreamInputs.length) && <div className="lab-composer-references">
+        {draft.referenceIds.map(id => { const source = availableSources.find(item => item.id === id); return <div key={`ref:${id}`} title={`参考图 · ${source?.title || '参考素材不可用'}`}>{source?.url ? <img src={source.url} alt={source.title} /> : <Image size={19} />}<span>{source?.title || '素材不可用'}</span><button type="button" disabled={busy} aria-label={`移除 ${source?.title || id}`} onClick={() => update({ ...draft, referenceIds: draft.referenceIds.filter(value => value !== id) })}><X size={10} /></button></div>; })}
+        {upstreamInputs.map(node => {
+          const promotable = canvasReference(graph, node.id, availableSources);
+          return <div key={`up:${node.id}`} className="is-upstream" title={promotable ? `上游依赖（未作为模型参考图）· 点击 + 加入参考图：${node.title}` : `上游依赖：${node.title}`}>
+            {node.url && node.mediaType === 'image' ? <img src={node.url} alt={node.title} /> : node.mediaType === 'video' ? <Film size={19} /> : <Image size={19} />}
+            <em className="lab-composer-upstream-tag">上游</em>
+            <span>{node.title}</span>
+            {promotable && <button type="button" className="is-promote" disabled={busy} title="加入为本次生成的参考图" aria-label={`将 ${node.title} 加入参考图`} onClick={() => addReference(promotable.source, promotable.node)}><Plus size={10} /></button>}
+          </div>;
+        })}
+      </div>}
       {picker && <div className="lab-composer-reference-picker"><label><Search size={13} /><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索当前创意里的参考图片" /></label><div>{pictures.filter(source => source.title.toLowerCase().includes(query.toLowerCase())).map(source => <button type="button" key={source.id} disabled={busy || draft.referenceIds.includes(source.id)} onClick={() => addReference(source, graph.nodes.find(node => node.sourceId === source.id && node.mediaType === 'image' && node.status === 'completed'))}><img src={source.url} alt="" loading="lazy" /><span>{source.title}</span>{draft.referenceIds.includes(source.id) && <Check size={12} />}</button>)}{!pictures.length && <p>上传图片，或等待当前图片生成完成后再引用。</p>}</div><button type="button" className="lab-composer-picker-close" onClick={() => setPicker(false)}>关闭素材列表</button></div>}
       <textarea ref={input} className="lab-composer-prompt" aria-label="当前步骤的创作要求" rows={4} maxLength={16000} disabled={busy} value={draft.prompt} placeholder="描述你想生成的画面内容，输入 @ 引用素材…" onChange={event => update({ ...draft, prompt: event.target.value })} onKeyDown={event => {
         if (event.key === '@' && !event.nativeEvent.isComposing) { event.preventDefault(); setPicker(true); setQuery(''); }
@@ -173,8 +191,8 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         {actualKind === 'image' && <label><span>质量</span><select aria-label="图片质量" disabled={busy} value={String(parameters.quality || 'auto')} onChange={event => setParameter('quality', event.target.value)}>{['auto', 'low', 'medium', 'high', 'xhigh', 'max'].map(value => <option value={value} key={value}>{{ auto: '自动', low: '低', medium: '中', high: '高', xhigh: '更高', max: '最高' }[value]}</option>)}</select></label>}
         {actualKind === 'video' && <><label><span>时长</span><select aria-label="视频时长" disabled={busy} value={Number(parameters.duration || (isOmni ? 10 : 6))} onChange={event => setParameter('duration', Number(event.target.value))}>{[...new Set([...(isOmni ? [8, 10] : [5, 6, 8, 10, 15]), Number(parameters.duration || (isOmni ? 10 : 6))])].sort((a, b) => a - b).map(value => <option value={value} key={value}>{value} 秒</option>)}</select></label><label><span>清晰度</span><select aria-label="视频清晰度" disabled={busy} value={String(parameters.resolution || (isOmni ? '720p' : '768p'))} onChange={event => setParameter('resolution', event.target.value)}>{[...new Set([...(isOmni ? ['720p', '1080p'] : ['768p', '960p', '1080p']), String(parameters.resolution || (isOmni ? '720p' : '768p'))])].map(value => <option value={value} key={value}>{value}</option>)}</select></label></>}
       </div>
-      <footer><span>{draft.prompt.length} 字 · {draft.referenceIds.length} 张参考图</span><button type="button" disabled={busy || !dirty || conflict} onClick={() => void save()}><Save size={13} />保存草稿</button><button type="button" className="lab-composer-generate" disabled={busy || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}{busy ? '处理中' : '生成'}<ArrowUpRight size={14} /></button></footer>
-      <input type="file" ref={file} hidden accept="image/jpeg,image/png,image/webp" onChange={event => { const selectedFile = event.target.files?.[0]; event.target.value = ''; if (selectedFile) void upload(selectedFile); }} />
+      <footer><span>{draft.prompt.length} 字 · {draft.referenceIds.length} 张参考图{upstreamInputs.length ? ` · ${upstreamInputs.length} 个上游输入` : ''}</span><button type="button" disabled={busy || !dirty || conflict} onClick={() => void save()}><Save size={13} />保存草稿</button><button type="button" className="lab-composer-generate" disabled={busy || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}{busy ? '处理中' : '生成'}<ArrowUpRight size={14} /></button></footer>
+      <input type="file" ref={file} hidden style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" onChange={event => { const selectedFile = event.target.files?.[0]; event.target.value = ''; if (selectedFile) void upload(selectedFile); }} />
     </> : <div className="lab-composer-source">
       <div className="lab-composer-source-hero">
         {selected.url && selected.mediaType === 'image' ? (

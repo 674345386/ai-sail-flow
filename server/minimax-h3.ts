@@ -20,14 +20,22 @@ function publicUrl(value: string) {
   if (url.protocol !== 'https:' || url.username || url.password || host === 'localhost' || /\.(?:local|localhost|internal)$/.test(host) || host.includes(':') || /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) throw new MinimaxError(502, 'MiniMax 媒体地址必须为公网 HTTPS。');
   return url;
 }
+let sessionKey = '';
+let sessionBaseUrl = '';
+export function configureMinimax(config: { apiKey?: string; baseUrl?: string }) {
+  if (config.apiKey !== undefined) sessionKey = config.apiKey;
+  if (config.baseUrl !== undefined) sessionBaseUrl = config.baseUrl.replace(/\/+$/, '');
+}
+function minimaxKey() { return sessionKey || process.env.SOP_MINIMAX_API_KEY || ''; }
+function minimaxBaseUrl() { return sessionBaseUrl || process.env.SOP_MINIMAX_BASE_URL || 'https://hi.hi.run/api/open/v1'; }
 export function minimaxStatus() {
-  return { provider: 'minimax-h3' as const, configured: Boolean(process.env.SOP_MINIMAX_API_KEY), endpoint: process.env.SOP_MINIMAX_BASE_URL || 'https://hi.hi.run/api/open/v1' };
+  return { provider: 'minimax-h3' as const, configured: Boolean(minimaxKey()), endpoint: minimaxBaseUrl() };
 }
 
 /** Provider-only client: no creative, UI, storage configuration or Omni/Veo dependency. */
 export class MinimaxH3Client {
   private base: string;
-  constructor(private key = process.env.SOP_MINIMAX_API_KEY || '', base = minimaxStatus().endpoint) {
+  constructor(private key = minimaxKey(), base = minimaxStatus().endpoint) {
     this.base = base.replace(/\/+$/, '');
     publicUrl(this.base);
   }

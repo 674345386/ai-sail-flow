@@ -46,6 +46,7 @@ type Status = {
   imageGeneration?: { configured: boolean; baseUrl: string; model: string; models: string[] };
   keyframeStorage?: { configured: boolean; url: string; bucket: string };
   videoGeneration: { configured: boolean };
+  minimaxVideoGeneration?: { configured: boolean; endpoint?: string };
 };
 function Field({ label, hint, error, errorId, children, className = '' }: { label: string; hint?: string; error?: string; errorId?: string; children: ReactNode; className?: string }) {
   return <label className={`field ${error ? 'invalid' : ''} ${className}`}><span className="field-label">{label}</span>{children}{error && <span className="field-error" id={errorId}>{error}</span>}{hint && <span className="field-hint">{hint}</span>}</label>;
@@ -108,6 +109,8 @@ export default function App() {
   const [imageApiKey, setImageApiKey] = useState('');
   const [imageBaseUrl, setImageBaseUrl] = useState('');
   const [imageModel, setImageModel] = useState('');
+  const [minimaxApiKey, setMinimaxApiKey] = useState('');
+  const [minimaxBaseUrl, setMinimaxBaseUrl] = useState('');
   const [omniApiKey, setOmniApiKey] = useState('');
   const [storageUrl, setStorageUrl] = useState('');
   const [storageKey, setStorageKey] = useState('');
@@ -643,23 +646,26 @@ export default function App() {
       </div>
       <p className="configuration-local-note"><ShieldCheck size={14} />工作空间与创意资料保存在本机</p>
     </Modal>}
-    {modal === 'settings' && <Modal title="模型连接" onClose={() => { setModal(null); setImageApiKey(''); setOmniApiKey(''); setStorageKey(''); }}>
+    {modal === 'settings' && <Modal title="模型连接" onClose={() => { setModal(null); setImageApiKey(''); setMinimaxApiKey(''); setMinimaxBaseUrl(''); setOmniApiKey(''); setStorageKey(''); }}>
       <div className="settings-model"><span className="model-symbol"><ImagePlus size={22} /></span><div><h3>图片生成 · 创作素材与关键帧</h3><code>{status.imageGeneration?.model || DEFAULT_IMAGE_MODEL}</code></div><Badge>{status.imageGeneration?.configured ? '已配置' : '待连接'}</Badge></div>
       <p className="modal-description">创作 Agent 使用这里配置的图片服务生成素材和场景关键帧。</p>
       <Field label="图片生成 API Key"><Input type="password" autoComplete="off" spellCheck={false} placeholder={status.imageGeneration?.configured ? '已配置，更新时再填写' : '输入图片渠道 Key'} value={imageApiKey} onChange={e => setImageApiKey(e.target.value)} /></Field>
       <Field label="图片生成接口地址"><Input type="url" autoComplete="off" spellCheck={false} placeholder={status.imageGeneration?.baseUrl || 'https://api.qzftech.top/v1'} value={imageBaseUrl} onChange={e => setImageBaseUrl(e.target.value)} /></Field>
       <Field label="图片模型"><select className="input" value={imageModel || status.imageGeneration?.model || DEFAULT_IMAGE_MODEL} onChange={e => setImageModel(e.target.value)}>{(status.imageGeneration?.models || IMAGE_MODELS).map(model => <option key={model} value={model}>{model}</option>)}</select></Field>
       <p className="modal-description">可选模型：Flare 2.6、Sunburst 2.6。这里选择单次请求使用的模型；失败后不会自动降级重发。</p>
-      <details className="creative-details"><summary>Omni 视频与参考素材存储</summary>
+      <details className="creative-details" open={!status.minimaxVideoGeneration?.configured && !status.videoGeneration.configured}><summary>视频生成服务（MiniMax H3 / Omni）与参考素材存储</summary>
+      <div className="settings-model"><span className="model-symbol"><Clapperboard size={22} /></span><div><h3>MiniMax H3（默认视频引擎）</h3><code>h3-video · h3-video-frames</code></div><Badge>{status.minimaxVideoGeneration?.configured ? '已配置' : '待连接'}</Badge></div>
+      <Field label="MiniMax API Key" hint="对应环境变量 SOP_MINIMAX_API_KEY；支持文生视频、图生视频、首尾帧和九宫格视频。"><Input type="password" autoComplete="off" spellCheck={false} placeholder={status.minimaxVideoGeneration?.configured ? '已配置，更新时再填写' : '输入 MiniMax H3 API Key'} value={minimaxApiKey} onChange={e => setMinimaxApiKey(e.target.value)} /></Field>
+      <Field label="MiniMax 接口地址"><Input type="url" autoComplete="off" spellCheck={false} placeholder={status.minimaxVideoGeneration?.endpoint || 'https://hi.hi.run/api/open/v1'} value={minimaxBaseUrl} onChange={e => setMinimaxBaseUrl(e.target.value)} /></Field>
       <div className="settings-model"><span className="model-symbol"><Clapperboard size={22} /></span><div><h3>Omni Flash 1.2</h3><code>omni_flash-1.2 · 720p</code></div><Badge>{status.videoGeneration.configured ? '已配置' : '待连接'}</Badge></div>
-      <Field label="视频服务 API Key"><Input type="password" autoComplete="off" spellCheck={false} placeholder="输入 gaorui.cc 的 API Key" value={omniApiKey} onChange={e => setOmniApiKey(e.target.value)} /></Field>
+      <Field label="Omni 视频服务 API Key" hint="对应环境变量 SOP_OMNI_API_KEY 或 SOP_VEO_API_KEY。"><Input type="password" autoComplete="off" spellCheck={false} placeholder={status.videoGeneration.configured ? '已配置，更新时再填写' : '输入 gaorui.cc 的 API Key'} value={omniApiKey} onChange={e => setOmniApiKey(e.target.value)} /></Field>
       <div className="settings-model"><span className="model-symbol"><ImagePlus size={22} /></span><div><h3>Supabase 私有素材存储</h3><code>参考图片与视频使用临时链接</code></div><Badge>{status.keyframeStorage?.configured ? '已配置' : '待连接'}</Badge></div>
       <Field label="Supabase 项目地址" hint="默认沿用当前项目的 Supabase 地址。"><Input type="url" autoComplete="off" value={storageUrl || status.keyframeStorage?.url || ''} placeholder="https://your-project.supabase.co" onChange={event => setStorageUrl(event.target.value)} /></Field>
       <Field label="Supabase 服务端存储密钥" hint="填写 secret key 或 service_role key；只保存到服务端内存，重启后需重新填写。"><Input type="password" autoComplete="off" spellCheck={false} value={storageKey} placeholder={status.keyframeStorage?.configured ? '已配置，更新时再填写' : '输入服务端密钥'} onChange={event => setStorageKey(event.target.value)} /></Field>
       <Field label="存储桶名称"><Input autoComplete="off" value={storageBucket || status.keyframeStorage?.bucket || 'sop-keyframes'} onChange={event => setStorageBucket(event.target.value)} /></Field>
-      <div className="settings-note"><ShieldCheck size={16} /><p>Omni 使用私有存储桶中的临时链接读取参考素材。任务 ID 会保存到本机，供后续查询和恢复。</p></div>
+      <div className="settings-note"><ShieldCheck size={16} /><p>Omni 使用私有存储桶中的临时链接读取参考素材；MiniMax H3 直接上传参考图。公网部署请在服务端 .env.production 中配置环境变量。</p></div>
       </details>
-      <div className="modal-actions"><a href="https://gaoruitech.apifox.cn/doc-8842676" target="_blank" rel="noreferrer">Omni 接口文档 <ArrowUpRight size={14} /></a><button className="btn primary" disabled={!!busy || (imageApiKey.trim().length < 16 && !imageModel && omniApiKey.trim().length < 16 && storageKey.trim().length < 16)} onClick={() => perform('正在配置', async () => { if (imageApiKey.trim() || imageModel || imageBaseUrl.trim()) await api('/api/settings/image-generation', { method: 'POST', body: JSON.stringify({ ...(imageApiKey.trim() ? { apiKey: imageApiKey } : {}), ...(imageBaseUrl.trim() ? { baseUrl: imageBaseUrl } : {}), model: imageModel || status.imageGeneration?.model || DEFAULT_IMAGE_MODEL }) }); if (omniApiKey.trim()) await api('/api/settings/omni', { method: 'POST', body: JSON.stringify({ apiKey: omniApiKey }) }); if (storageKey.trim()) await api('/api/settings/keyframe-storage', { method: 'POST', body: JSON.stringify({ url: storageUrl || status.keyframeStorage?.url, apiKey: storageKey, bucket: storageBucket || status.keyframeStorage?.bucket || 'sop-keyframes' }) }); setStatus(await api<Status>('/api/status')); setImageApiKey(''); setImageModel(''); setImageBaseUrl(''); setOmniApiKey(''); setStorageKey(''); setModal(null); setNotice('模型连接已配置'); })}>保存连接</button></div>
+      <div className="modal-actions"><a href="https://gaoruitech.apifox.cn/doc-8842676" target="_blank" rel="noreferrer">Omni 接口文档 <ArrowUpRight size={14} /></a><button className="btn primary" disabled={!!busy || (imageApiKey.trim().length < 16 && !imageModel && minimaxApiKey.trim().length < 16 && !minimaxBaseUrl.trim() && omniApiKey.trim().length < 16 && storageKey.trim().length < 16)} onClick={() => perform('正在配置', async () => { if (imageApiKey.trim() || imageModel || imageBaseUrl.trim()) await api('/api/settings/image-generation', { method: 'POST', body: JSON.stringify({ ...(imageApiKey.trim() ? { apiKey: imageApiKey } : {}), ...(imageBaseUrl.trim() ? { baseUrl: imageBaseUrl } : {}), model: imageModel || status.imageGeneration?.model || DEFAULT_IMAGE_MODEL }) }); if (minimaxApiKey.trim() || minimaxBaseUrl.trim()) await api('/api/settings/minimax', { method: 'POST', body: JSON.stringify({ ...(minimaxApiKey.trim() ? { apiKey: minimaxApiKey } : {}), ...(minimaxBaseUrl.trim() ? { baseUrl: minimaxBaseUrl } : {}) }) }); if (omniApiKey.trim()) await api('/api/settings/omni', { method: 'POST', body: JSON.stringify({ apiKey: omniApiKey }) }); if (storageKey.trim()) await api('/api/settings/keyframe-storage', { method: 'POST', body: JSON.stringify({ url: storageUrl || status.keyframeStorage?.url, apiKey: storageKey, bucket: storageBucket || status.keyframeStorage?.bucket || 'sop-keyframes' }) }); setStatus(await api<Status>('/api/status')); setImageApiKey(''); setImageModel(''); setImageBaseUrl(''); setMinimaxApiKey(''); setMinimaxBaseUrl(''); setOmniApiKey(''); setStorageKey(''); setModal(null); setNotice('模型连接已配置'); })}>保存连接</button></div>
     </Modal>}
     <AssetLibrary open={assetLibraryOpen} user={auth.user} project={project} workspaceProject={parentProject} target="all" initialSelection={initialMedia} onClose={() => { setAssetLibraryOpen(false); }} onReference={referenceMedia} onSignIn={() => { setAssetLibraryOpen(false); openAuth(); }} />
     {profileDialog}

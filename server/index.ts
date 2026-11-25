@@ -52,7 +52,7 @@ const { imageGenerationStatus, configureImageGeneration, generateImage, IMAGE_MO
 const { generationTasks, generationTaskList } = await import('./generation-tasks');
 const { configureOmniKey, omniConfigured } = await import('./omni');
 const { minimaxVideoStatus, startMinimaxVideo, recoverMinimaxVideo, getMinimaxVideoDetails, startMinimaxReconciler } = await import('./minimax-video');
-const { MinimaxError } = await import('./minimax-h3');
+const { MinimaxError, configureMinimax } = await import('./minimax-h3');
 const { launchTask, TaskError } = await import('./tasks');
 const { ffmpegSkillAvailable, ffmpegSkillSource, renderFFmpegSkill } = await import('./ffmpeg-skill');
 const { composeSelectedVideo, productionImages, productionSceneImage, productionScopeImages, saveVideoProductionPlan, startProductionVideo } = await import('./video-production');
@@ -274,6 +274,13 @@ function registerExperimentRoutes(prefix: string) {
       }) };
       return res.json(setAgentExperiment(p.id, syncExperimentSources(updated, p)!));
     }
+    if (internal && operation.op === 'start-run' && !officialJobFor(p.id)) {
+      const targetStep = graph.nodes.find(node => node.id === operation.stepId && node.kind === 'step');
+      const isImageStep = targetStep && (targetStep.mediaType === 'image' || /image/i.test(operation.model || targetStep.methods?.find(m => m.id === (operation.methodId || targetStep.activeMethodId))?.model || ''));
+      if (isImageStep && hasCompletedImageRunInCurrentTurn(p.id, graph, operation.stepId)) {
+        throw new HttpError(409, '本轮已在该步骤生成并完成图片，请直接交付已有结果；不要自动二次重跑或精修，需等用户明确要求后再重新生成。');
+      }
+    }
     res.json(mutateAgentExperiment(p.id, operation));
   });
   app.post(`${prefix}/experiment/skill`, async (req, res, next) => {
@@ -331,6 +338,12 @@ app.post('/api/agent-internal/:id/intelligent-ui', (req, res) => {
   const { title, source } = z.object({ title: z.string().trim().min(1).max(100), source: z.string().min(1).max(120000) }).parse(req.body);
   res.json(showAgentIntelligentUI(p.id, title, source));
 });
+function hasCompletedImageRunInCurrentTurn(projectId: string, graph: ReturnType<typeof emptyExperiment> | undefined, stepId: string) {
+  const latestUserMessage = getAgentState(projectId).messages.filter(message => message.role === 'user').at(-1);
+  const turnStartedAt = latestUserMessage ? Date.parse(latestUserMessage.createdAt) : NaN;
+  if (!Number.isFinite(turnStartedAt) || !graph?.runs?.length) return false;
+  return graph.runs.some(run => run.stepId === stepId && run.status === 'completed' && Date.parse(run.startedAt) >= turnStartedAt);
+}
 function checkGenerationExperiment(req: Request, p: Project, tool: string) {
   const internal = req.path.startsWith('/api/agent-internal/');
   if (internal && activeReferenceVideoWorkflow(p.id)) throw new HttpError(409, '本轮正在准备参考视频分析与方案。收到明确的生成请求后再执行制作。');
@@ -340,6 +353,9 @@ function checkGenerationExperiment(req: Request, p: Project, tool: string) {
   const graph = getAgentState(p.id).experiment, step = graph?.nodes.find(node => node.id === req.body.stepId);
   if (!step || step.kind !== 'step') throw new HttpError(400, '制作步骤不存在，尚未提交生成任务。');
   if (step.inputs.some(id => graph!.nodes.find(node => node.id === id)?.status !== 'completed')) throw new HttpError(400, '请先完成当前方法的上游输入。');
+  if (internal && tool === 'generate_image' && !officialJobFor(p.id) && hasCompletedImageRunInCurrentTurn(p.id, graph, step.id)) {
+    throw new HttpError(409, '本轮已在该步骤生成并完成图片，请直接交付已有结果；不要自动二次重跑或精修，需等用户明确要求后再重新生成。');
+  }
   const activeRun = graph?.runs?.find(run => run.stepId === step.id && run.status === 'running');
   if (req.get('X-SOP-Experiment-Run') && activeRun?.id !== req.get('X-SOP-Experiment-Run')) throw new HttpError(409, '执行记录已改变，尚未提交生成任务。');
   if (activeRun && (activeRun.id !== req.get('X-SOP-Experiment-Run') || activeRun.artifactIds.length)) throw new HttpError(409, '此步骤已有任务在运行，请查询或恢复原任务。');
@@ -866,6 +882,11 @@ app.post('/api/settings/omni', (req, res) => {
   const { apiKey } = z.object({ apiKey: z.string().trim().min(16).max(300) }).parse(req.body);
   configureOmniKey(apiKey);
   res.json({ configured: omniConfigured(), verified: false, provider: OMNI_FLASH_12 });
+});
+app.post('/api/settings/minimax', (req, res) => {
+  const { apiKey, baseUrl } = z.object({ apiKey: z.string().trim().min(16).max(300).optional(), baseUrl: z.url().max(300).optional() }).parse(req.body);
+  configureMinimax({ apiKey, baseUrl });
+  res.json(minimaxVideoStatus());
 });
 app.post('/api/settings/keyframe-storage', (req, res) => {
   const { url, apiKey, bucket } = z.object({ url: z.url().max(500), apiKey: z.string().trim().min(16).max(2000),

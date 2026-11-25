@@ -267,9 +267,9 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       setNodes(previous => turnCanvas.items.map(entry => {
         const old = previous.find(node => node.id === entry.id);
         return { id: entry.id, type: 'experiment', position: old?.dragging ? old.position : entry.position, style: { width: entry.width }, selectable: entry.role !== 'heading', draggable: entry.role !== 'heading', connectable: entry.role !== 'heading', data: {
-          item: entry.item, ratio: entry.ratio, role: entry.role, referenceId: entry.canonicalId || entry.item.sourceId,
+          item: entry.item, ratio: entry.ratio, role: entry.role, inputKind: entry.inputKind, referenceId: entry.canonicalId || entry.item.sourceId,
           retryAttempt: entry.retryAttempt, retryOfTurnIndex: entry.retryOfTurnIndex,
-          presentation: entry.role === 'input' ? { label: '本轮输入' } : experimentNodePresentation(entry.item, graph),
+          presentation: entry.role === 'input' ? { label: entry.inputKind === 'reference' ? '参考图' : '上游依赖（未作参考图）' } : experimentNodePresentation(entry.item, graph),
           onOpenCompleted: (id: string) => { setSelectedId(id); setInspectorOpen(false); setComposerOpen(true); },
           onPreview: () => setPreviewId(entry.id),
           onNextMenu: (_id: string, point: { x: number; y: number }) => { if (entry.canonicalId) canvasActions.current.menu(entry.canonicalId, point); else if (entry.role === 'output') canvasActions.current.menu(entry.stepId, point); else setNotice('这份参考图可以拖入创作面板，或连接到新一轮的输出节点。'); },
@@ -520,7 +520,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           <div className="lab-recipe-grid">{experimentRecipes.map(recipe => { const Icon = recipeIcons[recipe.id]; return <button type="button" disabled={busy} key={recipe.id} onClick={() => void addRecipe(recipe.id)}><Icon size={20} strokeWidth={1.5} /><span><strong>{recipe.title}</strong><small>{recipe.subtitle}</small></span><ArrowRight size={15} /></button>; })}</div>
           <div className="lab-welcome-bottom"><span>也可以直接在对话中描述目标，让 Agent 自己组织路径。</span><button type="button" disabled={busy} onClick={() => setDrawer('skill')}><Github size={14} />从 GitHub Skill 开始</button></div>
         </div> : <ReactFlow<FlowNode>
-          nodes={nodes} edges={turnMode ? turnCanvas.edges.map(edge => ({ ...edge, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.4 } })) : graph.nodes.flatMap(n => n.inputs.map(id => ({ id: `${id}--${n.id}`, source: id, target: n.id, type: 'default', animated: n.status === 'running', style: { stroke: n.status === 'stale' ? 'var(--iui-warning)' : n.status === 'running' || selectedId && related?.has(n.id) && related.has(id) ? 'var(--lab-accent)' : 'var(--lab-wire)', opacity: selectedId && (!related?.has(n.id) || !related.has(id)) ? .2 : 1, strokeWidth: 1.6, strokeDasharray: n.status === 'stale' ? '5 5' : undefined } })))}
+          nodes={nodes} edges={turnMode ? turnCanvas.edges.map(edge => ({ ...edge, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.4, ...(edge.dashed ? { strokeDasharray: '5 5', opacity: .65 } : {}) } })) : graph.nodes.flatMap(n => n.inputs.map(id => ({ id: `${id}--${n.id}`, source: id, target: n.id, type: 'default', animated: n.status === 'running', style: { stroke: n.status === 'stale' ? 'var(--iui-warning)' : n.status === 'running' || selectedId && related?.has(n.id) && related.has(id) ? 'var(--lab-accent)' : 'var(--lab-wire)', opacity: selectedId && (!related?.has(n.id) || !related.has(id)) ? .2 : 1, strokeWidth: 1.6, strokeDasharray: n.status === 'stale' ? '5 5' : undefined } })))}
           nodeTypes={nodeTypes} onInit={instance => { flow.current = instance; }} onNodesChange={onNodesChange}
           onNodeClick={(_, node) => {
             if (!turnMode) { selectNode(node.id); return; }
