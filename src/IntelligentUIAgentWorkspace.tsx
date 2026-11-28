@@ -19,8 +19,11 @@ import { api } from './api';
 import { AgentMessageAttachments, AgentPromptMedia, promptMediaAccept, useAgentPromptMedia } from './AgentPromptMedia';
 import { clipboardMediaFiles } from '../shared/prompt-media';
 import { groupAgentDeliverables, UNASSIGNED_MEDIA, type MessageDeliverableGroup } from './agentMediaTimeline';
-import { library } from './intelligent-ui/library';
+import { library as defaultIntelligentLibrary } from './intelligent-ui/library';
 import { runLibraryAction } from './intelligent-ui/actions';
+import { buildMixedRuntimeLibrary } from './component-comparison/shadcn-kit';
+import { comparisonChangeEvent, comparisonStorageKey, type ComparisonSelection } from './component-comparison/preferences';
+import { comparisonSamples } from './component-comparison/samples';
 import type { AgentThemeController } from './intelligent-ui/useAgentTheme';
 import { AgentWorkSummary } from './intelligent-ui/AgentWorkSummary';
 import { AgentConversationText } from './intelligent-ui/AgentConversationText';
@@ -74,6 +77,58 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
 }) {
   const [agent, setAgent] = useState<AgentState>(() => liveAgent || { status: 'idle', messages: [] });
   const [historyLoaded, setHistoryLoaded] = useState(!!liveAgent);
+  const [uiKitSelection, setUiKitSelection] = useState<ComparisonSelection>(() => {
+    try {
+      const raw = localStorage.getItem(comparisonStorageKey);
+      const parsed = raw ? JSON.parse(raw) as Partial<ComparisonSelection> : null;
+      if (parsed && parsed.version === 1 && parsed.selections && typeof parsed.selections === 'object') {
+        return { version: 1, defaultCatalog: parsed.defaultCatalog, selections: parsed.selections };
+      }
+    } catch { /* fallback to default */ }
+    return { version: 1, defaultCatalog: 'intelligent', selections: {} };
+  });
+  useEffect(() => {
+    const refresh = () => {
+      try {
+        const raw = localStorage.getItem(comparisonStorageKey);
+        const parsed = raw ? JSON.parse(raw) as Partial<ComparisonSelection> : null;
+        if (parsed && parsed.version === 1 && parsed.selections && typeof parsed.selections === 'object') {
+          setUiKitSelection({ version: 1, defaultCatalog: parsed.defaultCatalog, selections: parsed.selections });
+          return;
+        }
+      } catch { /* ignore */ }
+      setUiKitSelection({ version: 1, defaultCatalog: 'intelligent', selections: {} });
+    };
+    const onStorage = (event: StorageEvent) => { if (event.key === comparisonStorageKey) refresh(); };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(comparisonChangeEvent, refresh);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(comparisonChangeEvent, refresh);
+    };
+  }, []);
+  const activeUiKit = useMemo(() => {
+    const defaultCatalog = uiKitSelection.defaultCatalog || 'intelligent';
+    const overrideEntries = Object.entries(uiKitSelection.selections || {});
+    if (!overrideEntries.length && defaultCatalog !== 'shadcn') {
+      return { defaultCatalog, overrideCount: 0, library: defaultIntelligentLibrary };
+    }
+    const typeToComponents = new Map<string, readonly string[]>();
+    for (const sample of comparisonSamples(window.location.origin)) {
+      const names = sample.variants.intelligent?.components ?? [];
+      if (names.length) typeToComponents.set(sample.id, names);
+    }
+    const componentOverrides: Record<string, string> = {};
+    for (const [typeId, catalogId] of overrideEntries) {
+      const names = typeToComponents.get(typeId) ?? (typeId.startsWith('component:') ? [typeId.slice('component:'.length)] : []);
+      for (const name of names) componentOverrides[name] = catalogId;
+    }
+    return {
+      defaultCatalog,
+      overrideCount: overrideEntries.length,
+      library: buildMixedRuntimeLibrary(defaultCatalog, componentOverrides),
+    };
+  }, [uiKitSelection]);
   useEffect(() => {
     if (!liveAgent) return;
     setAgent(liveAgent);
@@ -634,6 +689,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             <p className="iua-preferences-description">保存后，对后续发送的消息生效。</p>
             <AgentPresentationControl value={presentation} disabled={disabled || running || adaptationSaving || !historyLoaded} saving={presentationSaving} onChange={value => { void changePresentation(value); }} />
             <AgentAdaptationControl value={adaptation} disabled={disabled || running || presentationSaving || !historyLoaded} saving={adaptationSaving} onChange={changeAdaptation} />
+            <p className="iua-preferences-description" style={{ marginTop: 10 }}>UI 组件套系：<strong>{activeUiKit.defaultCatalog === 'shadcn' ? 'shadcn/ui' : activeUiKit.defaultCatalog === 'native' ? '原生 OpenUI' : 'Open Intelligent UI'}</strong>{activeUiKit.overrideCount > 0 ? `（含 ${activeUiKit.overrideCount} 项细项覆盖）` : ''} · <a href="/component-library.html" target="_blank" rel="noreferrer">打开组件配置中心</a></p>
         </div>}
       </div>
       <div className="iua-resizer intelligent-ui-surface" data-theme={chatRegion['data-theme']} data-region-background={chatRegion['data-region-background']} style={chatRegion.style} role="separator" aria-label="调整对话与工作区宽度" aria-orientation="vertical" aria-controls="iua-conversation" aria-valuemin={split.bounds.minimum} aria-valuemax={split.bounds.maximum} aria-valuenow={split.bounds.width} aria-valuetext={`对话区宽度 ${split.bounds.width} 像素`} title="左右拖拽调整宽度，双击恢复默认" tabIndex={0} {...split.separator} />
@@ -686,7 +742,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                   {panel.format === 'html' ? panel.complete
                     ? <SandboxedHtml html={panel.source} title={htmlPageTitle(panel.source)} streaming={streaming} />
                     : <p className="iua-message-note" role="status">{streaming ? '正在生成 HTML 页面…' : 'HTML 页面尚未生成完整，请让 Agent 继续完成。'}</p>
-                    : <Renderer response={panel.source} library={library} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
+                    : <Renderer response={panel.source} library={activeUiKit.library} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
                 </PanelBoundary></section>;
               }) : <p className="iua-empty">{running ? '正在准备回答，生成结果会显示在这里。' : '组件界面、HTML 页面和混合结果会显示在这里。'}</p>}
             </div>

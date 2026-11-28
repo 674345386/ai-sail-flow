@@ -13,6 +13,7 @@ import { baseComponentGroups, baseComponents } from '../intelligent-ui/library';
 import { creativePreviewComponents } from './creative-components';
 import type { ComparisonStyle } from './preferences';
 import { comparisonSamples, supplementalExamples } from './samples';
+import { shadcnPreviewLibrary } from './shadcn-kit';
 
 type SurfaceProps = { children: ReactNode; style?: ComparisonStyle };
 
@@ -50,6 +51,17 @@ const intelligentPreviewLibrary = createLibrary({
   ],
 });
 
+const intelligentGroups = {
+  Layout: '布局与内容',
+  Text: '布局与内容',
+  Inputs: '交互控件',
+  'Media and data': '媒体与可视化',
+  Play: '媒体与可视化',
+  Drawing: '媒体与可视化',
+} as const;
+
+const intelligentExamples = [...programs, ...toolPrograms, ...compositionPrograms].map(program => program.code);
+
 const nativeLightThemes: Partial<Record<ComparisonStyle, Theme>> = {
   compact: {
     spaceXs: '4px', spaceS: '6px', spaceM: '10px', spaceL: '14px',
@@ -69,10 +81,21 @@ export const comparisonCatalogs: readonly ComparisonCatalog[] = [
     label: 'Open Intelligent UI',
     packageLabel: 'Creative Lab 组件库',
     library: intelligentPreviewLibrary,
-    examples: [...programs, ...toolPrograms, ...compositionPrograms].map(program => program.code),
-    groups: { Layout: '布局与内容', Text: '布局与内容', Inputs: '交互控件', 'Media and data': '媒体与可视化', Play: '媒体与可视化', Drawing: '媒体与可视化' },
+    examples: intelligentExamples,
+    groups: intelligentGroups,
     Surface: ({ children, style = 'original' }) => (
       <div className="lab-compare-intelligent intelligent-ui-surface" data-theme={style === 'original' ? 'light' : style}>{children}</div>
+    ),
+  },
+  {
+    id: 'shadcn',
+    label: 'shadcn/ui',
+    packageLabel: 'shadcn/ui Zinc 视觉套系',
+    library: shadcnPreviewLibrary,
+    examples: intelligentExamples,
+    groups: intelligentGroups,
+    Surface: ({ children, style = 'original' }) => (
+      <div className="lab-compare-shadcn intelligent-ui-surface" data-ui-kit="shadcn" data-theme={style === 'original' ? 'light' : style}>{children}</div>
     ),
   },
   {

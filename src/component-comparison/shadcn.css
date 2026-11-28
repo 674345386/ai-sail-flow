@@ -1,0 +1,446 @@
+/* shadcn/ui visual system scoped to [data-ui-kit="shadcn"] so global selection
+   and per-component overrides never leak styles across kits. */
+
+.iui-kit-slot {
+  display: contents;
+}
+
+.lab-compare-shadcn,
+[data-ui-kit="shadcn"] {
+  --sh-bg: #ffffff;
+  --sh-fg: #09090b;
+  --sh-card: #ffffff;
+  --sh-card-fg: #09090b;
+  --sh-primary: #18181b;
+  --sh-primary-fg: #fafafa;
+  --sh-primary-hover: #27272a;
+  --sh-secondary: #f4f4f5;
+  --sh-secondary-fg: #18181b;
+  --sh-muted: #f4f4f5;
+  --sh-muted-fg: #71717a;
+  --sh-accent: #f4f4f5;
+  --sh-border: #e4e4e7;
+  --sh-border-strong: #d4d4d8;
+  --sh-input: #e4e4e7;
+  --sh-ring: #18181b;
+  --sh-destructive: #ef4444;
+  --sh-destructive-fg: #fafafa;
+  --sh-radius-sm: 6px;
+  --sh-radius-md: 8px;
+  --sh-radius-lg: 12px;
+  --sh-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --sh-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.07), 0 1px 2px -1px rgb(0 0 0 / 0.06);
+
+  /* Map OpenUI semantic variables onto shadcn/ui Zinc tokens */
+  --iui-canvas: var(--sh-bg);
+  --iui-ink: var(--sh-fg);
+  --iui-on-ink: var(--sh-primary-fg);
+  --iui-muted: var(--sh-muted-fg);
+  --iui-faint: #a1a1aa;
+  --iui-surface: var(--sh-muted);
+  --iui-surface-hover: #ebebee;
+  --iui-surface-strong: #e4e4e7;
+  --iui-border: var(--sh-border);
+  --iui-border-strong: var(--sh-border-strong);
+  --iui-hover: var(--sh-accent);
+  --iui-pressed: #e4e4e7;
+  --iui-focus: var(--sh-ring);
+  --iui-ring: var(--sh-ring);
+  --iui-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.06);
+  --iui-shadow-sm: var(--sh-shadow-xs);
+  --iui-radius-sm: var(--sh-radius-sm);
+  --iui-radius-md: var(--sh-radius-md);
+  --iui-radius-lg: var(--sh-radius-lg);
+  --iui-info: #18181b;
+  --iui-info-soft: #f4f4f5;
+  --iui-success: #15803d;
+  --iui-success-soft: #f0fdf4;
+  --iui-warning: #b45309;
+  --iui-warning-soft: #fffbeb;
+  --iui-danger: #dc2626;
+  --iui-danger-soft: #fef2f2;
+  --iui-purple: #6d28d9;
+  --iui-purple-soft: #f5f3ff;
+  --iui-chart-1: #18181b;
+  --iui-chart-2: #2563eb;
+  --iui-chart-3: #16a34a;
+  --iui-chart-4: #d97706;
+  --iui-chart-5: #7c3aed;
+  --iui-chart-6: #e11d48;
+  --iui-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.lab-compare-shadcn[data-theme="dark"],
+[data-theme="dark"] [data-ui-kit="shadcn"] {
+  --sh-bg: #09090b;
+  --sh-fg: #fafafa;
+  --sh-card: #09090b;
+  --sh-card-fg: #fafafa;
+  --sh-primary: #fafafa;
+  --sh-primary-fg: #18181b;
+  --sh-primary-hover: #e4e4e7;
+  --sh-secondary: #27272a;
+  --sh-secondary-fg: #fafafa;
+  --sh-muted: #18181b;
+  --sh-muted-fg: #a1a1aa;
+  --sh-accent: #27272a;
+  --sh-border: #27272a;
+  --sh-border-strong: #3f3f46;
+  --sh-input: #27272a;
+  --sh-ring: #d4d4d8;
+  --iui-canvas: var(--sh-bg);
+  --iui-ink: var(--sh-fg);
+  --iui-on-ink: var(--sh-primary-fg);
+  --iui-muted: var(--sh-muted-fg);
+  --iui-faint: #71717a;
+  --iui-surface: var(--sh-muted);
+  --iui-surface-hover: #27272a;
+  --iui-surface-strong: #3f3f46;
+  --iui-border: var(--sh-border);
+  --iui-border-strong: var(--sh-border-strong);
+  --iui-hover: var(--sh-accent);
+  --iui-pressed: #3f3f46;
+  --iui-info: #fafafa;
+  --iui-info-soft: #27272a;
+  --iui-success: #4ade80;
+  --iui-success-soft: #052e16;
+  --iui-warning: #fbbf24;
+  --iui-warning-soft: #451a03;
+  --iui-danger: #f87171;
+  --iui-danger-soft: #450a0a;
+  --iui-chart-1: #fafafa;
+  --iui-chart-2: #60a5fa;
+  --iui-chart-3: #4ade80;
+  --iui-chart-4: #fbbf24;
+  --iui-chart-5: #a78bfa;
+  --iui-chart-6: #fb7185;
+  color-scheme: dark;
+}
+
+.lab-compare-shadcn[data-theme="warm"],
+[data-theme="warm"] [data-ui-kit="shadcn"] {
+  --sh-bg: #fafaf9;
+  --sh-fg: #1c1917;
+  --sh-card: #ffffff;
+  --sh-primary: #292524;
+  --sh-primary-fg: #fafaf9;
+  --sh-primary-hover: #44403c;
+  --sh-secondary: #f5f5f4;
+  --sh-muted: #f5f5f4;
+  --sh-muted-fg: #78716c;
+  --sh-accent: #f5f5f4;
+  --sh-border: #e7e5e4;
+  --sh-border-strong: #d6d3d1;
+  --sh-input: #e7e5e4;
+  --iui-canvas: var(--sh-bg);
+  --iui-ink: var(--sh-fg);
+  --iui-muted: var(--sh-muted-fg);
+  --iui-surface: var(--sh-muted);
+  --iui-border: var(--sh-border);
+  --iui-border-strong: var(--sh-border-strong);
+}
+
+.lab-compare-shadcn[data-theme="compact"],
+[data-theme="compact"] [data-ui-kit="shadcn"] {
+  --sh-radius-sm: 4px;
+  --sh-radius-md: 6px;
+  --sh-radius-lg: 8px;
+}
+
+.lab-compare-shadcn {
+  min-width: 0;
+  padding: 18px;
+  color: var(--sh-fg);
+  background: var(--sh-bg);
+  font-family: var(--iui-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Typography */
+[data-ui-kit="shadcn"] > .iui-title {
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  color: var(--sh-fg);
+}
+
+/* Card */
+[data-ui-kit="shadcn"] > .iui-card {
+  background: var(--sh-card);
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-lg);
+  box-shadow: var(--sh-shadow-sm);
+  color: var(--sh-card-fg);
+}
+
+[data-ui-kit="shadcn"] > .iui-card.is-soft {
+  background: var(--sh-muted);
+  border: 1px solid var(--sh-border);
+  box-shadow: none;
+}
+
+/* Buttons */
+[data-ui-kit="shadcn"] > .iui-button {
+  border-radius: var(--sh-radius-sm);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+[data-ui-kit="shadcn"] > .iui-button-solid {
+  background: var(--sh-primary);
+  color: var(--sh-primary-fg);
+  border: 1px solid transparent;
+  box-shadow: var(--sh-shadow-xs);
+}
+
+[data-ui-kit="shadcn"] > .iui-button-solid:hover:not(:disabled) {
+  background: var(--sh-primary-hover);
+}
+
+[data-ui-kit="shadcn"] > .iui-button-outline {
+  background: var(--sh-bg);
+  color: var(--sh-fg);
+  border: 1px solid var(--sh-input);
+  box-shadow: var(--sh-shadow-xs);
+}
+
+[data-ui-kit="shadcn"] > .iui-button-outline:hover:not(:disabled) {
+  background: var(--sh-accent);
+  border-color: var(--sh-border-strong);
+}
+
+[data-ui-kit="shadcn"] > .iui-button-soft {
+  background: var(--sh-secondary);
+  color: var(--sh-secondary-fg);
+  border: 1px solid transparent;
+}
+
+[data-ui-kit="shadcn"] > .iui-button-ghost {
+  background: transparent;
+  color: var(--sh-fg);
+}
+
+[data-ui-kit="shadcn"] > .iui-button-ghost:hover:not(:disabled) {
+  background: var(--sh-accent);
+}
+
+[data-ui-kit="shadcn"] > .iui-button:focus-visible,
+[data-ui-kit="shadcn"] > .iui-icon-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--sh-bg), 0 0 0 4px var(--sh-ring);
+}
+
+/* IconButton */
+[data-ui-kit="shadcn"] > .iui-icon-button {
+  border-radius: var(--sh-radius-sm);
+  border: 1px solid var(--sh-input);
+  background: var(--sh-bg);
+  color: var(--sh-fg);
+  box-shadow: var(--sh-shadow-xs);
+}
+
+[data-ui-kit="shadcn"] > .iui-icon-button:hover:not(:disabled) {
+  background: var(--sh-accent);
+}
+
+/* Badge */
+[data-ui-kit="shadcn"] > .iui-badge {
+  border-radius: var(--sh-radius-sm);
+  border: 1px solid var(--sh-border);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 2px 9px;
+  letter-spacing: -0.005em;
+}
+
+/* Inputs, Select, TextArea, DatePicker */
+[data-ui-kit="shadcn"] > .iui-field .iui-label,
+[data-ui-kit="shadcn"] > .iui-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sh-fg);
+}
+
+[data-ui-kit="shadcn"] > .iui-field .iui-input,
+[data-ui-kit="shadcn"] > .iui-input {
+  border-radius: var(--sh-radius-sm);
+  border: 1px solid var(--sh-input);
+  background: var(--sh-bg);
+  color: var(--sh-fg);
+  box-shadow: var(--sh-shadow-xs);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+[data-ui-kit="shadcn"] > .iui-field .iui-input:focus,
+[data-ui-kit="shadcn"] > .iui-input:focus {
+  outline: none;
+  border-color: var(--sh-ring);
+  box-shadow: 0 0 0 1px var(--sh-ring);
+}
+
+/* SegmentedControl (shadcn TabsList style) */
+[data-ui-kit="shadcn"] > .iui-segmented {
+  background: var(--sh-muted);
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-md);
+  padding: 3px;
+  gap: 2px;
+}
+
+[data-ui-kit="shadcn"] > .iui-segmented > button {
+  border-radius: calc(var(--sh-radius-md) - 2px);
+  font-weight: 500;
+  color: var(--sh-muted-fg);
+}
+
+[data-ui-kit="shadcn"] > .iui-segmented > button.is-selected {
+  background: var(--sh-bg);
+  color: var(--sh-fg);
+  box-shadow: var(--sh-shadow-xs);
+}
+
+/* Pressable */
+[data-ui-kit="shadcn"] > .iui-pressable {
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-md);
+  background: var(--sh-card);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+[data-ui-kit="shadcn"] > .iui-pressable:hover {
+  background: var(--sh-accent);
+  border-color: var(--sh-border-strong);
+}
+
+[data-ui-kit="shadcn"] > .iui-pressable.is-selected {
+  border-color: var(--sh-primary);
+  box-shadow: 0 0 0 1px var(--sh-primary);
+  background: var(--sh-bg);
+}
+
+/* Table (shadcn DataTable style) */
+[data-ui-kit="shadcn"] > .iui-table-wrap {
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-md);
+  background: var(--sh-card);
+  overflow: hidden;
+  box-shadow: var(--sh-shadow-xs);
+}
+
+[data-ui-kit="shadcn"] > .iui-table-wrap table {
+  border-collapse: collapse;
+}
+
+[data-ui-kit="shadcn"] > .iui-table-wrap thead th {
+  background: var(--sh-muted);
+  color: var(--sh-muted-fg);
+  font-size: 12px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--sh-border);
+  padding: 10px 14px;
+}
+
+[data-ui-kit="shadcn"] > .iui-table-wrap tbody td {
+  border-bottom: 1px solid var(--sh-border);
+  padding: 10px 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui-kit="shadcn"] > .iui-table-wrap tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+[data-ui-kit="shadcn"] > .iui-table-wrap tbody tr:hover td {
+  background: color-mix(in srgb, var(--sh-muted) 55%, transparent);
+}
+
+/* Slider */
+[data-ui-kit="shadcn"] > .iui-slider .iui-range {
+  accent-color: var(--sh-primary);
+}
+
+[data-ui-kit="shadcn"] > .iui-slider .iui-slider-head output {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--sh-fg);
+}
+
+/* Checkbox & RadioGroup */
+[data-ui-kit="shadcn"] > .iui-check input,
+[data-ui-kit="shadcn"] > .iui-radio-group input {
+  accent-color: var(--sh-primary);
+}
+
+[data-ui-kit="shadcn"] > .iui-radio-group .iui-choice {
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-md);
+  background: var(--sh-bg);
+}
+
+[data-ui-kit="shadcn"] > .iui-radio-group .iui-choice.is-selected {
+  border-color: var(--sh-primary);
+  box-shadow: 0 0 0 1px var(--sh-primary);
+}
+
+/* Chart */
+[data-ui-kit="shadcn"] > .iui-chart {
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-lg);
+  background: var(--sh-card);
+  padding: 14px;
+  box-shadow: var(--sh-shadow-xs);
+}
+
+[data-ui-kit="shadcn"] > .iui-chart .iui-chart-tooltip {
+  background: var(--sh-primary);
+  color: var(--sh-primary-fg);
+  border: 1px solid var(--sh-border-strong);
+  border-radius: var(--sh-radius-sm);
+  box-shadow: var(--iui-shadow);
+}
+
+/* Code & Quote */
+[data-ui-kit="shadcn"] > .iui-codeblock {
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-md);
+  box-shadow: var(--sh-shadow-xs);
+  overflow: hidden;
+}
+
+[data-ui-kit="shadcn"] > .iui-quote {
+  border: 1px solid var(--sh-border);
+  border-left: 3px solid var(--sh-primary);
+  border-radius: var(--sh-radius-md);
+  background: var(--sh-muted);
+  padding: 12px 14px;
+}
+
+/* Timer & Flashcard */
+[data-ui-kit="shadcn"] > .iui-timer {
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-lg);
+  background: var(--sh-card);
+  box-shadow: var(--sh-shadow-xs);
+}
+
+[data-ui-kit="shadcn"] > .iui-flashcard {
+  border-radius: var(--sh-radius-lg);
+}
+
+[data-ui-kit="shadcn"] > .iui-flashcard .iui-flashcard-face {
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-lg);
+  box-shadow: var(--sh-shadow-sm);
+}
+
+/* Creative workflow cards in shadcn kit */
+[data-ui-kit="shadcn"] > .lab-creative-card {
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-lg);
+  box-shadow: var(--sh-shadow-sm);
+}
+
+[data-ui-kit="shadcn"] > .lab-creative-card progress {
+  accent-color: var(--sh-primary);
+}

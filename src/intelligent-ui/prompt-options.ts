@@ -17,15 +17,17 @@ list = Col(@Each(lines, "l", Pressable([Row([Icon(@Includes($got, l.name) ? "che
 copy = Button("Copy list", @CopyToClipboard(@Join(@Each(lines, "l", l.qty + " " + l.name), "\\n")), "outline", null, "sm", "copy")
 base = [{name: "spaghetti", qty: 400, unit: " g"}, {name: "tomatoes", qty: 6, unit: ""}, {name: "parmesan", qty: 80, unit: " g"}]`;
 
-export const exampleTrip = `root = Col([title, intro, photos, facts, Title("Day by day", "md"), days, prefs])
+export const exampleTrip = `root = Col([title, intro, photos, facts, map, Title("Day by day", "md"), days, prefs])
+$stop = "São Jorge Castle"
 $pace = "Relaxed"
 title = Title("Three days in Lisbon", "xl")
-intro = Text("Hills, tiled facades and the Tagus: start in **Alfama**, give a day to Belém, then take the train to Sintra.")
+intro = Text("Hills, tiled facades and the Tagus: start in **Alfama**, give a day to Belém, then take the train to Sintra. Tap a pin or a day to highlight it.")
 photos = Carousel([SearchImage("Alfama Lisbon", 1.25), SearchImage("Belém Tower", 1.25), SearchImage("Pena Palace", 1.25)], 260)
 facts = Row([Badge("Best in April to June"), Badge("Tram 28", "info"), Badge("About €120 a day", "success")], 2, null, null, true)
-days = Col(@Each(plan, "d", Row([Box([SearchImage(d.place, 1, "lg")], null, null, null, null, null, null, 96), Col([Text([Icon("map-pin", "sm"), " Day " + d.day + " · " + d.title], "md", null, "semibold"), Text(d.text, "sm", "muted")], 1)], 4, "start")), 4)
+map = Map(@Each(plan, "d", MapMarker(d.place, d.lat, d.lng, d.title)), true, $stop, 320)
+days = Col(@Each(plan, "d", Pressable([Row([Box([SearchImage(d.place, 1, "lg")], null, null, null, null, null, null, 96), Col([Text([Icon("map-pin", "sm"), " Day " + d.day + " · " + d.title], "md", null, "semibold"), Text(d.text, "sm", "muted")], 1)], 4, "start")], @Set($stop, d.place), d.place == $stop, 2)), 2)
 prefs = Card([Title("Make it yours", "sm"), Form([RadioGroup($pace, ["Relaxed", "Packed"], "Pace", "pills"), Button("Plan my trip", @ToAssistant("Tailor my Lisbon trip"))])], "soft")
-plan = [{day: 1, title: "Alfama", place: "São Jorge Castle", text: "Climb to the castle, then lunch on grilled sardines."}, {day: 2, title: "Belém", place: "Jerónimos Monastery", text: "The monastery, the tower and pastéis de Belém."}, {day: 3, title: "Sintra", place: "Pena Palace", text: "Train from Rossio; book the palace for 9 AM."}]`;
+plan = [{day: 1, title: "Alfama", place: "São Jorge Castle", lat: 38.7139, lng: -9.1334, text: "Climb to the castle, then lunch on grilled sardines."}, {day: 2, title: "Belém", place: "Jerónimos Monastery", lat: 38.6979, lng: -9.2067, text: "The monastery, the tower and pastéis de Belém."}, {day: 3, title: "Sintra", place: "Pena Palace", lat: 38.7876, lng: -9.3906, text: "Train from Rossio; book the palace for 9 AM."}]`;
 
 export const exampleSteps = `root = Col([head, viewer, strip])
 $step = 0
@@ -49,6 +51,17 @@ weekly = Card([Title("Revenue by week", "sm"), Chart("line", @Bucket(rows, "date
 byRegion = Card([Title("By region", "sm"), Chart("donut", @GroupBy(orders.rows, "region", "amount"), "key", ["value"], "currency")])
 top = Table(["Product", "Revenue"], @Each(@Top(@GroupBy(rows, "product", "amount"), "value", 5), "p", [p.key, @Format(p.value, "currency")]))`;
 
+export const exampleSimulator = `root = Card([head, kpis, chart, controls], null, 4, 3)
+$monthly = 500
+$years = 15
+$rate = 6
+head = Row([Col([Title("Savings growth", "lg"), Text("Adjust the sliders to see how compounding adds up.", "sm", "muted")], 1), Spacer(), Button("Reset", @Reset($monthly, $years, $rate), "ghost", null, "sm", "rotate-ccw")], 3, "start")
+rows = @Each(@Range(0, $years + 1), "y", {year: "Y" + y, Saved: $monthly * 12 * y, Balance: $rate == 0 ? $monthly * 12 * y : $monthly * (@Pow(1 + $rate / 1200, 12 * y) - 1) / ($rate / 1200)})
+final = @Last(rows)
+kpis = Grid([Card([Caption("Projected balance"), Title(@Format(final.Balance, "currency", 0), "xl")], "soft", 3, 1), Card([Caption("Total saved"), Title(@Format(final.Saved, "currency", 0), "xl")], "soft", 3, 1), Card([Caption("Growth"), Title(@Format(final.Balance - final.Saved, "currency", 0), "xl", "success")], "soft", 3, 1)], 3, 140, 3)
+chart = Chart("area", rows, "year", ["Saved", "Balance"], "currency")
+controls = Grid([Slider($monthly, 100, 3000, 100, "Monthly", "$"), Slider($years, 5, 40, 1, "Years", " yrs"), Slider($rate, 0, 12, 0.5, "Annual return", "%")], 3, 180, 4)`;
+
 const rules = [
   "Compose the answer like a page, not a form letter: a Title, a short Text, then a mix of blocks that show the content. SearchImage for every place, dish, product or thing that has a look (the app finds the photo, so never say you cannot show photos); Row, Grid and Carousel to set things side by side; Badge rows for quick facts; Card only to group a block; Popover for an aside.",
   "Spacing is a system with three tiers that always nest: inner (gap 1-2, 4-8px) for a title with its subtitle, tags or line; group (gap 3-4, 12-16px) between blocks inside a Card or grid cell; section (24px) between the blocks of the page. Leave gap unset on the page's root Col and on card contents: the app applies these tiers. Set a gap only on a Row or Grid. Never use one gap for everything, and never a gap larger than the section gap.",
@@ -61,7 +74,8 @@ const rules = [
   "cond ? a : b also picks between components; there is no @If. Use only the listed @functions; you cannot define your own.",
   "Derive rows once in a statement with @Each(list, \"x\", {...}), then reuse them in @Each, Table, Chart, @Sum(rows.field) and @Join. @Each(@Range(0, n), \"i\", ...) builds a series or repeats a step.",
   "@Random, @Pick and @Shuffle give a new value on every evaluation: call them inside @Set, so a click draws once and the page stays still.",
-  "Pick the medium that shows the idea: Chart for numbers across time or categories; Svg drawings for shapes, parts and movement; Map with MapMarker for places and routes; Table for comparisons; Flashcard and Celebration for learning and games; HtmlView only for a game or animation that needs a loop.",
+  "Proactively match the right rich component to the user's intent—even when the user does not name the component: (1) Travel itineraries, sightseeing routes, road trips or multi-location guides -> Map with MapMarker (set route: true when stop order matters, bind selected to a $stop variable synced with clickable Pressable rows or a detail Card, and verify real lat/lng via web search when needed). (2) Budgets, loans, savings, pricing, nutrition, business or what-if models -> Slider/Input controls + KPI Cards + a reactive Chart (bar, line, area, pie/donut or scatter). (3) Recipes, workouts, Pomodoro or timed routines -> Timer($seconds, label) for timed steps alongside a servings/sets stepper and tickable Pressable checklist (@Toggle). (4) Language practice, vocabulary, study guides or concept checks -> Flashcard in a Grid/Carousel, RadioGroup self-check quizzes, and Celebration when completed; Math for LaTeX formulas in STEM explanations. (5) Multi-option comparisons or selection advice -> Table for side-by-side specs/trade-offs, or SegmentedControl/RadioGroup filters and preference scorers over aligned Cards with SearchImage. (6) Verified video tutorials or demos -> YouTube only when a real video ID or URL is supplied or verified.",
+  "Use HtmlView only for a game or continuous animation that needs a requestAnimationFrame loop.",
   "When asked how to pronounce a word or to hear or compare English accents, use a Pronunciation card in an OpenUI result: root = Col([Pronunciation(word, ukIpa, usIpa, cambridgeUrl)]), with literal values. Look up the IPA when possible and leave unverified fields empty. Include the Cambridge URL only when supplied or verified. Clicking a sound control plays synthesized speech; the Cambridge link is the source for the dictionary recording.",
   "Draw with Svg whenever the user would otherwise have to picture it: assembly and how-to steps (a simple drawing for each step, like an instruction leaflet), knots and folds, how a machine, mechanism or the body works, geometry and science diagrams, the layout of a room, garden or board, chord and clock faces. A photo shows what a thing looks like; a drawing shows how it goes together or works, so a how-to or how-it-works answer has drawings even when it also has a photo. Keep each drawing simple: a viewBox about 240 wide, a dozen or so shapes in the listed colors with SvgText labels, a Line with a small Polygon head for an arrow, and let $variables such as the current step drive it.",
   "Format money, percentages and big numbers with @Format, counts with @Plural and dates with @FormatDate.",
@@ -77,8 +91,9 @@ export const promptOptions: PromptOptions = {
   additionalRules: rules,
   examples: [
     `Example 1: A guest stepper that rescales a shopping list, with a checklist and a copy button:\n\n${exampleShoppingList}`,
-    `Example 2: A composed trip answer: photos, facts, day rows and a short form:\n\n${exampleTrip}`,
+    `Example 2: A composed trip answer: photos, facts, interactive route Map, linked day rows and a short form:\n\n${exampleTrip}`,
     `Example 3: Step-by-step instructions with a drawing for each step, driven by $step:\n\n${exampleSteps}`,
+    `Example 4: An interactive calculator with Sliders, KPI cards and a live Chart:\n\n${exampleSimulator}`,
   ],
 };
 
@@ -86,7 +101,7 @@ export const promptOptions: PromptOptions = {
 export const dashboardPromptOptions: PromptOptions = {
   ...promptOptions,
   tools: demoToolSpecs,
-  toolExamples: [`Example 4: A live dashboard over Query rows:\n\n${exampleDashboard}`],
+  toolExamples: [`Example 5: A live dashboard over Query rows:\n\n${exampleDashboard}`],
   additionalRules: [
     ...rules,
     "Fetch rows with Query and compute every number, group and series from them with @Sum, @Count, @GroupBy, @Bucket, @Top, @Stats and @Change. A filter is a $variable (from this library's Select or SegmentedControl) applied with @Filter; select dates and ranges with @Between, since @Filter's < and > compare numbers only.",

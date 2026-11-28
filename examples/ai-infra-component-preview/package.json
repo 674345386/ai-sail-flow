@@ -1,0 +1,22 @@
+{
+  "name": "ai-infra-component-preview",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@ant-design/x": "2.10.0",
+    "@json-render/core": "0.23.2",
+    "@json-render/react": "0.23.2",
+    "@json-render/shadcn": "0.23.2",
+    "@tailwindcss/cli": "4.3.5",
+    "antd": "6.7.2",
+    "esbuild": "0.28.2",
+    "lucide-react": "1.83.0",
+    "radix-ui": "1.8.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.5",
+    "zod": "4.6.7"
+  }
+}

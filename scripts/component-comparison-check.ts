@@ -38,7 +38,7 @@ assert(pronunciation?.variants.intelligent);
 assert(matchesComparisonSearch(pronunciation, '发音'));
 assert(matchesComparisonSearch(pronunciation, 'pronunciation'));
 
-const selection = { version: 1, selections: { buttons: 'native', table: 'intelligent' } };
+const selection = { version: 1 as const, defaultCatalog: 'shadcn', selections: { buttons: 'native', table: 'intelligent' } };
 assert.deepEqual(decodeComparisonSelection(JSON.stringify(selection), types), selection);
 const singleSided = types.find(type => comparisonCatalogs.some(catalog => !Object.hasOwn(type.variants, catalog.id)));
 const unavailable = comparisonCatalogs.find(catalog => singleSided && !Object.hasOwn(singleSided.variants, catalog.id));

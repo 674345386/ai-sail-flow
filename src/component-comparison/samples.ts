@@ -26,7 +26,7 @@ export function comparisonSamples(origin: string): ComparisonSample[] {
     { id: 'line-chart', label: '折线图', kind: 'line', component: 'LineChart', variant: 'linear' },
     { id: 'area-chart', label: '面积图', kind: 'area', component: 'AreaChart', variant: 'linear' },
   ];
-  return [
+  const entries: ComparisonSample[] = [
     {
       id: 'generation-confirmation', label: '生成确认卡', group: '创作流程',
       variants: {
@@ -213,13 +213,20 @@ export function comparisonSamples(origin: string): ComparisonSample[] {
       },
     },
   ];
+  return entries.map(entry => (
+    entry.variants.intelligent && !entry.variants.shadcn
+      ? { ...entry, variants: { ...entry.variants, shadcn: entry.variants.intelligent } }
+      : entry
+  ));
 }
 
 export function supplementalExamples(origin: string): Record<string, string[]> {
   const image = JSON.stringify(new URL('/assets/landing/workflow-merchant-daylight.webp', origin).href);
   const video = JSON.stringify(new URL('/assets/landing/v2/tool-create.mp4', origin).href);
+  const intelligent = [`root = Col([Video(${video}, "创作样片")])`];
   return {
-    intelligent: [`root = Col([Video(${video}, "创作样片")])`],
+    intelligent,
+    shadcn: intelligent,
     native: [
       'root = Stack([TextCallout("info", "制作说明", "保留现场环境声。")])',
       'root = Stack([RadarChart(["节奏", "画面", "声音"], [Series("样片", [8, 9, 7])])])',
