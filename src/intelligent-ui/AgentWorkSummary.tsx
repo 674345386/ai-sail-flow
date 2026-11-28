@@ -136,10 +136,12 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
         ? (english ? 'Stopped' : '已停止')
         : (english ? 'Analyzed the request' : '已完成分析');
 
-  const headerPreview = failed ? undefined : latestStep?.text
-    || (displayDuration
-      ? (english ? `Worked for ${displayDuration}` : work.estimated ? `约用时 ${displayDuration}` : `用时 ${displayDuration}`)
-      : (english ? 'Awaiting response' : '等待回答'));
+  const headerPreview = failed
+    ? work.error
+    : latestStep?.text
+      || (displayDuration
+        ? (english ? `Worked for ${displayDuration}` : work.estimated ? `约用时 ${displayDuration}` : `用时 ${displayDuration}`)
+        : (english ? 'Awaiting response' : '等待回答'));
 
   const diveText = english
     ? `Deep diving for ${duration || '0s'} …`

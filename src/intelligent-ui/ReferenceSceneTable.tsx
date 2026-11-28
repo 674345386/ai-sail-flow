@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { FileText, Table2 } from 'lucide-react';
+import { FileText, LoaderCircle, Play, Table2 } from 'lucide-react';
 import { referenceSceneTableTitle, type ReferenceSceneFrame, type ReferenceSceneTable } from '../../shared/agent-video-analysis';
 import type { VideoCreativeDirection, VideoMasterPrompt, VideoProductionPlan } from '../../shared/video-production';
 import { levelInfo } from '../../shared/replication-levels';
+import { api } from '../api';
+import { MediaPreviewDialog, type PreviewMedia } from '../MediaPreviewDialog';
 
 const seconds = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
 
@@ -36,11 +38,44 @@ function MasterPrompt({ master, label }: { master: VideoMasterPrompt; label: str
   </details>;
 }
 
-export function ReferenceSceneTablePreview({ table, sourceTitle }: { table: ReferenceSceneTable; sourceTitle?: string }) {
+export function ReferenceSceneTablePreview({ table, sourceTitle, projectId }: { table: ReferenceSceneTable; sourceTitle?: string; projectId?: string }) {
   const shotCount = table.rows.reduce((count, scene) => count + scene.shotCount, 0);
+  const [clipUrls, setClipUrls] = useState<Record<number, string>>({});
+  const [loadingIndex, setLoadingIndex] = useState<number | null>(null);
+  const [clipError, setClipError] = useState('');
+  const [preview, setPreview] = useState<{ media: PreviewMedia; hint: string } | null>(null);
+
+  const playSceneClip = async (index: number) => {
+    const scene = table.rows[index];
+    if (!scene) return;
+    setClipError('');
+    const range = `${seconds.format(scene.start)}–${seconds.format(scene.end)} 秒`;
+    const title = `场景 ${index + 1} · ${scene.title}`;
+    const existingUrl = clipUrls[index] || scene.clipUrl;
+    if (existingUrl) {
+      setPreview({ media: { kind: 'video', url: existingUrl, title, poster: scene.frameUrl }, hint: range });
+      return;
+    }
+    if (!projectId) {
+      setClipError('当前上下文无法截取该场景视频片段。');
+      return;
+    }
+    setLoadingIndex(index);
+    try {
+      const result = await api<{ clipUrl: string }>(`/api/projects/${projectId}/reference-scene-clips/${index}`, { method: 'POST' });
+      setClipUrls(current => ({ ...current, [index]: result.clipUrl }));
+      setPreview({ media: { kind: 'video', url: result.clipUrl, title, poster: scene.frameUrl }, hint: range });
+    } catch (error) {
+      setClipError(error instanceof Error ? error.message : '场景视频片段截取失败，请稍后重试。');
+    } finally {
+      setLoadingIndex(current => current === index ? null : current);
+    }
+  };
+
   return <article className="iua-artifact-preview" aria-label={referenceSceneTableTitle}>
     <header><div><Table2 size={18} aria-hidden="true" /><h2>{referenceSceneTableTitle}</h2></div></header>
-    <p className="iua-artifact-meta">{table.rows.length} 个场景 · {shotCount} 个镜头 · {seconds.format(table.duration)} 秒{sourceTitle ? ` · ${sourceTitle}` : ''}</p>
+    <p className="iua-artifact-meta">{table.rows.length} 个场景 · {shotCount} 个镜头 · {seconds.format(table.duration)} 秒{sourceTitle ? ` · ${sourceTitle}` : ''} · 点击时间可播放对应片段</p>
+    {clipError && <p className="iua-error iua-artifact-meta" role="alert">{clipError}</p>}
     {table.masterPrompt && <MasterPrompt master={table.masterPrompt} label="原片 · 全片母版 Prompt" />}
     <div className="iua-scene-table-scroll" role="region" aria-label="场景与原片截图" tabIndex={0}>
       <table className="iua-scene-table" aria-label="参考视频场景表">
@@ -52,23 +87,41 @@ export function ReferenceSceneTablePreview({ table, sourceTitle }: { table: Refe
           <th scope="col">镜头数</th>
           <th scope="col">关键截图</th>
         </tr></thead>
-        <tbody>{table.rows.map((scene, index) => <tr key={scene.start}>
-          <td>{index + 1}</td>
-          <td>{seconds.format(scene.start)}–{seconds.format(scene.end)}</td>
-          <th scope="row">{scene.title}</th>
-          <td>{scene.visual}
-            {(scene.camera || scene.entities || scene.prompt) && <details className="iua-scene-details">
-              <summary>场景镜卡</summary>
-              {scene.camera && <p><strong>镜头语言</strong> {scene.camera}</p>}
-              {scene.entities && <p><strong>实体</strong> {scene.entities}</p>}
-              {scene.prompt && <PromptText label="单镜 Prompt" text={scene.prompt} />}
-            </details>}
-          </td>
-          <td>{scene.shotCount}</td>
-          <td><div className="iua-scene-frames">{(scene.keyframes || [{ at: scene.frameAt, url: scene.frameUrl }]).map(frame => <SceneScreenshot key={frame.url} frame={frame} title={scene.title} />)}</div></td>
-        </tr>)}</tbody>
+        <tbody>{table.rows.map((scene, index) => {
+          const rangeText = `${seconds.format(scene.start)}–${seconds.format(scene.end)}`;
+          const loading = loadingIndex === index;
+          const ready = Boolean(clipUrls[index] || scene.clipUrl);
+          return <tr key={scene.start}>
+            <td>{index + 1}</td>
+            <td>
+              <button
+                type="button"
+                className={`iua-scene-clip-btn${ready ? ' is-ready' : ''}`}
+                disabled={loadingIndex !== null}
+                aria-label={`播放场景 ${index + 1} 片段：${scene.title}（${rangeText} 秒）`}
+                title={loading ? '正在截取片段…' : `点击播放该场景片段（${rangeText} 秒）`}
+                onClick={() => void playSceneClip(index)}
+              >
+                {loading ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : <Play size={12} fill="currentColor" aria-hidden="true" />}
+                <span>{rangeText}</span>
+              </button>
+            </td>
+            <th scope="row">{scene.title}</th>
+            <td>{scene.visual}
+              {(scene.camera || scene.entities || scene.prompt) && <details className="iua-scene-details">
+                <summary>场景镜卡</summary>
+                {scene.camera && <p><strong>镜头语言</strong> {scene.camera}</p>}
+                {scene.entities && <p><strong>实体</strong> {scene.entities}</p>}
+                {scene.prompt && <PromptText label="单镜 Prompt" text={scene.prompt} />}
+              </details>}
+            </td>
+            <td>{scene.shotCount}</td>
+            <td><div className="iua-scene-frames">{(scene.keyframes || [{ at: scene.frameAt, url: scene.frameUrl }]).map(frame => <SceneScreenshot key={frame.url} frame={frame} title={scene.title} />)}</div></td>
+          </tr>;
+        })}</tbody>
       </table>
     </div>
+    {preview && <MediaPreviewDialog media={preview.media} hint={preview.hint} autoPlay onClose={() => setPreview(null)} />}
   </article>;
 }
 

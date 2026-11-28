@@ -166,12 +166,12 @@ function ArtifactText({ url }: { url: string }) {
   return result?.url === url ? result.error ? <p role="alert">{result.error}</p> : <pre className="iua-artifact-text">{result.text}</pre> : <p role="status">正在读取文件…</p>;
 }
 
-export function AgentArtifactPreview({ artifact, onOpen, onLoadVideo, onRecreate, disabled }: { artifact: AgentArtifact; onOpen?: (artifactId: string) => void; onLoadVideo?: VideoDetailsLoader; onRecreate?: (video: GeneratedVideo) => void; disabled?: boolean }) {
+export function AgentArtifactPreview({ artifact, projectId, onOpen, onLoadVideo, onRecreate, disabled }: { artifact: AgentArtifact; projectId?: string; onOpen?: (artifactId: string) => void; onLoadVideo?: VideoDetailsLoader; onRecreate?: (video: GeneratedVideo) => void; disabled?: boolean }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   if (artifact.generation) return <VideoArtifactDetails artifact={{ ...artifact, generation: artifact.generation }} onOpen={onOpen} onLoad={onLoadVideo} onRecreate={onRecreate} disabled={disabled} />;
   if (artifact.imageGeneration) return <ImageArtifactDetails artifact={{ ...artifact, imageGeneration: artifact.imageGeneration }} onOpen={onOpen} />;
-  if (artifact.sceneTable) return <ReferenceSceneTablePreview table={artifact.sceneTable} sourceTitle={artifact.sourceTitle} />;
+  if (artifact.sceneTable) return <ReferenceSceneTablePreview table={artifact.sceneTable} sourceTitle={artifact.sourceTitle} projectId={projectId} />;
   if (artifact.productionPlan) return <VideoProductionPlanPreview plan={artifact.productionPlan} />;
   return <article className="iua-artifact-preview" aria-label={artifact.title}>
     <header><div><AgentArtifactIcon kind={artifact.kind} /><h2>{artifact.title}</h2></div>{artifact.url && <a href={artifact.url} download={artifact.filename || 'artifact'}><Download size={15} aria-hidden="true" />下载</a>}</header>

@@ -1,14 +1,20 @@
-import { createParser, type Renderer } from '@openuidev/react-lang';
+import { createLibrary, createParser, type Renderer } from '@openuidev/react-lang';
 import { openuiLibrary } from '@openuidev/react-ui/genui-lib';
 import { openuiExamples } from '@openuidev/react-ui/genui-lib/prompt-options';
-import { ThemeProvider } from '@openuidev/react-ui';
+import { ThemeProvider, type Theme } from '@openuidev/react-ui';
 import type { ComponentProps, ComponentType, ReactNode } from 'react';
 import { componentNotes } from '../component-library-demo-data';
 import { programs } from '../intelligent-ui/gallery/programs';
 import { toolPrograms } from '../intelligent-ui/gallery/tool-programs';
 import { compositionPrograms } from '../intelligent-ui/gallery/composition-programs';
-import { library as intelligentLibrary } from '../intelligent-ui/library';
+import { actions } from '../intelligent-ui/actions';
+import { functions } from '../intelligent-ui/functions';
+import { baseComponentGroups, baseComponents } from '../intelligent-ui/library';
+import { creativePreviewComponents } from './creative-components';
+import type { ComparisonStyle } from './preferences';
 import { comparisonSamples, supplementalExamples } from './samples';
+
+type SurfaceProps = { children: ReactNode; style?: ComparisonStyle };
 
 export type ComparisonCatalog = {
   id: string;
@@ -17,7 +23,7 @@ export type ComparisonCatalog = {
   library: ComponentProps<typeof Renderer>['library'];
   examples: readonly string[];
   groups: Readonly<Record<string, string>>;
-  Surface: ComponentType<{ children: ReactNode }>;
+  Surface: ComponentType<SurfaceProps>;
 };
 
 export type ComparisonVariant = {
@@ -33,15 +39,41 @@ export type ComparisonType = {
   variants: Record<string, ComparisonVariant>;
 };
 
+const intelligentPreviewLibrary = createLibrary({
+  root: 'Col',
+  components: [...baseComponents, ...creativePreviewComponents],
+  functions,
+  actions,
+  componentGroups: [
+    ...baseComponentGroups,
+    { name: '创作流程', components: creativePreviewComponents.map(component => component.name) },
+  ],
+});
+
+const nativeLightThemes: Partial<Record<ComparisonStyle, Theme>> = {
+  compact: {
+    spaceXs: '4px', spaceS: '6px', spaceM: '10px', spaceL: '14px',
+    radiusS: '4px', radiusM: '6px', radiusL: '8px', radiusXl: '10px',
+  },
+  warm: {
+    background: '#fbf7ef', foreground: '#fffaf2', popoverBackground: '#fffaf2',
+    sunk: '#f1e9dc', highlight: '#eee2d1', borderDefault: '#ddd0be',
+    textNeutralPrimary: '#332c25', textNeutralSecondary: '#685b4d',
+    interactiveAccentDefault: '#49392d', interactiveAccentHover: '#5b4737', interactiveAccentPressed: '#33271f',
+  },
+};
+
 export const comparisonCatalogs: readonly ComparisonCatalog[] = [
   {
     id: 'intelligent',
     label: 'Open Intelligent UI',
     packageLabel: 'Creative Lab 组件库',
-    library: intelligentLibrary,
+    library: intelligentPreviewLibrary,
     examples: [...programs, ...toolPrograms, ...compositionPrograms].map(program => program.code),
     groups: { Layout: '布局与内容', Text: '布局与内容', Inputs: '交互控件', 'Media and data': '媒体与可视化', Play: '媒体与可视化', Drawing: '媒体与可视化' },
-    Surface: ({ children }) => <div className="intelligent-ui-surface" data-theme="light">{children}</div>,
+    Surface: ({ children, style = 'original' }) => (
+      <div className="lab-compare-intelligent intelligent-ui-surface" data-theme={style === 'original' ? 'light' : style}>{children}</div>
+    ),
   },
   {
     id: 'native',
@@ -50,7 +82,11 @@ export const comparisonCatalogs: readonly ComparisonCatalog[] = [
     library: openuiLibrary,
     examples: openuiExamples.map(example => example.slice(example.indexOf('\n\n') + 2)),
     groups: { Layout: '布局与内容', Content: '布局与内容', Tables: '数据展示', 'Charts (2D)': '数据展示', 'Charts (1D)': '数据展示', 'Charts (Scatter)': '数据展示', Forms: '交互控件', Buttons: '交互控件', 'Data Display': '布局与内容', Cards: '布局与内容' },
-    Surface: ({ children }) => <ThemeProvider mode="light"><div className="lab-compare-openui">{children}</div></ThemeProvider>,
+    Surface: ({ children, style = 'original' }) => (
+      <ThemeProvider cssSelector=".lab-compare-openui" mode={style === 'dark' ? 'dark' : 'light'} lightTheme={nativeLightThemes[style]}>
+        <div className="lab-compare-openui" data-theme={style}>{children}</div>
+      </ThemeProvider>
+    ),
   },
 ];
 

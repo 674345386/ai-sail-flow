@@ -203,3 +203,35 @@ export async function prepareReferenceSceneFrame(video: Asset, scene: { start: n
     throw new Error('场景区间内未找到可用画面。');
   } finally { releaseMediaSlot(); }
 }
+
+export async function prepareReferenceSceneClip(video: Asset, scene: { start: number; end: number }) {
+  const source = workspaceUploadPath(video.filename);
+  const start = Math.max(0, Number(scene.start));
+  const duration = Math.max(0.1, Number(scene.end) - start);
+  const key = createHash('sha256')
+    .update(JSON.stringify([video.filename, start.toFixed(6), duration.toFixed(6), 'scene-clip-v1']))
+    .digest('hex')
+    .slice(0, 24);
+  const filename = `reference-scene-clip-${key}.mp4`;
+  const output = workspaceUploadPath(filename);
+  if (await exists(output)) return { clipUrl: `/media/${filename}`, filename };
+  await mediaSlot();
+  try {
+    if (await exists(output)) return { clipUrl: `/media/${filename}`, filename };
+    const temporary = `${output}.${randomUUID()}.part.mp4`;
+    try {
+      await exec('ffmpeg', [
+        '-nostdin', '-y', '-v', 'error', '-protocol_whitelist', 'file,pipe',
+        '-ss', start.toFixed(6), '-i', source, '-t', duration.toFixed(6),
+        '-map', '0:V:0', '-map', '0:a:0?',
+        '-vf', "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p',
+        '-threads', '2', '-c:a', 'aac', '-b:a', '128k',
+        '-movflags', '+faststart', '-f', 'mp4', temporary,
+      ], { timeout: 90_000, maxBuffer: 1024 * 1024 });
+      if (!await exists(temporary)) throw new Error('场景视频片段截取失败。');
+      await fs.rename(temporary, output);
+    } finally { await fs.unlink(temporary).catch(() => {}); }
+    return { clipUrl: `/media/${filename}`, filename };
+  } finally { releaseMediaSlot(); }
+}

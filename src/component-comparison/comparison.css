@@ -82,8 +82,11 @@
 .lab-compare-preview[data-selected] { border-color: #4f8769; }
 .lab-compare-preview-head { align-items: start; padding: 13px 15px; border-bottom: 1px solid var(--lab-border); background: var(--compare-panel); border-radius: 9px 9px 0 0; }
 .lab-compare-chosen { display: inline-flex; align-items: center; gap: 4px; color: var(--lab-green); font-size: 12px; }
-.lab-compare-surface { min-width: 0; padding: 18px; overflow-wrap: anywhere; }
-.lab-compare-surface > * { min-width: 0; }
+.lab-compare-surface { min-width: 0; overflow-wrap: anywhere; }
+.lab-compare-intelligent, .lab-compare-openui { min-width: 0; padding: 18px; }
+.lab-compare-intelligent { color: var(--iui-ink); background: var(--iui-canvas); }
+.lab-compare-openui { color: var(--openui-text-neutral-primary); background: var(--openui-background); }
+.lab-compare-openui[data-theme="dark"] { color-scheme: dark; }
 .lab-compare-missing { display: grid; align-content: start; gap: 4px; padding: 18px; color: var(--lab-ink); }
 .lab-compare-missing p { margin: 0; color: var(--compare-muted); }
 .lab-compare-action { margin: 0; padding: 0 16px 12px; color: var(--lab-green); }
@@ -95,11 +98,51 @@
 .lab-compare-preview-footer pre { padding: 8px; overflow: auto; border-radius: 5px; background: #eef2ec; color: var(--lab-ink); }
 .lab-compare-empty { margin: 0; padding: 25px; color: var(--compare-muted); }
 
+.lab-creative-card {
+  width: 100%;
+  max-width: 520px;
+  gap: var(--iui-space-group-lg);
+  font: var(--iui-body-size)/var(--iui-body-leading) var(--iui-font);
+}
+.lab-creative-card :is(h5, legend) { margin: 0; padding: 0; color: var(--iui-ink); font-size: 1.1em; font-weight: 600; }
+.lab-creative-details, .lab-creative-progress-steps { display: grid; gap: 0; margin: 0; padding: 0; }
+.lab-creative-details > div, .lab-creative-progress-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px var(--iui-space-group);
+  padding-block: var(--iui-space-inner);
+  border-bottom: 1px solid var(--iui-border);
+}
+.lab-creative-details dt, .lab-creative-progress-steps li > span:last-child { color: var(--iui-muted); }
+.lab-creative-details dd { margin: 0; font-variant-numeric: tabular-nums; }
+.lab-creative-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--iui-space-inner); }
+.lab-creative-actions > p { margin: 0; color: var(--iui-ink); }
+.lab-creative-options { display: grid; gap: var(--iui-space-tight); min-width: 0; margin: 0; padding: 0; border: 0; }
+.lab-creative-options legend { margin-bottom: var(--iui-space-group); }
+.lab-creative-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--iui-space-group);
+  padding: var(--iui-space-inner) var(--iui-space-group);
+  border: 1px solid var(--iui-border);
+  border-radius: var(--iui-radius-md);
+  cursor: pointer;
+}
+.lab-creative-options label:hover { background: var(--iui-hover); }
+.lab-creative-options label:has(:checked) { border-color: var(--iui-border-strong); background: var(--iui-pressed); }
+.lab-creative-options input { margin: 0; accent-color: var(--iui-ink); }
+.lab-creative-options small { display: block; color: var(--iui-muted); }
+.lab-creative-progress-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--iui-space-inner); }
+.lab-creative-progress-head output { color: var(--iui-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lab-creative-card progress { display: block; width: 100%; height: 8px; accent-color: var(--iui-ink); }
+.lab-creative-progress-steps li[aria-current] { font-weight: 600; }
+
 @media (max-width: 720px) {
   .lab-compare-header, .lab-compare-detail { padding: 14px; }
   .lab-compare-layout { grid-template-columns: minmax(0, 1fr); }
   .lab-compare-nav { border-right: 0; border-bottom: 1px solid var(--lab-border); border-radius: 0; }
   .lab-compare-nav nav { max-height: 155px; }
   .lab-compare-nav-group button { min-height: 40px; }
-  .lab-compare-surface { padding: 14px; }
+  .lab-compare-intelligent, .lab-compare-openui { padding: 14px; }
 }

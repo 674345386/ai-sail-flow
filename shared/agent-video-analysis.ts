@@ -52,7 +52,7 @@ export type ReferenceSceneTable = {
   createdAt: string;
   duration: number;
   masterPrompt?: VideoMasterPrompt;
-  rows: (ReferenceScene & { frameUrl: string; keyframes?: ReferenceSceneFrame[] })[];
+  rows: (ReferenceScene & { frameUrl: string; keyframes?: ReferenceSceneFrame[]; clipUrl?: string })[];
 };
 
 export function completeReferenceSceneTable(table: ReferenceSceneTable | undefined, videoId: string) {

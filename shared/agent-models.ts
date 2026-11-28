@@ -5,7 +5,6 @@ export const AGENT_MODELS = [
   { id: 'deepseek-flash', label: 'DeepSeek-V4.1-Flash-1017', provider: 'deepseek', efforts: ['low', 'high', 'max'] as readonly AgentEffort[] },
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'gemini', efforts: ['low', 'medium', 'high', 'xhigh'] as readonly AgentEffort[] },
   { id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'gemini', efforts: ['low', 'medium', 'high', 'xhigh'] as readonly AgentEffort[] },
-  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', provider: 'gemini', efforts: ['low', 'medium', 'high'] as readonly AgentEffort[] },
   { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', provider: 'codex', efforts: ['low', 'medium', 'high', 'xhigh'] as readonly AgentEffort[] },
   { id: 'gpt-6-astra', label: 'GPT-6 Astra', provider: 'codex', efforts: ['low', 'medium', 'high', 'xhigh'] as readonly AgentEffort[] },
   { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'codex', efforts: ['low', 'medium', 'high', 'xhigh'] as readonly AgentEffort[] },

@@ -70,7 +70,7 @@ const { getCapabilityRegistry } = await import('./capability-registry');
 const { listVideoSkillsWithState, setVideoSkillEnabled, updateVideoSkillContent } = await import('./video-skills');
 const { buildLangfuseDevDashboard, buildProjectLangfuseSnapshot, configureLangfuse, langfuseConfigStatus, testLangfuseConnection } = await import('./langfuse');
 const { canvasComponentInput } = await import('../shared/agent-canvas-ui');
-const { inspectMedia, ensureMediaThumbnail, extractReferenceSheets, extractReferenceDetails, referenceSheetColumns, maxReferenceFrames, measureReferenceAudio } = await import('./media');
+const { inspectMedia, ensureMediaThumbnail, extractReferenceSheets, extractReferenceDetails, prepareReferenceSceneClip, referenceSheetColumns, maxReferenceFrames, measureReferenceAudio } = await import('./media');
 const { collectUploadedAsset, listLibraryMedia, libraryPage, librarySelection, localLibraryItem, getLibraryMedia, libraryMime, initializeMediaLibrary } = await import('./media-library');
 const { startMediaSync, queueMediaSync, resumeMediaBackups, mediaSyncStatus, mediaBackupState, cloudCatalogStatus, ensureCloudCatalog, cloudMediaUrl, deleteMediaLibraryItems } = await import('./media-library-sync');
 if (accountWorkspacesEnabled) {
@@ -1149,6 +1149,25 @@ app.post('/api/projects/:id/production/storyboards', buildProductionStoryboardRo
 app.post('/api/projects/:id/production/storyboards/:gridId/videos', generateGridRoute);
 app.post('/api/projects/:id/production/videos', startAgentVideo(false));
 app.post('/api/projects/:id/production/compose', composeProductionRoute);
+app.post('/api/projects/:id/reference-scene-clips/:sceneIndex', async (req, res, next) => {
+  try {
+    const p = record(req);
+    const table = p.referenceSceneTable;
+    if (!table?.rows?.length) throw new HttpError(404, '当前创意没有已保存的场景表。');
+    const sceneIndex = Number(req.params.sceneIndex);
+    if (!Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= table.rows.length) throw new HttpError(400, '场景编号无效。');
+    const video = p.assets.find(asset => asset.kind === 'video' && asset.id === table.videoId);
+    if (!video) throw new HttpError(404, '找不到对应的参考视频。');
+    const scene = table.rows[sceneIndex];
+    const { clipUrl } = await prepareReferenceSceneClip(video, scene);
+    const latest = getProject(p.id);
+    if (latest?.referenceSceneTable?.videoId === table.videoId && latest.referenceSceneTable.rows[sceneIndex] && latest.referenceSceneTable.rows[sceneIndex].clipUrl !== clipUrl) {
+      const rows = latest.referenceSceneTable.rows.map((row, idx) => idx === sceneIndex ? { ...row, clipUrl } : row);
+      saveProject({ ...latest, referenceSceneTable: { ...latest.referenceSceneTable, rows } });
+    }
+    res.json({ sceneIndex, clipUrl });
+  } catch (error) { next(error); }
+});
 app.get('/media/library/:id/:variant', async (req, res, next) => {
   const { id, variant } = req.params;
   if (!/^(?:[a-f0-9]{64}|cloud:[^/\\]+)$/.test(id) || variant !== 'thumbnail' && variant !== 'original') return res.sendStatus(404);

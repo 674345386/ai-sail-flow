@@ -1,0 +1,1257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>演进树 × 画布 双空间联动 — 4 种交互方案原型</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --paper: #ffffff;
+      --surface: #f1f3f6;
+      --ink: #111827;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --dot: #d6dde6;
+      --wire: #94a3b8;
+      --shadow: 0 8px 24px -10px rgb(15 23 42 / 12%);
+      --c-prompt: #2B77F5;
+      --c-route: #B98C45;
+      --c-keyframe: #0D9488;
+      --c-video: #D64500;
+      --c-programmatic: #7C3AED;
+      --c-compose: #15803D;
+    }
+    [data-theme="dark"] {
+      --bg: #0f1218;
+      --paper: #161b24;
+      --surface: #1d2330;
+      --ink: #f1f5f9;
+      --muted: #94a3b8;
+      --line: #273042;
+      --line-strong: #39465e;
+      --dot: #263042;
+      --wire: #64748b;
+      --shadow: 0 10px 28px -10px rgb(0 0 0 / 55%);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      overflow: hidden;
+    }
+    .app {
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      height: 100vh;
+    }
+
+    /* Top demo switcher */
+    .demo-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    .demo-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 13.5px;
+      white-space: nowrap;
+    }
+    .demo-brand span.dot {
+      width: 9px; height: 9px; border-radius: 50%; background: var(--c-prompt);
+    }
+    .tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all .15s ease;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.active {
+      background: var(--paper);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+    }
+    .bar-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ctrl-btn {
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .ctrl-btn:hover { background: var(--surface); }
+    .ctrl-btn.active { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+    /* Sub description bar */
+    .desc-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 8px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .desc-bar strong { color: var(--ink); }
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    /* Main workspace frame (optional simulated chat rail + workbench) */
+    .shell {
+      display: flex;
+      min-height: 0;
+      height: 100%;
+    }
+    .fake-chat {
+      width: 280px;
+      flex: none;
+      border-right: 1px solid var(--line);
+      background: var(--paper);
+      display: flex;
+      flex-direction: column;
+      padding: 14px;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .fake-chat.hidden { display: none; }
+    .fake-bubble {
+      padding: 9px 11px;
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .fake-bubble.user {
+      align-self: flex-end;
+      background: var(--ink);
+      color: var(--paper);
+    }
+    .fake-chat-foot {
+      margin-top: auto;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+
+    .workbench {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Shared visual primitives */
+    .dot-grid {
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .status-badge {
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .status-badge.done { background: #dcfce7; color: #166534; }
+    .status-badge.running { background: #dbeafe; color: #1d4ed8; }
+    [data-theme="dark"] .status-badge.done { background: rgb(22 163 74 / 22%); color: #86efac; }
+    [data-theme="dark"] .status-badge.running { background: rgb(37 99 235 / 26%); color: #93c5fd; }
+
+    .thumb {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 8px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: flex-end;
+      padding: 8px;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .thumb-tag {
+      background: rgb(0 0 0 / 55%);
+      backdrop-filter: blur(4px);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+    }
+    .mini-thumb {
+      width: 34px;
+      height: 22px;
+      border-radius: 5px;
+      flex: none;
+    }
+
+    /* ================= SCHEME 1: Compact Vertical Tree + Focused Canvas ================= */
+    .s1-tree {
+      width: 292px;
+      flex: none;
+      border-right: 1px solid var(--line);
+      background: var(--paper);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .panel-head {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 12.5px;
+    }
+    .panel-scroll {
+      flex: 1;
+      overflow: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .s1-root-card {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2B77F5, #1e5fd4);
+      color: #fff;
+      cursor: pointer;
+    }
+    .s1-root-card small { opacity: .82; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
+    .s1-root-card strong { display: block; margin-top: 2px; font-size: 12.5px; }
+    .s1-route-card {
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: #B98C45;
+      color: #16130e;
+      margin-left: 10px;
+      border-left: 3px solid rgb(0 0 0 / 22%);
+      cursor: pointer;
+    }
+    .s1-route-card small { font-size: 10px; font-weight: 700; opacity: .75; }
+    .s1-route-card strong { display: block; font-size: 12px; }
+
+    .s1-group-label {
+      margin: 8px 0 2px 14px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .s1-step-item {
+      margin-left: 14px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--step-color, #64748b);
+      background: var(--paper);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: all .14s ease;
+    }
+    .s1-step-item:hover { background: var(--surface); }
+    .s1-step-item.active {
+      border-color: var(--step-color);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--step-color) 20%, transparent);
+      background: color-mix(in srgb, var(--step-color) 6%, var(--paper));
+    }
+    .s1-step-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+    }
+    .s1-step-title { font-weight: 600; font-size: 12px; color: var(--ink); }
+    .s1-step-sub { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); }
+
+    .s1-canvas {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .s1-canvas-bar {
+      padding: 10px 18px;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .s1-stage {
+      flex: 1;
+      overflow: auto;
+      padding: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .focus-flow {
+      display: grid;
+      grid-template-columns: 220px 32px 300px 32px 260px;
+      align-items: center;
+      max-width: 900px;
+      width: 100%;
+    }
+    .wire-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--wire);
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .f-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .f-card h4 { margin: 0; font-size: 13px; }
+    .f-card p { margin: 0; font-size: 12px; color: var(--muted); }
+    .f-card.center {
+      border-top: 4px solid var(--step-color, #2B77F5);
+    }
+    .prompt-box {
+      padding: 9px 10px;
+      border-radius: 8px;
+      background: var(--surface);
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: var(--ink);
+    }
+    .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-primary {
+      border: 0;
+      border-radius: 8px;
+      padding: 6px 12px;
+      background: var(--ink);
+      color: var(--paper);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-ghost {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 10px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    /* ================= SCHEME 2: Horizontal Bracket Tree + Dynamic Workbench ================= */
+    .s2-left {
+      width: 48%;
+      min-width: 340px;
+      max-width: 72%;
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .s2-resizer {
+      width: 6px;
+      cursor: col-resize;
+      background: transparent;
+      flex: none;
+      margin-left: -3px;
+      z-index: 5;
+    }
+    .s2-resizer:hover { background: rgb(43 119 245 / 25%); }
+    .s2-tree-stage {
+      flex: 1;
+      overflow: auto;
+      padding: 20px;
+    }
+    .h-tree {
+      display: grid;
+      grid-template-columns: 150px 20px 165px 20px 210px 20px 155px;
+      align-items: center;
+      min-width: 740px;
+    }
+    .h-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .h-node {
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform .14s ease, box-shadow .14s ease;
+      font-size: 11.5px;
+    }
+    .h-node:hover { transform: translateY(-1px); }
+    .h-node.selected { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+    .h-node.prompt { background: #2B77F5; color: #fff; }
+    .h-node.route { background: #B98C45; color: #16130e; }
+    .h-node.step-tbd {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--step-color);
+      color: var(--ink);
+    }
+    .h-node.step-done {
+      background: var(--step-color);
+      color: #fff;
+    }
+    .h-node.out-tbd {
+      background: color-mix(in srgb, var(--surface) 75%, transparent);
+      border: 1.5px dashed var(--line-strong);
+      color: var(--muted);
+    }
+    .h-node.out-done {
+      background: var(--step-color);
+      color: #fff;
+    }
+    .h-node small { display: block; font-size: 9.5px; opacity: .78; font-weight: 700; }
+    .h-node strong { display: block; margin-top: 2px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .s2-right {
+      flex: 1;
+      min-width: 300px;
+      display: flex;
+      flex-direction: column;
+      background: var(--paper);
+      min-height: 0;
+    }
+    .s2-body {
+      flex: 1;
+      overflow: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .storyboard-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+    }
+
+    /* ================= SCHEME 3: Pinnable Tree Drawer + Filtered Turn Canvas ================= */
+    .s3-drawer {
+      width: 310px;
+      flex: none;
+      border-right: 1px solid var(--line);
+      background: var(--paper);
+      display: flex;
+      flex-direction: column;
+      transition: width .18s ease;
+      overflow: hidden;
+    }
+    .s3-drawer.collapsed { width: 0; border-right: 0; }
+    .filter-chips {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .f-chip {
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .f-chip.active { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .s3-canvas {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .s3-turns {
+      flex: 1;
+      overflow: auto;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .turn-lane {
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--step-color);
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+    }
+    .turn-lane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+    .turn-cards {
+      display: grid;
+      grid-template-columns: 180px 24px 1fr 24px 220px;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* ================= SCHEME 4: Pure Topology Tree + Wire-Free Contact Sheet ================= */
+    .s4-left {
+      width: 360px;
+      flex: none;
+      border-right: 1px solid var(--line);
+      background: var(--paper);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .s4-right {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--bg);
+    }
+    .sheet-grid {
+      flex: 1;
+      overflow: auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 16px;
+      align-content: start;
+    }
+    .media-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .media-card.adopted {
+      border-color: var(--c-compose);
+      box-shadow: 0 0 0 2px rgb(21 128 61 / 22%);
+    }
+    .media-card-body {
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .media-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .ab-bar {
+      padding: 10px 18px;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+<div class="app" id="app" data-theme="light">
+  <header class="demo-bar">
+    <div class="demo-brand"><span class="dot"></span>AI Creative Lab · 演进树 × 画布 双空间原型</div>
+    <nav class="tabs" id="schemeTabs">
+      <button class="tab-btn active" data-scheme="s1">方案一：纵向工艺树 + 聚焦画布（推荐）</button>
+      <button class="tab-btn" data-scheme="s2">方案二：横向演进树 + 动态工作台</button>
+      <button class="tab-btn" data-scheme="s3">方案三：可折叠树抽屉 + 过滤轮次画布</button>
+      <button class="tab-btn" data-scheme="s4">方案四：左侧拓扑树 + 右侧无连线选片台</button>
+    </nav>
+    <div class="bar-right">
+      <button class="ctrl-btn active" id="toggleChat">模拟左侧对话栏</button>
+      <button class="ctrl-btn" id="toggleTheme">切换暗色</button>
+    </div>
+  </header>
+
+  <div class="desc-bar">
+    <div id="schemeDesc"></div>
+    <div class="legend">
+      <span class="legend-item"><span class="legend-dot" style="background:var(--c-programmatic)"></span>程序化渲染</span>
+      <span class="legend-item"><span class="legend-dot" style="background:var(--c-keyframe)"></span>关键帧生成</span>
+      <span class="legend-item"><span class="legend-dot" style="background:var(--c-video)"></span>视频片段</span>
+      <span class="legend-item"><span class="legend-dot" style="background:var(--c-compose)"></span>合并 / 音轨</span>
+    </div>
+  </div>
+
+  <div class="shell">
+    <aside class="fake-chat" id="fakeChat">
+      <div style="font-weight:700;display:flex;align-items:center;justify-content:space-between;">
+        <span>创作 Agent</span>
+        <span class="status-badge">待命中</span>
+      </div>
+      <div class="fake-bubble user">按 exact 自由度复刻这条 15.7 秒视频</div>
+      <div class="fake-bubble">已拆解为 7 个场景，并在实验台生成推荐路线：程序化开场 + 双九宫格快剪 + 三段拼接 + 原片音轨。</div>
+      <div class="fake-bubble user">执行第 1、2、3 步先看效果</div>
+      <div class="fake-bubble">已完成 STEP 01 与 STEP 02，STEP 03 正在生成中。点击右侧演进树可切换聚焦查看。</div>
+      <div class="fake-chat-foot">描述你想创作的图片、视频，或直接提问…</div>
+    </aside>
+
+    <main class="workbench" id="workbench"></main>
+  </div>
+</div>
+
+<script>
+const CRAFTS = {
+  programmatic: { label: '程序化渲染', color: '#7C3AED', soft: '#EDE9FE', grad: 'linear-gradient(135deg,#4c1d95,#7c3aed,#ec4899)' },
+  keyframe:     { label: '关键帧生成', color: '#0D9488', soft: '#CCFBF1', grad: 'linear-gradient(135deg,#0f766e,#14b8a6,#38bdf8)' },
+  video:        { label: '视频片段',   color: '#D64500', soft: '#FFEDD5', grad: 'linear-gradient(135deg,#9a3412,#ea580c,#f59e0b)' },
+  compose:      { label: '合并/音轨',  color: '#15803D', soft: '#DCFCE7', grad: 'linear-gradient(135deg,#14532d,#16a34a,#22c55e)' },
+};
+
+const STEPS = [
+  {
+    id: 'step1', code: 'STEP 01', craft: 'programmatic', craftLabel: '程序化渲染',
+    title: '程序化渲染开场 0-4.30s', model: 'HTML Canvas + WebM', status: 'done',
+    inputs: ['参考视频 0-4.3s 片段', '7 条竖向风景图'],
+    prompt: '黑底 7 条竖向胶片带并排播放不同风景，前景彩色柔光球由散到聚成环，中文「请选择你的净化小球」+ 英文副标。',
+    outputs: [
+      { id: 'o1a', ver: 'V1', title: '开场成片 v1 · 4.3s', meta: '1280×720 · 30fps', qc: 88, adopted: false, bg: 'linear-gradient(135deg,#1e1b4b,#7c3aed,#06b6d4)' },
+      { id: 'o1b', ver: 'V2', title: '开场成片 v2（光球增强）', meta: '1280×720 · 30fps', qc: 95, adopted: true, bg: 'linear-gradient(135deg,#312e81,#9333ea,#f43f5e)' },
+    ]
+  },
+  {
+    id: 'step2', code: 'STEP 02', craft: 'keyframe', craftLabel: '关键帧生成',
+    title: '蒙太奇板A 九张关键帧', model: 'gpt-image-1.5', status: 'done',
+    inputs: ['场景 2-4 原片抽帧', 'Asset Bible 风格锚点'],
+    prompt: '3×3 故事板九宫格：林间急流、成束阳光穿透针叶林、低角度水花特写，高动态清冷胶片色调，16:9。',
+    outputs: [
+      { id: 'o2a', ver: 'V1', title: '蒙太奇板A 九宫格 v1', meta: '1536×864 · 9 镜', qc: 92, adopted: true, bg: 'linear-gradient(135deg,#115e59,#0d9488,#67e8f9)' },
+      { id: 'o2b', ver: 'V2', title: '蒙太奇板A 胶片颗粒版', meta: '1536×864 · 9 镜', qc: 84, adopted: false, bg: 'linear-gradient(135deg,#134e4a,#0f766e,#a7f3d0)' },
+    ]
+  },
+  {
+    id: 'step3', code: 'STEP 03', craft: 'video', craftLabel: '视频片段',
+    title: '板A 生成 5.7 秒快剪', model: 'MiniMax H3', status: 'running',
+    inputs: ['蒙太奇板A 九宫格 v1'],
+    prompt: '按 3×3 故事板顺序快速切换 5 个自然风光硬切镜头，每切叠加 2 帧微闪光，保持高速推进感。',
+    outputs: [
+      { id: 'o3a', ver: 'V1', title: '正在生成 5.7s 快剪…', meta: 'H3 720p · 68%', qc: null, adopted: false, bg: 'linear-gradient(135deg,#7c2d12,#ea580c,#fb923c)' },
+    ]
+  },
+  {
+    id: 'step4', code: 'STEP 04', craft: 'keyframe', craftLabel: '关键帧生成',
+    title: '蒙太奇板B 九张关键帧', model: 'gpt-image-1.5', status: 'tbd',
+    inputs: ['场景 5-7 原片抽帧'],
+    prompt: '3×3 故事板九宫格：高山湖泊航拍、夕阳山谷云海、湖畔木栈道收尾，保持与板A一致色调。',
+    outputs: []
+  },
+  {
+    id: 'step5', code: 'STEP 05', craft: 'video', craftLabel: '视频片段',
+    title: '板B 生成 5.7 秒快剪', model: 'MiniMax H3', status: 'tbd',
+    inputs: ['蒙太奇板B 九宫格（待产出）'],
+    prompt: '衔接板A 节奏继续快速推进，结尾在湖畔远景略微放缓收束。',
+    outputs: []
+  },
+  {
+    id: 'step6', code: 'STEP 06', craft: 'compose', craftLabel: '视频合并',
+    title: '三段拼接为 15.7 秒成片', model: 'compose_video', status: 'tbd',
+    inputs: ['开场成片 v2', '板A 5.7s', '板B 5.7s'],
+    prompt: '按 0-4.3s / 4.3-10.0s / 10.0-15.7s 精确裁切并无黑帧拼接为 15.7 秒完整成片。',
+    outputs: []
+  },
+  {
+    id: 'step7', code: 'STEP 07', craft: 'compose', craftLabel: '音轨后期',
+    title: '音轨：复用原片音乐床', model: 'ffmpeg_skill', status: 'tbd',
+    inputs: ['15.7 秒成片', '原片 video.mp4 音轨'],
+    prompt: '提取原片完整 BGM 音轨替换成片音轨，末尾 0.6s 淡出。',
+    outputs: []
+  },
+];
+
+const SCHEME_DESCRIPTIONS = {
+  s1: '<strong>方案一（推荐）：</strong>左侧固定 292px 紧凑纵向工艺树（随时掌握全片 7 步结构），右侧画布<strong>只聚焦当前选中的步骤</strong>（输入 → 方法/Prompt → 多版产物），彻底告别满屏连线混乱。',
+  s2: '<strong>方案二：</strong>左侧保留完整横向演进树（可拖拽中缝调宽），右侧变成<strong>上下文动态工作台</strong>——点 Prompt/Route 看全片分镜条，点 STEP 看单步画布，点 OUTPUT 进入审片台。',
+  s3: '<strong>方案三：</strong>左侧是可一键收起/钉住的演进树抽屉 + 工艺筛选器，右侧保留现有<strong>轮次画布</strong>，但按左侧选中条件自动过滤，只展示关心的轮次。',
+  s4: '<strong>方案四：</strong>左侧演进树<strong>独占全部依赖拓扑</strong>，右侧彻底去掉连线，变成纯视觉<strong>导演选片矩阵（Contact Sheet）</strong>，专注看图、看片、A/B 对比和标星采用。',
+};
+
+let state = {
+  scheme: 's1',
+  selectedStepId: 'step2',
+  s2Selection: { kind: 'step', id: 'step2' }, // prompt | route | step | output
+  s2LeftPct: 48,
+  s3DrawerOpen: true,
+  s3Filter: 'all', // all | programmatic | keyframe | video | compose
+  s4Scope: 'all', // all | stepId
+  s4CompareOnly: false,
+  adoptedMap: { o1b: true, o2a: true },
+};
+
+function statusBadge(status) {
+  if (status === 'done') return '<span class="status-badge done">已完成</span>';
+  if (status === 'running') return '<span class="status-badge running">生成中</span>';
+  return '<span class="status-badge">待执行</span>';
+}
+
+function renderScheme1(root) {
+  const step = STEPS.find(s => s.id === state.selectedStepId) || STEPS[0];
+  const craft = CRAFTS[step.craft];
+  root.innerHTML = `
+    <aside class="s1-tree">
+      <div class="panel-head">
+        <span>演进树大纲</span>
+        <span style="font-size:11px;color:var(--muted)">7 步 · 2 已完成</span>
+      </div>
+      <div class="panel-scroll">
+        <div class="s1-root-card" onclick="selectS1('step1')">
+          <small>01 USER PROMPT</small>
+          <strong>按 exact 自由度复刻 15.7 秒视频</strong>
+        </div>
+        <div class="s1-route-card" onclick="selectS1('step1')">
+          <small>02 ROUTE A · 推荐 · 已选定</small>
+          <strong>混合复刻：程序化开场 + 双九宫格</strong>
+        </div>
+        ${STEPS.map(s => {
+          const c = CRAFTS[s.craft];
+          const active = s.id === step.id;
+          return `
+            <div class="s1-step-item ${active ? 'active' : ''}" style="--step-color:${c.color}" onclick="selectS1('${s.id}')">
+              <div class="s1-step-top">
+                <span style="font-weight:700;color:var(--muted)">${s.code}</span>
+                <span class="pill" style="background:${c.soft};color:${c.color}">${s.craftLabel}</span>
+              </div>
+              <div class="s1-step-title">${s.title}</div>
+              <div class="s1-step-sub">
+                <span>${s.model}</span>
+                ${statusBadge(s.status)}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </aside>
+
+    <section class="s1-canvas">
+      <div class="s1-canvas-bar">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="pill" style="background:${craft.soft};color:${craft.color}">${step.code} · ${step.craftLabel}</span>
+          <strong>${step.title}</strong>
+          ${statusBadge(step.status)}
+        </div>
+        <div class="btn-row">
+          <button class="btn-ghost" onclick="alert('已创建该步骤的备选方法分支 v2')">+ 新建备选方法</button>
+          <button class="btn-primary" onclick="alert('已提交执行：${step.title}')">▶ 执行当前步骤</button>
+        </div>
+      </div>
+
+      <div class="s1-stage dot-grid">
+        <div class="focus-flow">
+          <div class="f-card">
+            <div style="font-size:10.5px;font-weight:700;color:var(--muted)">上游输入 (${step.inputs.length})</div>
+            ${step.inputs.map((inp, idx) => `
+              <div style="display:flex;align-items:center;gap:8px;padding:7px;border-radius:8px;background:var(--surface);">
+                <div class="mini-thumb" style="background:${idx % 2 === 0 ? craft.grad : 'linear-gradient(135deg,#334155,#64748b)'}"></div>
+                <span style="font-size:11.5px;font-weight:500">${inp}</span>
+              </div>
+            `).join('')}
+            <button class="btn-ghost" style="font-size:11px">+ 关联参考素材</button>
+          </div>
+
+          <div class="wire-arrow">→</div>
+
+          <div class="f-card center" style="--step-color:${craft.color}">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span class="pill" style="background:${craft.soft};color:${craft.color}">${step.craftLabel}</span>
+              <span style="font-size:11px;color:var(--muted)">${step.model}</span>
+            </div>
+            <h4>${step.title}</h4>
+            <div class="prompt-box">${step.prompt}</div>
+            <div style="font-size:11px;color:var(--muted)">只聚焦当前节点，改完 Prompt 直接在右侧出新版本，不会把整张画布撑乱。</div>
+          </div>
+
+          <div class="wire-arrow">→</div>
+
+          <div class="f-card">
+            <div style="font-size:10.5px;font-weight:700;color:var(--muted)">产出版本 (${step.outputs.length})</div>
+            ${step.outputs.length ? step.outputs.map(o => `
+              <div style="display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:10px;border:1px solid ${state.adoptedMap[o.id] ? '#15803D' : 'var(--line)'};">
+                <div class="thumb" style="background:${o.bg}">
+                  <span class="thumb-tag">${o.ver}${o.qc ? ` · 质检 ${o.qc}` : ''}</span>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <strong style="font-size:11.5px">${o.title}</strong>
+                  <button class="btn-ghost" style="padding:2px 7px;font-size:10.5px" onclick="toggleAdopt('${o.id}')">${state.adoptedMap[o.id] ? '★ 已采用' : '采用'}</button>
+                </div>
+              </div>
+            `).join('') : `
+              <div style="padding:26px 12px;border:1.5px dashed var(--line-strong);border-radius:10px;text-align:center;color:var(--muted);font-size:12px;">
+                待产出<br><span style="font-size:11px">点击上方「执行当前步骤」后在此显示结果</span>
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderScheme2(root) {
+  const sel = state.s2Selection;
+  const activeStep = STEPS.find(s => s.id === sel.id) || STEPS[0];
+
+  let rightTitle = '';
+  let rightBody = '';
+  if (sel.kind === 'prompt' || sel.kind === 'route') {
+    rightTitle = sel.kind === 'prompt' ? 'Prompt 全局概览 · 全片故事板' : 'ROUTE A · 7 步执行总览';
+    rightBody = `
+      <div class="f-card">
+        <h4>全片 15.7 秒分镜进度总览</h4>
+        <p>在左侧点 Prompt 或 Route 时，右侧自动切为整条路线的故事板时间轴，一眼看清哪些段落已出片、哪些待跑。</p>
+      </div>
+      <div class="storyboard-strip">
+        ${STEPS.map(s => {
+          const c = CRAFTS[s.craft];
+          const out = s.outputs[0];
+          return `
+            <div class="f-card" style="padding:10px;cursor:pointer;border-top:3px solid ${c.color}" onclick="selectS2('step','${s.id}')">
+              <div class="thumb" style="background:${out ? out.bg : 'var(--surface)'};color:${out ? '#fff' : 'var(--muted)'}">
+                <span class="thumb-tag">${s.code} · ${s.craftLabel}</span>
+              </div>
+              <strong style="font-size:11.5px">${s.title}</strong>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:10.5px;color:var(--muted)">${s.model}</span>
+                ${statusBadge(s.status)}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  } else if (sel.kind === 'output') {
+    const out = activeStep.outputs[0];
+    const c = CRAFTS[activeStep.craft];
+    rightTitle = `产物审片台 · ${activeStep.title}`;
+    rightBody = out ? `
+      <div class="thumb" style="background:${out.bg};aspect-ratio:16/9;max-height:280px;font-size:13px;">
+        <span class="thumb-tag">${out.ver} · ${out.meta}${out.qc ? ` · VLM 质检 ${out.qc} 分` : ''}</span>
+      </div>
+      <div class="f-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h4>${out.title}</h4>
+          <div class="btn-row">
+            <button class="btn-ghost" onclick="toggleAdopt('${out.id}')">${state.adoptedMap[out.id] ? '★ 已采用' : '采用此版本'}</button>
+            <button class="btn-primary" onclick="alert('已发起 VLM 抽帧质检')">VLM 质检</button>
+          </div>
+        </div>
+        <p>点左侧任意 OUTPUT 卡片，右侧直接切入大屏审片与质检，不再在画布里放大缩小找图。</p>
+      </div>
+    ` : `
+      <div class="f-card" style="text-align:center;padding:36px 20px;">
+        <h4>${activeStep.title} · 尚未产出</h4>
+        <p>该步骤当前为待执行状态，可以直接在这里启动执行。</p>
+        <div style="margin-top:8px"><button class="btn-primary" onclick="selectS2('step','${activeStep.id}')">切到步骤参数并执行</button></div>
+      </div>
+    `;
+  } else {
+    const c = CRAFTS[activeStep.craft];
+    rightTitle = `单步工作台 · ${activeStep.code} ${activeStep.title}`;
+    rightBody = `
+      <div class="f-card" style="border-left:4px solid ${c.color}">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="pill" style="background:${c.soft};color:${c.color}">${activeStep.craftLabel} · ${activeStep.model}</span>
+          ${statusBadge(activeStep.status)}
+        </div>
+        <h4>${activeStep.title}</h4>
+        <div class="prompt-box">${activeStep.prompt}</div>
+        <div class="btn-row">
+          <button class="btn-primary" onclick="alert('执行 ${activeStep.title}')">▶ 执行此步骤</button>
+          <button class="btn-ghost" onclick="alert('创建备选方法')">分支重跑一版</button>
+        </div>
+      </div>
+      <div style="font-size:12px;font-weight:600;color:var(--muted)">该步骤历史版本 (${activeStep.outputs.length})</div>
+      <div class="storyboard-strip">
+        ${activeStep.outputs.length ? activeStep.outputs.map(o => `
+          <div class="f-card" style="padding:10px">
+            <div class="thumb" style="background:${o.bg}"><span class="thumb-tag">${o.ver}${o.qc ? ` · ${o.qc}分` : ''}</span></div>
+            <strong style="font-size:11.5px">${o.title}</strong>
+            <span style="font-size:10.5px;color:var(--muted)">${o.meta}</span>
+          </div>
+        `).join('') : '<p style="color:var(--muted)">暂无产出，点击上方执行按钮生成第一版。</p>'}
+      </div>
+    `;
+  }
+
+  root.innerHTML = `
+    <section class="s2-left" id="s2Left" style="width:${state.s2LeftPct}%">
+      <div class="panel-head">
+        <span>横向演进树（独立画布）</span>
+        <span style="font-size:11px;color:var(--muted)">点击任意卡片驱动右侧</span>
+      </div>
+      <div class="s2-tree-stage dot-grid">
+        <div class="h-tree">
+          <div class="h-col">
+            <div class="h-node prompt ${sel.kind==='prompt'?'selected':''}" onclick="selectS2('prompt','prompt')">
+              <small>USER PROMPT</small>
+              <strong>复刻 15.7s 视频</strong>
+            </div>
+          </div>
+          <div class="wire-arrow">─</div>
+          <div class="h-col">
+            <div class="h-node route ${sel.kind==='route'?'selected':''}" onclick="selectS2('route','route')">
+              <small>ROUTE A · 推荐</small>
+              <strong>混合复刻 · 7 步</strong>
+            </div>
+          </div>
+          <div class="wire-arrow">┤</div>
+          <div class="h-col">
+            ${STEPS.map(s => {
+              const c = CRAFTS[s.craft];
+              const done = s.status !== 'tbd';
+              return `
+                <div class="h-node ${done ? 'step-done' : 'step-tbd'} ${sel.kind==='step' && sel.id===s.id ? 'selected' : ''}"
+                     style="--step-color:${c.color}" onclick="selectS2('step','${s.id}')">
+                  <small>${s.code} · ${s.craftLabel}</small>
+                  <strong>${s.title}</strong>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="wire-arrow">─</div>
+          <div class="h-col">
+            ${STEPS.map(s => {
+              const c = CRAFTS[s.craft];
+              const hasOut = s.outputs.length > 0;
+              return `
+                <div class="h-node ${hasOut ? 'out-done' : 'out-tbd'} ${sel.kind==='output' && sel.id===s.id ? 'selected' : ''}"
+                     style="--step-color:${c.color}" onclick="selectS2('output','${s.id}')">
+                  <small>${hasOut ? `OUTPUT · ${s.outputs.length} 版` : 'OUTPUT'}</small>
+                  <strong>${hasOut ? s.outputs[0].title : '待产出'}</strong>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="s2-resizer" id="s2Resizer" title="左右拖拽调整演进树与工作台比例"></div>
+
+    <section class="s2-right">
+      <div class="panel-head">
+        <span>${rightTitle}</span>
+        <span style="font-size:11px;color:var(--muted)">随左侧点击自动切换</span>
+      </div>
+      <div class="s2-body">${rightBody}</div>
+    </section>
+  `;
+
+  const resizer = document.getElementById('s2Resizer');
+  if (resizer) {
+    resizer.onmousedown = (e) => {
+      e.preventDefault();
+      const wb = document.getElementById('workbench').getBoundingClientRect();
+      const onMove = (ev) => {
+        const pct = Math.max(28, Math.min(72, ((ev.clientX - wb.left) / wb.width) * 100));
+        state.s2LeftPct = pct;
+        const left = document.getElementById('s2Left');
+        if (left) left.style.width = pct + '%';
+      };
+      const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    };
+  }
+}
+
+function renderScheme3(root) {
+  const filtered = state.s3Filter === 'all' ? STEPS : STEPS.filter(s => s.craft === state.s3Filter);
+  root.innerHTML = `
+    <aside class="s3-drawer ${state.s3DrawerOpen ? '' : 'collapsed'}">
+      <div class="panel-head">
+        <span>演进树过滤器</span>
+        <button class="ctrl-btn" style="padding:2px 7px;font-size:11px" onclick="toggleS3Drawer()">收起</button>
+      </div>
+      <div class="filter-chips">
+        <button class="f-chip ${state.s3Filter==='all'?'active':''}" onclick="setS3Filter('all')">全部 (7)</button>
+        <button class="f-chip ${state.s3Filter==='programmatic'?'active':''}" onclick="setS3Filter('programmatic')">程序化</button>
+        <button class="f-chip ${state.s3Filter==='keyframe'?'active':''}" onclick="setS3Filter('keyframe')">关键帧</button>
+        <button class="f-chip ${state.s3Filter==='video'?'active':''}" onclick="setS3Filter('video')">视频片段</button>
+        <button class="f-chip ${state.s3Filter==='compose'?'active':''}" onclick="setS3Filter('compose')">合并/音轨</button>
+      </div>
+      <div class="panel-scroll">
+        ${STEPS.map(s => {
+          const c = CRAFTS[s.craft];
+          const dim = state.s3Filter !== 'all' && state.s3Filter !== s.craft;
+          return `
+            <div class="s1-step-item" style="--step-color:${c.color};margin-left:0;opacity:${dim ? .35 : 1}" onclick="setS3Filter('${s.craft}')">
+              <div class="s1-step-top">
+                <strong>${s.code}</strong>
+                <span class="pill" style="background:${c.soft};color:${c.color}">${s.craftLabel}</span>
+              </div>
+              <div class="s1-step-title">${s.title}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </aside>
+
+    <section class="s3-canvas">
+      <div class="s1-canvas-bar">
+        <div style="display:flex;align-items:center;gap:8px;">
+          ${!state.s3DrawerOpen ? '<button class="ctrl-btn" onclick="toggleS3Drawer()">☰ 展开演进树</button>' : ''}
+          <strong>轮次画布（已按左侧筛选）</strong>
+          <span class="status-badge">当前显示 ${filtered.length} / 7 轮</span>
+        </div>
+        ${state.s3Filter !== 'all' ? '<button class="btn-ghost" onclick="setS3Filter(\'all\')">显示全部轮次</button>' : ''}
+      </div>
+      <div class="s3-turns dot-grid">
+        ${filtered.map(s => {
+          const c = CRAFTS[s.craft];
+          return `
+            <div class="turn-lane" style="--step-color:${c.color}">
+              <div class="turn-lane-head">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="pill" style="background:${c.soft};color:${c.color}">${s.code} · ${s.craftLabel}</span>
+                  <strong>${s.title}</strong>
+                </div>
+                ${statusBadge(s.status)}
+              </div>
+              <div class="turn-cards">
+                <div style="padding:8px;border-radius:10px;background:var(--surface);font-size:11.5px;">
+                  <div style="font-size:10px;color:var(--muted);margin-bottom:4px;">输入素材</div>
+                  ${s.inputs.join('<br>')}
+                </div>
+                <div class="wire-arrow">→</div>
+                <div style="padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--paper);font-size:11.5px;">
+                  <div style="font-size:10px;color:var(--muted);margin-bottom:4px;">${s.model}</div>
+                  ${s.prompt}
+                </div>
+                <div class="wire-arrow">→</div>
+                <div>
+                  ${s.outputs.length ? `
+                    <div class="thumb" style="background:${s.outputs[0].bg}">
+                      <span class="thumb-tag">${s.outputs[0].ver} · ${s.outputs[0].title}</span>
+                    </div>
+                  ` : `<div style="padding:18px;border:1.5px dashed var(--line-strong);border-radius:10px;text-align:center;color:var(--muted);font-size:11px;">待产出</div>`}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderScheme4(root) {
+  const allOutputs = STEPS.flatMap(s => s.outputs.map(o => ({ ...o, step: s })));
+  const visible = allOutputs.filter(item => {
+    if (state.s4Scope !== 'all' && item.step.id !== state.s4Scope) return false;
+    if (state.s4CompareOnly && !state.adoptedMap[item.id]) return false;
+    return true;
+  });
+
+  root.innerHTML = `
+    <aside class="s4-left">
+      <div class="panel-head">
+        <span>拓扑演进树（唯一连线区）</span>
+        <button class="ctrl-btn" style="padding:2px 7px;font-size:11px" onclick="setS4Scope('all')">全部产物</button>
+      </div>
+      <div class="panel-scroll">
+        <div class="s1-root-card" onclick="setS4Scope('all')">
+          <small>ROUTE A · 全片拓扑</small>
+          <strong>点击任一步骤，右侧只看它的候选片</strong>
+        </div>
+        ${STEPS.map((s, idx) => {
+          const c = CRAFTS[s.craft];
+          const active = state.s4Scope === s.id;
+          return `
+            <div style="display:flex;align-items:stretch;gap:8px;">
+              <div style="width:16px;display:flex;flex-direction:column;align-items:center;">
+                <div style="width:2px;flex:1;background:${idx === 0 ? 'transparent' : 'var(--line-strong)'}"></div>
+                <div style="width:10px;height:10px;border-radius:50%;background:${c.color};flex:none"></div>
+                <div style="width:2px;flex:1;background:${idx === STEPS.length - 1 ? 'transparent' : 'var(--line-strong)'}"></div>
+              </div>
+              <div class="s1-step-item ${active ? 'active' : ''}" style="flex:1;margin-left:0;--step-color:${c.color}" onclick="setS4Scope('${s.id}')">
+                <div class="s1-step-top">
+                  <span>${s.code} · <strong style="color:${c.color}">${s.craftLabel}</strong></span>
+                  <span style="font-size:10.5px;color:var(--muted)">${s.outputs.length} 版</span>
+                </div>
+                <div class="s1-step-title">${s.title}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </aside>
+
+    <section class="s4-right">
+      <div class="ab-bar">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <strong>导演选片矩阵（无连线纯视觉）</strong>
+          <span class="status-badge">${visible.length} 份候选媒体</span>
+        </div>
+        <div class="btn-row">
+          <button class="ctrl-btn ${state.s4CompareOnly ? 'active' : ''}" onclick="toggleS4Adopted()">只看已采用 (★)</button>
+          <button class="btn-primary" onclick="alert('已按当前已采用版本发起一键拼接')">合成已采用版本</button>
+        </div>
+      </div>
+
+      <div class="sheet-grid">
+        ${visible.length ? visible.map(item => {
+          const c = CRAFTS[item.step.craft];
+          const adopted = !!state.adoptedMap[item.id];
+          return `
+            <article class="media-card ${adopted ? 'adopted' : ''}">
+              <div class="thumb" style="background:${item.bg};border-radius:0;aspect-ratio:16/9;">
+                <span class="thumb-tag">${item.step.code} · ${item.ver}${item.qc ? ` · 质检 ${item.qc}` : ''}</span>
+              </div>
+              <div class="media-card-body">
+                <div class="media-card-head">
+                  <span class="pill" style="background:${c.soft};color:${c.color}">${item.step.craftLabel}</span>
+                  <span style="font-size:11px;color:var(--muted)">${item.meta}</span>
+                </div>
+                <strong style="font-size:12.5px">${item.title}</strong>
+                <div style="font-size:11px;color:var(--muted)">${item.step.title}</div>
+                <div class="btn-row" style="margin-top:4px;">
+                  <button class="btn-ghost" style="flex:1;font-size:11px" onclick="toggleAdopt('${item.id}')">${adopted ? '★ 已采用' : '☆ 设为采用'}</button>
+                  <button class="btn-ghost" style="font-size:11px" onclick="alert('以此帧作为下游参考继续生成')">继续创作</button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('') : `
+          <div class="f-card" style="grid-column:1/-1;text-align:center;padding:42px;">
+            <h4>当前步骤尚未生成候选媒体</h4>
+            <p>选中已有产出的步骤（如 STEP 01 / 02 / 03），或点击左侧「全部产物」查看所有候选片段。</p>
+          </div>
+        `}
+      </div>
+    </section>
+  `;
+}
+
+function render() {
+  document.getElementById('schemeDesc').innerHTML = SCHEME_DESCRIPTIONS[state.scheme];
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.scheme === state.scheme);
+  });
+  const wb = document.getElementById('workbench');
+  if (state.scheme === 's1') renderScheme1(wb);
+  else if (state.scheme === 's2') renderScheme2(wb);
+  else if (state.scheme === 's3') renderScheme3(wb);
+  else renderScheme4(wb);
+}
+
+window.selectS1 = (id) => { state.selectedStepId = id; render(); };
+window.selectS2 = (kind, id) => { state.s2Selection = { kind, id }; render(); };
+window.toggleS3Drawer = () => { state.s3DrawerOpen = !state.s3DrawerOpen; render(); };
+window.setS3Filter = (f) => { state.s3Filter = f; render(); };
+window.setS4Scope = (scope) => { state.s4Scope = scope; render(); };
+window.toggleS4Adopted = () => { state.s4CompareOnly = !state.s4CompareOnly; render(); };
+window.toggleAdopt = (id) => { state.adoptedMap[id] = !state.adoptedMap[id]; render(); };
+
+document.getElementById('schemeTabs').onclick = (e) => {
+  const btn = e.target.closest('.tab-btn');
+  if (!btn) return;
+  state.scheme = btn.dataset.scheme;
+  render();
+};
+
+document.getElementById('toggleChat').onclick = (e) => {
+  const chat = document.getElementById('fakeChat');
+  chat.classList.toggle('hidden');
+  e.currentTarget.classList.toggle('active', !chat.classList.contains('hidden'));
+};
+
+document.getElementById('toggleTheme').onclick = (e) => {
+  const app = document.getElementById('app');
+  const dark = app.dataset.theme === 'dark';
+  app.dataset.theme = dark ? 'light' : 'dark';
+  e.currentTarget.textContent = dark ? '切换暗色' : '切换亮色';
+};
+
+render();
+</script>
+</body>
+</html>

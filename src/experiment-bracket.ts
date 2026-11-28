@@ -5,12 +5,16 @@ import type { WorkbenchSource } from './ExperimentPlans';
 
 export type BracketStage = 'prompt' | 'proposal' | 'execution' | 'output';
 
+export type BracketCraftKind = 'keyframe' | 'video' | 'programmatic' | 'compose' | 'general';
+
 export type BracketPalette = {
   bg: string;
   ink: string;
   muted: string;
   ring: string;
   pillBg: string;
+  accent?: string;
+  border?: string;
 };
 
 export type BracketAvatar = {
@@ -21,6 +25,8 @@ export type BracketAvatar = {
 
 export type BracketNodeData = {
   stage: BracketStage;
+  craft?: BracketCraftKind;
+  craftLabel?: string;
   kicker: string;
   title: string;
   subtitle: string;
@@ -78,9 +84,75 @@ const BRANCH_PALETTES: BracketPalette[] = [
 ];
 
 const TBD_PALETTES: BracketPalette[] = [
-  { bg: '#B5A6A6', ink: '#171414', muted: 'rgba(23,20,20,0.68)', ring: 'rgba(255,255,255,0.75)', pillBg: 'rgba(23,20,20,0.1)' }, // Warm Taupe
-  { bg: '#B5D3FF', ink: '#111C2E', muted: 'rgba(17,28,46,0.7)', ring: 'rgba(255,255,255,0.8)', pillBg: 'rgba(17,28,46,0.1)' }, // Soft Ice Blue
+  { bg: '#F4F1EE', ink: '#292524', muted: '#78716C', ring: '#E7E5E4', pillBg: 'rgba(41,37,36,0.08)', accent: '#A8A29E', border: '#D6D3D1' },
+  { bg: '#EFF6FF', ink: '#1E3A5F', muted: '#64748B', ring: '#DBEAFE', pillBg: 'rgba(30,58,95,0.08)', accent: '#60A5FA', border: '#BFDBFE' },
 ];
+
+export type CraftStyle = {
+  kind: BracketCraftKind;
+  label: string;
+  solid: BracketPalette;
+  pending: BracketPalette;
+  outputPending: BracketPalette;
+};
+
+export const CRAFT_STYLES: Record<BracketCraftKind, CraftStyle> = {
+  keyframe: {
+    kind: 'keyframe',
+    label: '关键帧生成',
+    solid: { bg: '#0D9488', ink: '#FFFFFF', muted: 'rgba(255,255,255,0.84)', ring: 'rgba(255,255,255,0.9)', pillBg: 'rgba(255,255,255,0.2)', accent: '#0D9488' },
+    pending: { bg: '#FFFFFF', ink: '#133330', muted: '#4B6B68', ring: '#99F6E4', pillBg: '#CCFBF1', accent: '#0D9488', border: '#99F6E4' },
+    outputPending: { bg: '#F8FAFC', ink: '#475569', muted: '#94A3B8', ring: '#E2E8F0', pillBg: '#E6FFFA', accent: '#0D9488', border: '#CBD5E1' },
+  },
+  video: {
+    kind: 'video',
+    label: '视频片段',
+    solid: { bg: '#D64500', ink: '#FFFFFF', muted: 'rgba(255,255,255,0.84)', ring: 'rgba(255,255,255,0.9)', pillBg: 'rgba(255,255,255,0.2)', accent: '#D64500' },
+    pending: { bg: '#FFFFFF', ink: '#3B180A', muted: '#7A5446', ring: '#FED7AA', pillBg: '#FFEDD5', accent: '#D64500', border: '#FED7AA' },
+    outputPending: { bg: '#F8FAFC', ink: '#475569', muted: '#94A3B8', ring: '#E2E8F0', pillBg: '#FFF7ED', accent: '#D64500', border: '#CBD5E1' },
+  },
+  programmatic: {
+    kind: 'programmatic',
+    label: '程序化渲染',
+    solid: { bg: '#7C3AED', ink: '#FFFFFF', muted: 'rgba(255,255,255,0.84)', ring: 'rgba(255,255,255,0.9)', pillBg: 'rgba(255,255,255,0.2)', accent: '#7C3AED' },
+    pending: { bg: '#FFFFFF', ink: '#1E1B4B', muted: '#5B5675', ring: '#DDD6FE', pillBg: '#EDE9FE', accent: '#7C3AED', border: '#DDD6FE' },
+    outputPending: { bg: '#F8FAFC', ink: '#475569', muted: '#94A3B8', ring: '#E2E8F0', pillBg: '#F5F3FF', accent: '#7C3AED', border: '#CBD5E1' },
+  },
+  compose: {
+    kind: 'compose',
+    label: '视频合并',
+    solid: { bg: '#15803D', ink: '#FFFFFF', muted: 'rgba(255,255,255,0.84)', ring: 'rgba(255,255,255,0.9)', pillBg: 'rgba(255,255,255,0.2)', accent: '#15803D' },
+    pending: { bg: '#FFFFFF', ink: '#143322', muted: '#476554', ring: '#BBF7D0', pillBg: '#DCFCE7', accent: '#15803D', border: '#BBF7D0' },
+    outputPending: { bg: '#F8FAFC', ink: '#475569', muted: '#94A3B8', ring: '#E2E8F0', pillBg: '#F0FDF4', accent: '#15803D', border: '#CBD5E1' },
+  },
+  general: {
+    kind: 'general',
+    label: '执行步骤',
+    solid: { bg: '#334155', ink: '#FFFFFF', muted: 'rgba(255,255,255,0.82)', ring: 'rgba(255,255,255,0.88)', pillBg: 'rgba(255,255,255,0.18)', accent: '#475569' },
+    pending: { bg: '#FFFFFF', ink: '#1E293B', muted: '#64748B', ring: '#E2E8F0', pillBg: '#F1F5F9', accent: '#64748B', border: '#CBD5E1' },
+    outputPending: { bg: '#F8FAFC', ink: '#475569', muted: '#94A3B8', ring: '#E2E8F0', pillBg: '#F1F5F9', accent: '#64748B', border: '#CBD5E1' },
+  },
+};
+
+export function classifyStepCraft(input: { tool?: string; model?: string; mediaType?: string; title?: string; method?: string }): { style: CraftStyle; label: string } {
+  const tool = (input.tool || '').toLowerCase();
+  const model = (input.model || '').toLowerCase();
+  const title = `${input.title || ''} ${input.method || ''}`;
+  if (tool === 'programmatic' || tool === 'build_animatic_preview' || /程序化|代码|canvas|remotion|html|animatic|预演|动效渲染/i.test(title) || /programmatic|remotion/i.test(model)) {
+    return { style: CRAFT_STYLES.programmatic, label: '程序化渲染' };
+  }
+  if (tool === 'compose_video' || tool === 'ffmpeg_skill' || /拼接|合并|成片|音轨|音乐|配音|bgm|混音|剪辑|ffmpeg|质检/i.test(title)) {
+    const isAudio = /音轨|音乐|配音|bgm|混音|音频/i.test(title);
+    return { style: CRAFT_STYLES.compose, label: isAudio ? '音轨后期' : '视频合并' };
+  }
+  if (tool === 'generate_image' || tool === 'build_video_storyboard' || input.mediaType === 'image' || /关键帧|故事板|九宫格|九张|首帧|尾帧|生图|图片|海报|抽帧/i.test(title) || /image|gpt-image|flux|midjourney/i.test(model)) {
+    return { style: CRAFT_STYLES.keyframe, label: /故事板|九宫格/i.test(title) ? '故事板/关键帧' : '关键帧生成' };
+  }
+  if (tool === 'generate_video' || tool === 'generate_grid_video' || tool === 'generate_first_last_frame_video' || tool === 'generate_minimax_video' || input.mediaType === 'video' || /视频|快剪|片段|镜头|i2v|t2v|h3|omni/i.test(title) || /video|h3|omni|veo|kling|seedance/i.test(model)) {
+    return { style: CRAFT_STYLES.video, label: '视频片段' };
+  }
+  return { style: CRAFT_STYLES.general, label: '执行步骤' };
+}
 
 const CARD_WIDTH = 248;
 const CARD_HEIGHT = 104;
@@ -124,8 +196,8 @@ function resolveAvatars(ids: string[], sources: WorkbenchSource[], nodes: Experi
 function buildStepTree(
   step: ExperimentNode,
   stepIndex: number,
-  branchPalette: BracketPalette,
-  tbdPalette: BracketPalette,
+  _branchPalette: BracketPalette,
+  _tbdPalette: BracketPalette,
   graph: ExperimentGraph,
   sources: WorkbenchSource[],
   planAdoptedArtifactId?: string,
@@ -133,6 +205,13 @@ function buildStepTree(
   const method = activeExperimentMethod(step);
   const runs = (graph.runs || []).filter(run => run.stepId === step.id);
   const artifacts = graph.nodes.filter(node => node.kind === 'artifact' && node.inputs.includes(step.id));
+  const craft = classifyStepCraft({
+    tool: typeof method?.parameters?.tool === 'string' ? method.parameters.tool : undefined,
+    model: method?.model,
+    mediaType: step.mediaType || artifacts[0]?.mediaType,
+    title: step.title,
+    method: method?.title || step.method,
+  });
   const stepAvatars = resolveAvatars(
     [...(method?.referenceIds || []), ...step.inputs],
     sources,
@@ -155,7 +234,7 @@ function buildStepTree(
         const outModel = run?.method.model || method?.model || '';
         const qc = artifact.qualityCheck;
         const subtitleParts = [
-          outModel || (isTbd ? 'TBD' : experimentStatusLabels[artifact.status]),
+          outModel || (isTbd ? '待产出' : experimentStatusLabels[artifact.status]),
           qc ? `质检 ${Math.round(qc.score)}` : '',
           isAdopted ? '已采用' : '',
         ].filter(Boolean);
@@ -167,12 +246,14 @@ function buildStepTree(
           children: [],
           data: {
             stage: 'output',
+            craft: craft.style.kind,
+            craftLabel: craft.label,
             kicker: isAdopted ? 'FINAL · ADOPTED' : `OUTPUT · V${artifact.revision || idx + 1}`,
             title: shortText(artifact.title, 28) || '阶段产物',
-            subtitle: subtitleParts.join(' · ') || 'TBD',
-            palette: isTbd ? tbdPalette : branchPalette,
+            subtitle: subtitleParts.join(' · ') || '待产出',
+            palette: isTbd ? craft.style.outputPending : craft.style.solid,
             avatars: hasMedia ? [{ url: artifact.url, title: artifact.title, mediaType: artifact.mediaType }] : [],
-            placeholderCircles: hasMedia ? 0 : 2,
+            placeholderCircles: hasMedia ? 0 : 1,
             tbd: isTbd,
             adopted: isAdopted,
             running: isRunning,
@@ -194,12 +275,14 @@ function buildStepTree(
         children: [],
         data: {
           stage: 'output',
+          craft: craft.style.kind,
+          craftLabel: craft.label,
           kicker: 'OUTPUT',
-          title: stepRunning ? '正在生成产物…' : 'TBD',
+          title: stepRunning ? '正在生成产物…' : '待产出',
           subtitle: stepRunning ? `${modelLabel} · 执行中` : '执行后显示真实结果',
-          palette: stepRunning ? branchPalette : tbdPalette,
+          palette: stepRunning ? craft.style.solid : craft.style.outputPending,
           avatars: [],
-          placeholderCircles: 2,
+          placeholderCircles: 1,
           tbd: !stepRunning,
           running: stepRunning,
           canonicalNodeId: step.id,
@@ -215,12 +298,14 @@ function buildStepTree(
     children: outputItems,
     data: {
       stage: 'execution',
+      craft: craft.style.kind,
+      craftLabel: craft.label,
       kicker: `STEP ${String(stepIndex + 1).padStart(2, '0')}`,
       title: shortText(step.title, 28) || `步骤 ${stepIndex + 1}`,
       subtitle: `${shortText(modelLabel, 22)} · ${runSummary}`,
-      palette: stepCompleted || stepRunning ? branchPalette : tbdPalette,
+      palette: stepCompleted || stepRunning ? craft.style.solid : craft.style.pending,
       avatars: stepAvatars,
-      placeholderCircles: stepAvatars.length ? 0 : 2,
+      placeholderCircles: stepAvatars.length ? 0 : 1,
       tbd: !stepCompleted && !stepRunning && !stepFailed,
       running: stepRunning,
       failed: stepFailed,
@@ -263,41 +348,48 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
 
       const stepItems: TreeItem[] = routeSteps.length
         ? routeSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources, adoptedArtifactId))
-        : route.steps.map((rStep, sIdx) => ({
-            id: `bracket:route-step:${route.id}:${sIdx}`,
-            col: 2,
-            edgeDashed: true,
-            data: {
-              stage: 'execution' as const,
-              kicker: `STEP ${String(sIdx + 1).padStart(2, '0')}`,
-              title: shortText(rStep.title, 28),
-              subtitle: `${shortText(rStep.model || rStep.tool, 20)} · TBD`,
-              palette: tbdPalette,
-              avatars: resolveAvatars(rStep.referenceIds, sources, graph.nodes),
-              placeholderCircles: rStep.referenceIds.length ? 0 : 2,
-              tbd: true,
-              proposalId: proposal.id,
-              routeId: route.id,
-            },
-            children: [{
-              id: `bracket:route-out:${route.id}:${sIdx}`,
-              col: 3,
+        : route.steps.map((rStep, sIdx) => {
+            const craft = classifyStepCraft({ tool: rStep.tool, model: rStep.model, title: rStep.title });
+            return {
+              id: `bracket:route-step:${route.id}:${sIdx}`,
+              col: 2,
               edgeDashed: true,
-              children: [],
               data: {
-                stage: 'output' as const,
-                kicker: 'OUTPUT',
-                title: 'TBD',
-                subtitle: '选定路线后执行',
-                palette: tbdPalette,
-                avatars: [],
-                placeholderCircles: 2,
+                stage: 'execution' as const,
+                craft: craft.style.kind,
+                craftLabel: craft.label,
+                kicker: `STEP ${String(sIdx + 1).padStart(2, '0')}`,
+                title: shortText(rStep.title, 28),
+                subtitle: `${shortText(rStep.model || rStep.tool, 20)} · 待执行`,
+                palette: craft.style.pending,
+                avatars: resolveAvatars(rStep.referenceIds, sources, graph.nodes),
+                placeholderCircles: rStep.referenceIds.length ? 0 : 1,
                 tbd: true,
                 proposalId: proposal.id,
                 routeId: route.id,
               },
-            }],
-          }));
+              children: [{
+                id: `bracket:route-out:${route.id}:${sIdx}`,
+                col: 3,
+                edgeDashed: true,
+                children: [],
+                data: {
+                  stage: 'output' as const,
+                  craft: craft.style.kind,
+                  craftLabel: craft.label,
+                  kicker: 'OUTPUT',
+                  title: '待产出',
+                  subtitle: '选定路线后执行',
+                  palette: craft.style.outputPending,
+                  avatars: [],
+                  placeholderCircles: 1,
+                  tbd: true,
+                  proposalId: proposal.id,
+                  routeId: route.id,
+                },
+              }],
+            };
+          });
 
       const routeOutputAvatars = stepItems
         .flatMap(stepItem => stepItem.children.flatMap(out => out.data.avatars))

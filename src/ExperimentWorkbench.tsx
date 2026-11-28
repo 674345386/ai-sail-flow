@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Background, BackgroundVariant, Handle, MiniMap, Position, ReactFlow, applyNodeChanges, type Node, type NodeProps, type NodeChange, type OnMove, type ReactFlowInstance } from '@xyflow/react';
-import { AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookOpen, Boxes, Check, CheckCheck, ChevronDown, Clapperboard, Code2, Ellipsis, ExternalLink, FileText, Film, FlaskConical, GitBranch, GitFork as Github, Image, Layers, LayoutGrid, Link2, LoaderCircle, Map as MapIcon, Maximize2, Minus, Play, Plus, Save, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Workflow, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookOpen, Boxes, Check, CheckCheck, ChevronDown, ChevronRight, Clapperboard, Code2, Ellipsis, ExternalLink, FileText, Film, FlaskConical, GitBranch, GitFork as Github, Image, Layers, LayoutGrid, Link2, LoaderCircle, Map as MapIcon, Maximize2, Minus, Play, Plus, Save, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Workflow, X, XCircle } from 'lucide-react';
 import type { Project } from '../shared/domain';
 import { minimaxResolution } from '../shared/minimax-video';
 import { activeExperimentMethod, assetRoleLabels, assetRoles, emptyExperiment, normalizeExperimentGraph, experimentKindLabels, experimentRecipes, experimentStatusLabels, type AssetRole, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
@@ -26,7 +26,8 @@ import { MediaPreviewDialog, type PreviewMedia } from './MediaPreviewDialog';
 import ExperimentFlowPage from './ExperimentFlowPage';
 import { addCanvasReference, canvasModels, canvasNodeRatio, canvasOutputKind, canvasReference, composerStep, selectedCanvasRelations, type CanvasModel, type CanvasStatus } from './experiment-canvas-model';
 import { executionTurnCanvas, type TurnPosition } from './experiment-turns';
-import { buildBracketCanvas } from './experiment-bracket';
+import { buildBracketCanvas, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
+import { ExperimentFocusView, ExperimentSplitWorkbench, ExperimentTreeFilterDrawer, summarizeExperimentSteps } from './ExperimentDualViews';
 import ExperimentCanvasOutlineRail, { type CanvasOutlineItem } from './ExperimentCanvasOutlineRail';
 
 type CanvasFlowNode = FlowNode | ExperimentBracketFlowNode;
@@ -70,7 +71,28 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   if (graph.revision >= graphRef.current.revision) graphRef.current = graph;
   const proposal = activeExperimentProposal(graph);
   const [view, setView] = useState<'routes' | 'execution' | 'workflow'>(proposal ? proposal.selectedRouteIds.length ? 'execution' : 'routes' : graph.nodes.length ? 'execution' : 'routes');
-  const [canvasMode, setCanvasMode] = useState<'turns' | 'bracket' | 'nodes'>('turns');
+  const [canvasMode, setCanvasMode] = useState<'focus' | 'split' | 'turns' | 'nodes'>('focus');
+  const [splitSelection, setSplitSelection] = useState<BracketNodeData | null>(null);
+  const [splitLeftPct, setSplitLeftPct] = useState(50);
+  const [turnDrawerOpen, setTurnDrawerOpen] = useState(true);
+  const [turnCraftFilter, setTurnCraftFilter] = useState<BracketCraftKind | 'all'>('all');
+  const [turnStepFilterId, setTurnStepFilterId] = useState('');
+  const startSplitResize = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const container = event.currentTarget.parentElement;
+    if (!container) return;
+    event.preventDefault();
+    const rect = container.getBoundingClientRect();
+    const onMove = (e: PointerEvent) => {
+      const pct = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100;
+      setSplitLeftPct(Math.max(28, Math.min(72, Math.round(pct * 10) / 10)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, []);
   const [overviewFocus, setOverviewFocus] = useState<string>();
   const proposalCountRef = useRef(graph.proposals?.length || 0);
   useEffect(() => { if (graph.nodes.length && !proposal) setView(current => current === 'workflow' ? current : 'execution'); }, [!!graph.nodes.length]);
@@ -142,8 +164,24 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   ].filter((source, index, all) => all.findIndex(item => item.id === source.id) === index), [graph.files, graph.nodes, project.assets, project.storyboardGrids, project.productionStoryboards, project.referenceSceneTable, project.videoProductionPlan, project.agentImages, project.generatedVideos, project.composedVideos]);
   const turnCanvas = useMemo(() => executionTurnCanvas(graph, project, sources, naturalRatios, turnPositions), [graph, project, sources, naturalRatios, turnPositions]);
   const bracketCanvas = useMemo(() => buildBracketCanvas(graph, project, sources), [graph, project, sources]);
-  const bracketMode = canvasMode === 'bracket';
+  const stepSummaries = useMemo(() => summarizeExperimentSteps(graph, sources), [graph, sources]);
+  const stepCraftById = useMemo(() => new Map(stepSummaries.map(item => [item.step.id, item.craftKind])), [stepSummaries]);
+  const filteredTurnCanvas = useMemo(() => {
+    if (turnCraftFilter === 'all' && !turnStepFilterId) return turnCanvas;
+    const turns = turnCanvas.turns.filter(turn => {
+      if (turnStepFilterId) return turn.stepId === turnStepFilterId;
+      return stepCraftById.get(turn.stepId) === turnCraftFilter;
+    });
+    const keepTurnIds = new Set(turns.map(turn => turn.id));
+    const items = turnCanvas.items.filter(item => keepTurnIds.has(item.turnId));
+    const keepItemIds = new Set(items.map(item => item.id));
+    const edges = turnCanvas.edges.filter(edge => keepItemIds.has(edge.source) && keepItemIds.has(edge.target));
+    return { turns, items, edges };
+  }, [turnCanvas, turnCraftFilter, turnStepFilterId, stepCraftById]);
+  const focusMode = canvasMode === 'focus';
+  const bracketMode = canvasMode === 'split';
   const turnMode = canvasMode === 'turns' && turnCanvas.turns.length > 0;
+  const turnFiltered = turnCraftFilter !== 'all' || !!turnStepFilterId;
   const related = useMemo(() => {
     if (selectedId) return selectedCanvasRelations(graph, selectedId);
     if (!plan) return undefined;
@@ -155,8 +193,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   }, [graph.nodes, plan, selectedId]);
   const outlineItems = useMemo<CanvasOutlineItem[]>(() => {
     if (turnMode) {
-      return turnCanvas.turns.map(turn => {
-        const entries = turnCanvas.items.filter(item => item.turnId === turn.id);
+      return filteredTurnCanvas.turns.map(turn => {
+        const entries = filteredTurnCanvas.items.filter(item => item.turnId === turn.id);
         const minY = entries.length ? Math.min(...entries.map(item => item.position.y)) : 0;
         const maxY = entries.length ? Math.max(...entries.map(item => item.position.y + (item.role === 'heading' ? 72 : item.width / Math.max(item.ratio, 0.2) + 78))) : minY + 360;
         return {
@@ -180,7 +218,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       minY: node.position.y,
       maxY: node.position.y + 260,
     }));
-  }, [turnMode, turnCanvas, plan, related, graph.nodes]);
+  }, [turnMode, filteredTurnCanvas, plan, related, graph.nodes]);
   const activeOutlineId = turnMode
     ? (activeTurnId || outlineItems[0]?.id || '')
     : (selectedId && outlineItems.some(item => item.id === selectedId) ? selectedId : activeViewportOutlineId || outlineItems[0]?.id || '');
@@ -276,6 +314,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     fittingOutline.current = false;
   };
   useEffect(() => {
+    if (focusMode) return;
     if (bracketMode) {
       setNodes(bracketCanvas.nodes.map(entry => ({
         id: entry.id,
@@ -284,21 +323,12 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         style: { width: entry.width },
         draggable: false,
         connectable: false,
-        selected: !!entry.data.canonicalNodeId && entry.data.canonicalNodeId === selectedId,
+        selected: splitSelection ? (splitSelection.canonicalNodeId ? splitSelection.canonicalNodeId === entry.data.canonicalNodeId && splitSelection.stage === entry.data.stage : splitSelection.title === entry.data.title && splitSelection.stage === entry.data.stage) : !!entry.data.canonicalNodeId && entry.data.canonicalNodeId === selectedId,
         data: {
           ...entry.data,
           onSelect: () => {
-            if (entry.data.canonicalNodeId) {
-              selectNode(entry.data.canonicalNodeId);
-              return;
-            }
-            if (entry.data.stage === 'proposal' || entry.data.stage === 'prompt') {
-              if (proposal) {
-                setView('routes');
-                setDrawer(null);
-                setNotice(entry.data.tbd ? '已切到路线提案，可勾选这条备选路线开始执行。' : '已切到路线提案视图。');
-              }
-            }
+            setSplitSelection(entry.data);
+            if (entry.data.canonicalNodeId) setSelectedId(entry.data.canonicalNodeId);
           },
           onPreview: entry.data.previewUrl && entry.data.canonicalNodeId ? () => setPreview(entry.data.canonicalNodeId!) : undefined,
         },
@@ -306,7 +336,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       return;
     }
     if (turnMode) {
-      setNodes(previous => turnCanvas.items.map(entry => {
+      setNodes(previous => filteredTurnCanvas.items.map(entry => {
         const old = previous.find(node => node.id === entry.id);
         return { id: entry.id, type: 'experiment', position: old?.dragging ? old.position : entry.position, style: { width: entry.width }, selectable: entry.role !== 'heading', draggable: entry.role !== 'heading', connectable: entry.role !== 'heading', data: {
           item: entry.item, ratio: entry.ratio, role: entry.role, inputKind: entry.inputKind, referenceId: entry.canonicalId || entry.item.sourceId,
@@ -318,7 +348,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           onMediaSize: (_id: string, width: number, height: number) => { canvasActions.current.size(entry.id, width, height); canvasActions.current.size(entry.item.sourceId || entry.item.id, width, height); },
           onResize: (_id: string, width: number, ratio: number, position: { x: number; y: number }) => setTurnPositions(current => ({ ...current, [entry.id]: { ...position, width, ratio } })),
           onSettings: entry.role === 'output' ? () => { setSelectedId(entry.canonicalId || entry.stepId); setSelectedInstance(entry.id); setInspectorOpen(true); setComposerOpen(false); setDrawer(null); } : undefined,
-          methodTitle: turnCanvas.turns.find(turn => turn.id === entry.turnId)?.method.title,
+          methodTitle: filteredTurnCanvas.turns.find(turn => turn.id === entry.turnId)?.method.title,
           adopted: entry.role === 'output' && graph.plans?.some(value => value.adopted && value.selectedArtifactId === entry.canonicalId),
         }, selected: entry.id === selectedInstance };
       }));
@@ -337,7 +367,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       planTitle: graph.plans?.find(value => value.id === item.planId)?.title, methodTitle: graph.runs?.find(run => run.id === item.runId)?.method.title,
       dimmed: !!related && !related.has(item.id), related: !!related?.has(item.id), adopted: graph.plans?.some(value => value.adopted && value.selectedArtifactId === item.id) }, selected: item.id === selectedId };
     }));
-  }, [graph.nodes, graph.plans, graph.runs, selectedId, related, naturalRatios, project.assets, project.agentImages, project.generatedVideos, turnMode, turnCanvas, bracketMode, bracketCanvas, proposal, selectedInstance]);
+  }, [graph.nodes, graph.plans, graph.runs, selectedId, related, naturalRatios, project.assets, project.agentImages, project.generatedVideos, focusMode, turnMode, filteredTurnCanvas, bracketMode, bracketCanvas, splitSelection, proposal, selectedInstance]);
   useEffect(() => { let live = true; void api<CanvasStatus>('/api/status').then(status => { if (live) setModels(canvasModels(status)); }).catch(() => {}); return () => { live = false; }; }, []);
   useEffect(() => {
     if (!nextMenu) return;
@@ -352,16 +382,16 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   useEffect(() => { if (selected?.planId) setPlanId(selected.planId); setMethodDirty(false); }, [selectedId, selected?.planId]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 4500); return () => clearTimeout(timer); }, [notice]);
   useEffect(() => {
-    if (!active || (!graph.nodes.length && !(bracketMode && bracketCanvas.nodes.length))) return;
+    if (!active || focusMode || (!graph.nodes.length && !(bracketMode && bracketCanvas.nodes.length))) return;
     if (turnMode && initialTurnFit.current) return;
     const timer = setTimeout(() => {
       if (turnMode) {
-        const turn = turnCanvas.turns[0];
+        const turn = filteredTurnCanvas.turns[0];
         if (turn && flow.current) { void flow.current.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: .12, minZoom: .65, maxZoom: 1, duration: 0 }); setActiveTurnId(turn.id); initialTurnFit.current = true; }
       } else void flow.current?.fitView({ padding: bracketMode ? .14 : .18, duration: 0, maxZoom: 1 });
     }, 100);
     return () => clearTimeout(timer);
-  }, [active, graph.nodes.length, turnMode, bracketMode, bracketCanvas.nodes.length, turnCanvas.turns.length]);
+  }, [active, focusMode, graph.nodes.length, turnMode, bracketMode, bracketCanvas.nodes.length, filteredTurnCanvas.turns.length, turnCraftFilter, turnStepFilterId]);
   useEffect(() => {
     if (!overviewFocus) return;
     const timer = setTimeout(() => {
@@ -531,11 +561,12 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       <nav className="lab-workbench-views" aria-label="实验台视图"><button type="button" aria-pressed={view === 'routes'} onClick={() => { setView('routes'); setDrawer(null); }}><GitBranch size={14} />路线提案{proposal && <span>{proposal.routes.length}</span>}</button><button type="button" aria-pressed={view === 'execution'} onClick={() => setView('execution')}><Workflow size={14} />执行画布{graph.nodes.length > 0 && <span>{graph.nodes.length}</span>}</button><button type="button" aria-pressed={view === 'workflow'} onClick={() => { setDrawer(null); setView('workflow'); }}><BookOpen size={14} />流程页面</button></nav>
       {view === 'execution' && (graph.nodes.length > 0 || !!graph.proposals?.length) && (
         <div className="lab-canvas-mode-switch" role="group" aria-label="画布视图切换">
-          <button type="button" aria-pressed={canvasMode === 'turns'} title="原有轮次画布" onClick={() => { initialTurnFit.current = false; setCanvasMode('turns'); }}><LayoutGrid size={12} />轮次画布</button>
-          <button type="button" aria-pressed={canvasMode === 'bracket'} title="演进树视图：从 Prompt 到提案到执行" onClick={() => { initialTurnFit.current = false; setCanvasMode('bracket'); }}><GitBranch size={12} />演进树</button>
+          <button type="button" aria-pressed={canvasMode === 'focus'} title="方案1：左侧纵向工艺树 + 右侧单步聚焦画布" onClick={() => { initialTurnFit.current = false; setCanvasMode('focus'); }}><Layers size={12} />聚焦画布</button>
+          <button type="button" aria-pressed={canvasMode === 'split'} title="方案2：左侧横向演进树 + 右侧动态工作台" onClick={() => { initialTurnFit.current = false; setCanvasMode('split'); }}><GitBranch size={12} />演进分屏</button>
+          <button type="button" aria-pressed={canvasMode === 'turns'} title="方案3：左侧演进树筛选抽屉 + 右侧轮次画布" onClick={() => { initialTurnFit.current = false; setCanvasMode('turns'); }}><LayoutGrid size={12} />树控轮次</button>
         </div>
       )}
-      {!!graph.nodes.length && <span className="lab-workbench-stats" title={`${graph.title} · ${graph.nodes.length} 个节点 · ${completed} 已完成${stale ? ` · ${stale} 需要更新` : ''}`}>{bracketMode ? `${bracketCanvas.nodes.length} 树节点` : turnMode ? `${turnCanvas.turns.length} 轮尝试` : <>{completed} 已完成{stale > 0 && <span> · {stale} 需更新</span>}</>}</span>}
+      {!!graph.nodes.length && <span className="lab-workbench-stats" title={`${graph.title} · ${graph.nodes.length} 个节点 · ${completed} 已完成${stale ? ` · ${stale} 需要更新` : ''}`}>{focusMode ? `${stepSummaries.length} 步骤 · 聚焦` : bracketMode ? `${bracketCanvas.nodes.length} 树节点` : turnMode ? (turnFiltered ? `${filteredTurnCanvas.turns.length}/${turnCanvas.turns.length} 轮` : `${turnCanvas.turns.length} 轮尝试`) : <>{completed} 已完成{stale > 0 && <span> · {stale} 需更新</span>}</>}</span>}
       <div className="lab-toolbar-actions">
         <button type="button" className="lab-new-plan" aria-label="新建方案" title="新建方案" disabled={busy} onClick={() => void addPlan()}><Plus size={14} /><span>新建方案</span></button>
         <WorkbenchPopover className="lab-settings-menu" label={`实验设置：${policyName}`} summary={<><SlidersHorizontal size={14} /><span>{policyName}</span><ChevronDown size={12} /></>}>
@@ -548,22 +579,23 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           <button type="button" disabled={busy} onClick={() => { setDrawer(drawer === 'skill' ? null : 'skill'); setChoices([]); setSkillPath(''); }}><Github size={14} />导入 Skill</button>
           <button type="button" disabled={busy || !graph.nodes.length} onClick={() => { setTemplateTitle(plan?.title || graph.title); setDrawer('save'); }}><Save size={14} />保存配方</button>
           <button type="button" onClick={() => setDrawer(drawer === 'templates' ? null : 'templates')}><BookOpen size={14} />已保存的配方</button>
-          <button type="button" onClick={() => { initialTurnFit.current = false; setCanvasMode(mode => mode === 'turns' ? 'nodes' : 'turns'); }}>{canvasMode === 'turns' ? '查看完整依赖图' : '按轮次显示输入与输出'}</button>
+          <button type="button" onClick={() => { initialTurnFit.current = false; setCanvasMode(mode => mode === 'nodes' ? 'focus' : 'nodes'); }}>{canvasMode === 'nodes' ? '回到聚焦画布' : '查看完整依赖图'}</button>
         </WorkbenchPopover>
       </div>
     </header>
     {view === 'execution' && bracketMode ? (
       <div className="lab-bracket-legend" role="region" aria-label="演进树阶段说明">
-        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#2B77F5' }} />01 用户 Prompt</span>
+        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#2B77F5' }} />Prompt</span>
         <span className="lab-bracket-legend-arrow" aria-hidden="true">→</span>
-        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#B98C45' }} />02 路线提案</span>
+        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#B98C45' }} />路线提案</span>
         <span className="lab-bracket-legend-arrow" aria-hidden="true">→</span>
-        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#D64500' }} />03 执行步骤</span>
-        <span className="lab-bracket-legend-arrow" aria-hidden="true">→</span>
-        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#175942' }} />04 产物结果</span>
-        <span className="lab-bracket-legend-tip">点击卡片查看或继续创作 · 点击右上角圆图放大预览</span>
+        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#0D9488' }} />关键帧生成</span>
+        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#D64500' }} />视频片段</span>
+        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#7C3AED' }} />程序化渲染</span>
+        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#15803D' }} />合并/音轨</span>
+        <span className="lab-bracket-legend-tip">彩条白底 = 待执行 · 实色 = 已完成 · 虚线框 = 待产出 · 拖动中缝可调分屏宽度</span>
       </div>
-    ) : view === 'execution' && turnMode ? <div className="lab-plan-navigation lab-turn-navigation"><nav ref={turnNavRef} aria-label="尝试轮次">{turnCanvas.turns.map(turn => <button type="button" key={turn.id} data-turn-id={turn.id} className={turn.retryAttempt ? 'is-auto-retry' : undefined} aria-pressed={activeOutlineId === turn.id} title={turn.retryAttempt ? `Turn ${turn.index}（系统自动重试 #${turn.retryAttempt}）· ${turn.title}` : `Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id, 'click')}><span>Turn {turn.index}</span>{turn.retryAttempt ? <em className="lab-turn-pill-retry">系统重试 #{turn.retryAttempt}</em> : null}<small>{turn.title}</small></button>)}</nav></div> : view === 'execution' && !!graph.plans?.length && <div className="lab-plan-navigation">
+    ) : view === 'execution' && turnMode ? <div className="lab-plan-navigation lab-turn-navigation"><nav ref={turnNavRef} aria-label="尝试轮次">{filteredTurnCanvas.turns.map(turn => <button type="button" key={turn.id} data-turn-id={turn.id} className={turn.retryAttempt ? 'is-auto-retry' : undefined} aria-pressed={activeOutlineId === turn.id} title={turn.retryAttempt ? `Turn ${turn.index}（系统自动重试 #${turn.retryAttempt}）· ${turn.title}` : `Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id, 'click')}><span>Turn {turn.index}</span>{turn.retryAttempt ? <em className="lab-turn-pill-retry">系统重试 #{turn.retryAttempt}</em> : null}<small>{turn.title}</small></button>)}</nav></div> : view === 'execution' && !focusMode && !!graph.plans?.length && <div className="lab-plan-navigation">
       <nav aria-label="制作方案"><button type="button" aria-pressed={!plan} onClick={() => setPlanId('')}>全部节点</button>{graph.plans.map(item => <button type="button" key={item.id} title={item.goal || item.title} aria-pressed={item.id === planId} onClick={() => { setPlanId(item.id); setSelectedId(undefined); }}>{item.adopted ? <Check size={13} /> : <GitBranch size={13} />}<span>{item.title}</span></button>)}</nav>
       <div className="lab-plan-actions">{plan && <button type="button" title={plan.goal || '方案详情'} aria-label="方案详情" onClick={() => setDrawer('plan')}><FileText size={13} /><span>方案详情</span></button>}<button type="button" aria-label="比较方案" title="比较方案" onClick={() => setDrawer('compare')}><GitBranch size={13} /><span>比较方案</span></button></div>
     </div>}
@@ -584,7 +616,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         </div>
       </div>
     )}
-    {view === 'execution' && !turnMode && untouchedAlternative && <div className="lab-message" role="status"><GitBranch size={14} /><span>{originalOutput ? '当前查看的是尚未执行的备选方案，原方案已有完成结果。' : '当前查看的是备选方案，尚未产生执行记录。'}</span>{originalOutput && <button type="button" onClick={() => selectNode(originalOutput.id)}>查看原方案结果<ArrowRight size={13} /></button>}</div>}
+    {view === 'execution' && !turnMode && !focusMode && untouchedAlternative && <div className="lab-message" role="status"><GitBranch size={14} /><span>{originalOutput ? '当前查看的是尚未执行的备选方案，原方案已有完成结果。' : '当前查看的是备选方案，尚未产生执行记录。'}</span>{originalOutput && <button type="button" onClick={() => selectNode(originalOutput.id)}>查看原方案结果<ArrowRight size={13} /></button>}</div>}
     {error && <div className="lab-message lab-error" role="alert"><span>{error}</span><button type="button" aria-label="关闭错误提示" onClick={() => setError('')}><X size={14} /></button></div>}
     {notice && <div className="lab-message" role="status"><Check size={14} /><span>{notice}</span></div>}
     {view === 'workflow' ? <ExperimentFlowPage project={project} graph={graph} busy={busy} controls={workflowControls} mutate={mutate} onPlanReference={onPlanReference} /> : view === 'routes' ? <div className="lab-route-stage"><ExperimentRoutes graph={graph} busy={busy} mutate={mutate} onDraft={onDraft} onExecute={onExecute} onExecution={() => { setView('execution'); setSelectedId(undefined); }} /></div> : <div className={`lab-stage${selected && inspectorOpen ? ' has-inspector' : ''}`}>
@@ -595,69 +627,167 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           <p>在对话中描述目标，让 Agent 探索制作路线。也可以从一种熟悉的方法开始。</p>
           <div className="lab-recipe-grid">{experimentRecipes.map(recipe => { const Icon = recipeIcons[recipe.id]; return <button type="button" disabled={busy} key={recipe.id} onClick={() => void addRecipe(recipe.id)}><Icon size={20} strokeWidth={1.5} /><span><strong>{recipe.title}</strong><small>{recipe.subtitle}</small></span><ArrowRight size={15} /></button>; })}</div>
           <div className="lab-welcome-bottom"><span>也可以直接在对话中描述目标，让 Agent 自己组织路径。</span><button type="button" disabled={busy} onClick={() => setDrawer('skill')}><Github size={14} />从 GitHub Skill 开始</button></div>
-        </div> : <ReactFlow<CanvasFlowNode>
-          nodes={nodes} edges={bracketMode ? bracketCanvas.edges.map(edge => ({ ...edge, type: 'smoothstep', pathOptions: { borderRadius: 16 }, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.5, ...(edge.dashed ? { strokeDasharray: '4 4', opacity: .55 } : { opacity: .82 }) } })) : turnMode ? turnCanvas.edges.map(edge => ({ ...edge, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.4, ...(edge.dashed ? { strokeDasharray: '5 5', opacity: .65 } : {}) } })) : graph.nodes.flatMap(n => n.inputs.map(id => ({ id: `${id}--${n.id}`, source: id, target: n.id, type: 'default', animated: n.status === 'running', style: { stroke: n.status === 'stale' ? 'var(--iui-warning)' : n.status === 'running' || selectedId && related?.has(n.id) && related.has(id) ? 'var(--lab-accent)' : 'var(--lab-wire)', opacity: selectedId && (!related?.has(n.id) || !related.has(id)) ? .2 : 1, strokeWidth: 1.6, strokeDasharray: n.status === 'stale' ? '5 5' : undefined } })))}
-          nodeTypes={nodeTypes} onInit={instance => { flow.current = instance; }} onNodesChange={onNodesChange}
-          onNodeClick={(_, node) => {
-            if (bracketMode) { if ('onSelect' in node.data && typeof node.data.onSelect === 'function') node.data.onSelect(); return; }
-            if (!turnMode) { selectNode(node.id); return; }
-            const entry = turnCanvas.items.find(item => item.id === node.id); if (!entry || entry.role === 'heading') return;
-            setActiveTurnId(entry.turnId); setSelectedInstance(entry.id);
-            if (entry.role === 'input') {
-              if (entry.canonicalId && graph.nodes.some(item => item.id === entry.canonicalId)) selectNode(entry.canonicalId);
-              else if (entry.item.url && entry.item.mediaType !== 'text') { setSelectedId(undefined); setPreview(entry.id); }
-            } else selectNode(entry.canonicalId || entry.stepId);
-          }} onPaneClick={() => { setSelectedId(undefined); setSelectedInstance(''); setNextMenu(null); }}
-          onNodeDragStop={(event, node, draggedNodes) => {
-            if (bracketMode) return;
-            const point = 'changedTouches' in event ? event.changedTouches[0] : event;
-            const panel = viewportElement.current?.querySelector('.lab-floating-composer[data-composer-step]')?.getBoundingClientRect();
-            if (composerOpen && composerTarget && panel && point && point.clientX >= panel.left && point.clientX <= panel.right && point.clientY >= panel.top && point.clientY <= panel.bottom && node.id !== composerTarget.id) {
-              const entry = turnCanvas.items.find(item => item.id === node.id);
-              setDroppedReference({ nodeId: turnMode ? entry?.canonicalId || entry?.item.sourceId || node.id : node.id, at: performance.now() }); setNodes(current => current.map(item => ({ ...item, position: turnMode ? turnCanvas.items.find(saved => saved.id === item.id)?.position || item.position : graphRef.current.nodes.find(saved => saved.id === item.id)?.position || item.position }))); return;
-            }
-            if (!busy) {
-              const moved = draggedNodes.length ? draggedNodes : [node];
-              if (turnMode) setTurnPositions(current => ({ ...current, ...Object.fromEntries(moved.map(item => [item.id, { ...current[item.id], ...item.position }])) }));
-              else void mutate({ op: 'move', positions: moved.map(item => ({ id: item.id, position: item.position })) });
-            }
-          }}
-          onConnect={connection => {
-            if (busy || bracketMode || !connection.source || !connection.target) return;
-            if (!turnMode) { void connectFrom(connection.source, connection.target).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。')); return; }
-            const source = turnCanvas.items.find(item => item.id === connection.source), target = turnCanvas.items.find(item => item.id === connection.target);
-            if (!source || !target || target.role !== 'output') return;
-            if (turnCanvas.turns.find(turn => turn.id === target.turnId)?.runId) { setNotice('这一轮已有执行记录。点击输出节点的 +，创建备选做法后再连接素材。'); return; }
-            void connectFrom(source.canonicalId || source.item.sourceId || source.item.id, target.stepId).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。'));
-          }}
-          nodesDraggable={!busy && !bracketMode} nodesConnectable={!busy && !bracketMode} panOnDrag onMove={handleCanvasMove} onMoveEnd={handleCanvasMoveEnd} colorMode={theme === 'dark' ? 'dark' : 'light'} connectionLineStyle={{ stroke: 'var(--lab-accent)', strokeWidth: 1.8 }} edgesReconnectable={false} deleteKeyCode={null} minZoom={0.2} maxZoom={1.5} fitView={!turnMode} defaultViewport={{ x: 60, y: 40, zoom: .85 }} fitViewOptions={{ padding: 0.18, maxZoom: 1 }} proOptions={{ hideAttribution: true }}
-        >
-          <Background variant={BackgroundVariant.Dots} gap={theme === 'studio-white' ? 20 : 22} size={theme === 'studio-white' ? 1 : .7} color="var(--lab-dot)" bgColor="var(--lab-bg)" />
-          {minimapOpen && <MiniMap<CanvasFlowNode> pannable zoomable nodeColor="var(--lab-minimap-node)" bgColor="var(--lab-paper)" maskColor="var(--lab-minimap-mask)" />}
-        </ReactFlow>}
-        {(!!graph.nodes.length || (bracketMode && !!bracketCanvas.nodes.length)) && <>
-          <div className="lab-canvas-tools" role="toolbar" aria-label="画布工具">
-            <button type="button" className="lab-canvas-add" disabled={busy} onClick={event => { if (selected) { const rect = event.currentTarget.getBoundingClientRect(); showNextMenu(selected.id, { x: rect.left, y: rect.top - 340 }); } else void addNode(false); }} title="添加制作步骤" aria-label="添加制作步骤"><Plus size={22} strokeWidth={1.6} /></button>
-            <button type="button" onClick={fit} title="适应画布" aria-label="适应画布"><Maximize2 size={18} strokeWidth={1.6} /></button>
-            <span className="lab-canvas-divider" />
-            <WorkbenchPopover className="lab-canvas-more" label="更多画布操作" summary={<Ellipsis size={18} />} closeOnAction><button type="button" disabled={busy} onClick={() => setDrawer('recipes')}><Workflow size={15} />添加制作路径</button><button type="button" disabled={busy} onClick={() => { setDrawer('skill'); setChoices([]); setSkillPath(''); }}><Github size={15} />导入 Skill</button><button type="button" onClick={() => setDrawer('templates')}><BookOpen size={15} />已保存的配方</button><button type="button" disabled={busy} onClick={organize}><Boxes size={15} />自动整理节点</button><button type="button" onClick={exportGraph}><ArrowDownToLine size={15} />导出实验台</button></WorkbenchPopover>
-          </div>
-          <div className="lab-canvas-zoom" role="group" aria-label="缩放与导航">
-            <button type="button" onClick={() => void flow.current?.zoomOut()} title="缩小" aria-label="缩小"><Minus size={15} /></button>
-            <button type="button" className="lab-canvas-zoom-value" onClick={() => void flow.current?.zoomTo(1)} title="恢复 100% 缩放">{Math.round(canvasZoom * 100)}%</button>
-            <button type="button" onClick={() => void flow.current?.zoomIn()} title="放大" aria-label="放大"><Plus size={15} /></button>
-            <button type="button" onClick={fit} title="适应画布" aria-label="适应画布"><Maximize2 size={15} /></button>
-            <button type="button" aria-pressed={minimapOpen} onClick={() => setMinimapOpen(value => !value)} title="切换小地图" aria-label="切换小地图"><MapIcon size={15} /></button>
-          </div>
-        </>}
-        {!!graph.nodes.length && !bracketMode && !!outlineItems.length && !inspectorOpen && !drawer && (
-          <ExperimentCanvasOutlineRail
-            items={outlineItems}
-            activeId={activeOutlineId}
-            onSelect={handleOutlineSelect}
+        </div> : focusMode ? (
+          <ExperimentFocusView
+            graph={graph}
+            project={project}
+            sources={sources}
+            selectedId={selectedId}
+            busy={busy}
+            onSelectStep={stepId => setSelectedId(stepId)}
+            onExecuteStep={stepId => requestStep(false, stepId)}
+            onBranchMethod={stepId => void mutate({ op: 'branch-method', stepId })}
+            onAdoptArtifact={(pId, aId) => void mutate({ op: 'adopt-artifact', planId: pId, artifactId: aId })}
+            onOpenEditor={nodeId => { setSelectedId(nodeId); setInspectorOpen(true); setComposerOpen(false); setDrawer(null); }}
+            onOpenRoutes={() => { setView('routes'); setDrawer(null); }}
+            onPreview={nodeId => setPreview(nodeId)}
           />
-        )}
-        {(!!graph.nodes.length || (bracketMode && !!bracketCanvas.nodes.length)) && <div className="lab-canvas-hint">{bracketMode ? '拖动画布平移 · 滚轮缩放 · 点击卡片查看详情或跳转提案' : `拖动画布平移 · 右侧滚轮切换${turnMode ? '轮次' : '节点'} · 拖动节点移动 · 拖动 + 连接`}</div>}
+        ) : (() => {
+          const flowElement = (
+            <ReactFlow<CanvasFlowNode>
+              nodes={nodes} edges={bracketMode ? bracketCanvas.edges.map(edge => ({ ...edge, type: 'smoothstep', pathOptions: { borderRadius: 16 }, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.5, ...(edge.dashed ? { strokeDasharray: '4 4', opacity: .55 } : { opacity: .82 }) } })) : turnMode ? filteredTurnCanvas.edges.map(edge => ({ ...edge, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.4, ...(edge.dashed ? { strokeDasharray: '5 5', opacity: .65 } : {}) } })) : graph.nodes.flatMap(n => n.inputs.map(id => ({ id: `${id}--${n.id}`, source: id, target: n.id, type: 'default', animated: n.status === 'running', style: { stroke: n.status === 'stale' ? 'var(--iui-warning)' : n.status === 'running' || selectedId && related?.has(n.id) && related.has(id) ? 'var(--lab-accent)' : 'var(--lab-wire)', opacity: selectedId && (!related?.has(n.id) || !related.has(id)) ? .2 : 1, strokeWidth: 1.6, strokeDasharray: n.status === 'stale' ? '5 5' : undefined } })))}
+              nodeTypes={nodeTypes} onInit={instance => { flow.current = instance; }} onNodesChange={onNodesChange}
+              onNodeClick={(_, node) => {
+                if (bracketMode) { if ('onSelect' in node.data && typeof node.data.onSelect === 'function') node.data.onSelect(); return; }
+                if (!turnMode) { selectNode(node.id); return; }
+                const entry = turnCanvas.items.find(item => item.id === node.id); if (!entry || entry.role === 'heading') return;
+                setActiveTurnId(entry.turnId); setSelectedInstance(entry.id);
+                if (entry.role === 'input') {
+                  if (entry.canonicalId && graph.nodes.some(item => item.id === entry.canonicalId)) selectNode(entry.canonicalId);
+                  else if (entry.item.url && entry.item.mediaType !== 'text') { setSelectedId(undefined); setPreview(entry.id); }
+                } else selectNode(entry.canonicalId || entry.stepId);
+              }} onPaneClick={() => { if (!bracketMode) setSelectedId(undefined); setSelectedInstance(''); setNextMenu(null); }}
+              onNodeDragStop={(event, node, draggedNodes) => {
+                if (bracketMode) return;
+                const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+                const panel = viewportElement.current?.querySelector('.lab-floating-composer[data-composer-step]')?.getBoundingClientRect();
+                if (composerOpen && composerTarget && panel && point && point.clientX >= panel.left && point.clientX <= panel.right && point.clientY >= panel.top && point.clientY <= panel.bottom && node.id !== composerTarget.id) {
+                  const entry = turnCanvas.items.find(item => item.id === node.id);
+                  setDroppedReference({ nodeId: turnMode ? entry?.canonicalId || entry?.item.sourceId || node.id : node.id, at: performance.now() }); setNodes(current => current.map(item => ({ ...item, position: turnMode ? turnCanvas.items.find(saved => saved.id === item.id)?.position || item.position : graphRef.current.nodes.find(saved => saved.id === item.id)?.position || item.position }))); return;
+                }
+                if (!busy) {
+                  const moved = draggedNodes.length ? draggedNodes : [node];
+                  if (turnMode) setTurnPositions(current => ({ ...current, ...Object.fromEntries(moved.map(item => [item.id, { ...current[item.id], ...item.position }])) }));
+                  else void mutate({ op: 'move', positions: moved.map(item => ({ id: item.id, position: item.position })) });
+                }
+              }}
+              onConnect={connection => {
+                if (busy || bracketMode || !connection.source || !connection.target) return;
+                if (!turnMode) { void connectFrom(connection.source, connection.target).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。')); return; }
+                const source = turnCanvas.items.find(item => item.id === connection.source), target = turnCanvas.items.find(item => item.id === connection.target);
+                if (!source || !target || target.role !== 'output') return;
+                if (turnCanvas.turns.find(turn => turn.id === target.turnId)?.runId) { setNotice('这一轮已有执行记录。点击输出节点的 +，创建备选做法后再连接素材。'); return; }
+                void connectFrom(source.canonicalId || source.item.sourceId || source.item.id, target.stepId).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。'));
+              }}
+              nodesDraggable={!busy && !bracketMode} nodesConnectable={!busy && !bracketMode} panOnDrag onMove={handleCanvasMove} onMoveEnd={handleCanvasMoveEnd} colorMode={theme === 'dark' ? 'dark' : 'light'} connectionLineStyle={{ stroke: 'var(--lab-accent)', strokeWidth: 1.8 }} edgesReconnectable={false} deleteKeyCode={null} minZoom={0.2} maxZoom={1.5} fitView={!turnMode} defaultViewport={{ x: 60, y: 40, zoom: .85 }} fitViewOptions={{ padding: 0.18, maxZoom: 1 }} proOptions={{ hideAttribution: true }}
+            >
+              <Background variant={BackgroundVariant.Dots} gap={theme === 'studio-white' ? 20 : 22} size={theme === 'studio-white' ? 1 : .7} color="var(--lab-dot)" bgColor="var(--lab-bg)" />
+              {minimapOpen && <MiniMap<CanvasFlowNode> pannable zoomable nodeColor="var(--lab-minimap-node)" bgColor="var(--lab-paper)" maskColor="var(--lab-minimap-mask)" />}
+            </ReactFlow>
+          );
+          const zoomOverlay = (
+            <div className="lab-canvas-zoom" role="group" aria-label="缩放与导航">
+              <button type="button" onClick={() => void flow.current?.zoomOut()} title="缩小" aria-label="缩小"><Minus size={15} /></button>
+              <button type="button" className="lab-canvas-zoom-value" onClick={() => void flow.current?.zoomTo(1)} title="恢复 100% 缩放">{Math.round(canvasZoom * 100)}%</button>
+              <button type="button" onClick={() => void flow.current?.zoomIn()} title="放大" aria-label="放大"><Plus size={15} /></button>
+              <button type="button" onClick={fit} title="适应画布" aria-label="适应画布"><Maximize2 size={15} /></button>
+              <button type="button" aria-pressed={minimapOpen} onClick={() => setMinimapOpen(value => !value)} title="切换小地图" aria-label="切换小地图"><MapIcon size={15} /></button>
+            </div>
+          );
+          const canvasToolsOverlay = (
+            <div className="lab-canvas-tools" role="toolbar" aria-label="画布工具">
+              <button type="button" className="lab-canvas-add" disabled={busy} onClick={event => { if (selected) { const rect = event.currentTarget.getBoundingClientRect(); showNextMenu(selected.id, { x: rect.left, y: rect.top - 340 }); } else void addNode(false); }} title="添加制作步骤" aria-label="添加制作步骤"><Plus size={22} strokeWidth={1.6} /></button>
+              <button type="button" onClick={fit} title="适应画布" aria-label="适应画布"><Maximize2 size={18} strokeWidth={1.6} /></button>
+              <span className="lab-canvas-divider" />
+              <WorkbenchPopover className="lab-canvas-more" label="更多画布操作" summary={<Ellipsis size={18} />} closeOnAction><button type="button" disabled={busy} onClick={() => setDrawer('recipes')}><Workflow size={15} />添加制作路径</button><button type="button" disabled={busy} onClick={() => { setDrawer('skill'); setChoices([]); setSkillPath(''); }}><Github size={15} />导入 Skill</button><button type="button" onClick={() => setDrawer('templates')}><BookOpen size={15} />已保存的配方</button><button type="button" disabled={busy} onClick={organize}><Boxes size={15} />自动整理节点</button><button type="button" onClick={exportGraph}><ArrowDownToLine size={15} />导出实验台</button></WorkbenchPopover>
+            </div>
+          );
+          if (bracketMode) {
+            return (
+              <div className="lab-dual-shell">
+                <div className="lab-split-left" style={{ width: `${splitLeftPct}%` }}>
+                  {flowElement}
+                  {zoomOverlay}
+                  <div className="lab-canvas-hint">点击左侧节点，右侧动态切换总览 / 单步 / 审片台</div>
+                </div>
+                <div className="lab-split-resizer" onPointerDown={startSplitResize} role="separator" aria-orientation="vertical" aria-label="调整演进树与工作台宽度" />
+                <ExperimentSplitWorkbench
+                  graph={graph}
+                  sources={sources}
+                  selection={splitSelection}
+                  busy={busy}
+                  onSelectStep={stepId => {
+                    const target = bracketCanvas.nodes.find(n => n.data.stage === 'execution' && n.data.stepId === stepId);
+                    if (target) setSplitSelection(target.data);
+                    setSelectedId(stepId);
+                  }}
+                  onExecuteStep={stepId => requestStep(false, stepId)}
+                  onBranchMethod={stepId => void mutate({ op: 'branch-method', stepId })}
+                  onAdoptArtifact={(pId, aId) => void mutate({ op: 'adopt-artifact', planId: pId, artifactId: aId })}
+                  onOpenEditor={nodeId => { setSelectedId(nodeId); setInspectorOpen(true); setComposerOpen(false); setDrawer(null); }}
+                  onOpenRoutes={() => { setView('routes'); setDrawer(null); }}
+                  onPreview={nodeId => setPreview(nodeId)}
+                  onQualityCheck={node => requestQualityCheck(node)}
+                  onProposeFromNode={nodeId => proposeFromNode(nodeId)}
+                />
+              </div>
+            );
+          }
+          if (turnMode) {
+            return (
+              <div className="lab-dual-shell">
+                <ExperimentTreeFilterDrawer
+                  graph={graph}
+                  sources={sources}
+                  open={turnDrawerOpen}
+                  craftFilter={turnCraftFilter}
+                  stepFilterId={turnStepFilterId}
+                  onToggleOpen={() => setTurnDrawerOpen(value => !value)}
+                  onCraftFilter={craft => { initialTurnFit.current = false; setTurnCraftFilter(craft); }}
+                  onStepFilter={stepId => { initialTurnFit.current = false; setTurnStepFilterId(stepId); }}
+                />
+                <div className="lab-turns-right">
+                  {flowElement}
+                  <div className="lab-turns-overlay-bar">
+                    {!turnDrawerOpen && (
+                      <button type="button" className="lab-dual-btn" onClick={() => setTurnDrawerOpen(true)}>
+                        <ChevronRight size={13} />演进树筛选
+                      </button>
+                    )}
+                    {turnFiltered && (
+                      <button type="button" className="lab-dual-btn" onClick={() => { initialTurnFit.current = false; setTurnCraftFilter('all'); setTurnStepFilterId(''); }}>
+                        <X size={12} />已筛选 {filteredTurnCanvas.turns.length}/{turnCanvas.turns.length} 轮 · 重置
+                      </button>
+                    )}
+                  </div>
+                  {filteredTurnCanvas.turns.length === 0 && (
+                    <div className="lab-turns-empty-filter">
+                      <span>当前筛选条件下没有匹配的轮次</span>
+                      <button type="button" className="lab-dual-btn is-primary" onClick={() => { initialTurnFit.current = false; setTurnCraftFilter('all'); setTurnStepFilterId(''); }}>显示全部轮次</button>
+                    </div>
+                  )}
+                  {canvasToolsOverlay}
+                  {zoomOverlay}
+                  {!!outlineItems.length && !inspectorOpen && !drawer && (
+                    <ExperimentCanvasOutlineRail items={outlineItems} activeId={activeOutlineId} onSelect={handleOutlineSelect} />
+                  )}
+                  <div className="lab-canvas-hint">左侧演进树筛选工艺或步骤 · 右侧滚轮切换轮次 · 拖动节点移动 · 拖动 + 连接</div>
+                </div>
+              </div>
+            );
+          }
+          return (
+            <>
+              {flowElement}
+              {canvasToolsOverlay}
+              {zoomOverlay}
+              {!!outlineItems.length && !inspectorOpen && !drawer && (
+                <ExperimentCanvasOutlineRail items={outlineItems} activeId={activeOutlineId} onSelect={handleOutlineSelect} />
+              )}
+              <div className="lab-canvas-hint">拖动画布平移 · 右侧滚轮切换节点 · 拖动节点移动 · 拖动 + 连接</div>
+            </>
+          );
+        })()}
         {nextMenu && <div className="lab-next-menu" style={{ left: nextMenu.left, top: nextMenu.top }} role="region" aria-label="选择下一步"><header><strong>下一步做什么</strong><button type="button" aria-label="关闭下一步菜单" onClick={() => setNextMenu(null)}><X size={13} /></button></header>
           <button type="button" disabled={busy} onClick={() => proposeFromNode(nextMenu.id)}><Sparkles size={17} /><span>发起新一轮路线提案<small>让 Agent 基于此产物探索多种往下做法</small></span></button>
           <button type="button" disabled={busy || !models.some(model => model.kind === 'image') || graph.nodes.find(node => node.id === nextMenu.id)?.mediaType === 'video'} onClick={() => void nextFrom(nextMenu.id, 'image')}><Image size={17} /><span>继续创作图片<small>带入当前图片与输入关系</small></span></button>
@@ -667,8 +797,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           <button type="button" onClick={() => { const node = graph.nodes.find(item => item.id === nextMenu.id); const step = node?.kind === 'step' ? node : graph.nodes.find(item => item.kind === 'step' && node?.inputs.includes(item.id)); setPlanId(node?.planId || ''); setNextMenu(null); if (step) { selectNode(step.id); setDrawer('methods'); } else setDrawer('compare'); }}><Layers size={17} /><span>比较方案与结果<small>并排查看真实产物</small></span></button>
           <details><summary>连接到已有步骤<ChevronDown size={12} /></summary><div>{graph.nodes.filter(node => node.kind === 'step' && node.id !== nextMenu.id).map(node => <button type="button" key={node.id} disabled={busy} onClick={() => void connectFrom(nextMenu.id, node.id).then(() => setNextMenu(null)).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。'))}><Link2 size={12} /><span>{node.title}</span></button>)}{!graph.nodes.some(node => node.kind === 'step' && node.id !== nextMenu.id) && <p>先添加一个制作步骤。</p>}</div></details>
         </div>}
-        {selected && composerOpen && !inspectorOpen && !drawer && <ExperimentCanvasComposer projectId={project.id} selected={selected} step={composerTarget} graph={graph} sources={sources} models={models} busy={busy || !!graph.runs?.some(run => run.stepId === composerTarget?.id && run.status === 'running')} dropped={droppedReference} mutate={mutate} onExecute={(id, updated) => requestStep(false, id, updated)} onDetails={() => { setInspectorOpen(true); setComposerOpen(false); }} onPreview={selected.url ? () => setPreview(selectedInstance || selected.id) : undefined} onPreviewReference={setPreview} onClose={() => setComposerOpen(false)} onNext={(id, kind) => void nextFrom(id, kind)} onUpload={uploadReference} onReplaceAsset={replaceAsset} onSelectArtifact={id => { selectNode(id); setSelectedInstance(''); }} onRepairQualityCheck={repairFromQualityCheck} onDirty={setMethodDirty} />}
-        {selected && !composerOpen && !inspectorOpen && <button type="button" className="lab-open-composer" onClick={() => setComposerOpen(true)}><Sparkles size={14} />打开创作面板</button>}
+        {!focusMode && !bracketMode && selected && composerOpen && !inspectorOpen && !drawer && <ExperimentCanvasComposer projectId={project.id} selected={selected} step={composerTarget} graph={graph} sources={sources} models={models} busy={busy || !!graph.runs?.some(run => run.stepId === composerTarget?.id && run.status === 'running')} dropped={droppedReference} mutate={mutate} onExecute={(id, updated) => requestStep(false, id, updated)} onDetails={() => { setInspectorOpen(true); setComposerOpen(false); }} onPreview={selected.url ? () => setPreview(selectedInstance || selected.id) : undefined} onPreviewReference={setPreview} onClose={() => setComposerOpen(false)} onNext={(id, kind) => void nextFrom(id, kind)} onUpload={uploadReference} onReplaceAsset={replaceAsset} onSelectArtifact={id => { selectNode(id); setSelectedInstance(''); }} onRepairQualityCheck={repairFromQualityCheck} onDirty={setMethodDirty} />}
+        {!focusMode && !bracketMode && selected && !composerOpen && !inspectorOpen && <button type="button" className="lab-open-composer" onClick={() => setComposerOpen(true)}><Sparkles size={14} />打开创作面板</button>}
       </div>
       {selected && inspectorOpen && <aside className="lab-inspector" aria-label="节点详情">
         <header><span>{experimentKindLabels[selected.kind]}</span><button type="button" className="lab-icon-button" onClick={() => { setInspectorOpen(false); setComposerOpen(true); }}>回到创作</button><button type="button" className="lab-icon-button" onClick={() => setInspectorOpen(false)} aria-label="关闭节点详情"><X size={17} /></button></header>

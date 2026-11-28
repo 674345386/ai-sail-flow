@@ -15,6 +15,7 @@ export type AgentWork = {
   finishedAt?: string;
   estimated?: boolean;
   status: 'running' | 'completed' | 'failed' | 'interrupted';
+  error?: string;
   steps: AgentWorkStep[];
 };
 export type AgentMessage = {

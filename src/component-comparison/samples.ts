@@ -28,6 +28,24 @@ export function comparisonSamples(origin: string): ComparisonSample[] {
   ];
   return [
     {
+      id: 'generation-confirmation', label: '生成确认卡', group: '创作流程',
+      variants: {
+        intelligent: sample(['GenerationConfirmation'], 'root = Col([GenerationConfirmation("生成「城市晨光」", [{label: "时长", value: "15 秒"}, {label: "画幅", value: "16:9"}, {label: "输入", value: "参考图与分镜提示词"}])])'),
+      },
+    },
+    {
+      id: 'storyboard-choice', label: '分镜选择卡', group: '创作流程',
+      variants: {
+        intelligent: sample(['StoryboardChoice'], 'root = Col([StoryboardChoice("选择开场分镜", [{label: "街角晨光", value: "3 秒 · 固定机位"}, {label: "咖啡馆外景", value: "4 秒 · 缓慢推进"}, {label: "窗边细节", value: "3 秒 · 近景横移"}])])'),
+      },
+    },
+    {
+      id: 'job-progress', label: '任务进度卡', group: '创作流程',
+      variants: {
+        intelligent: sample(['JobProgress'], 'root = Col([JobProgress("视频生成", ["整理参考素材", "生成镜头片段", "合成短片"])])'),
+      },
+    },
+    {
       id: 'buttons', label: '按钮', group: '交互控件',
       variants: {
         intelligent: sample(['Button'], 'root = Col([Row([Button("确认", @ToAssistant("确认"), "solid"), Button("取消", @ToAssistant("取消"), "outline"), Button("了解更多", @ToAssistant("了解更多"), "ghost")], 2, null, null, true)])'),

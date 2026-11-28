@@ -9,7 +9,7 @@ import type { CanvasComponentInput } from '../shared/agent-canvas-ui';
 import type { AgentMessage } from '../shared/agent-message';
 import { agentWorkHistory, createAgentWork } from '../shared/agent-work';
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
-import { AGENT_FAILURE_MESSAGE, type AgentState } from '../shared/intelligent-ui';
+import type { AgentState } from '../shared/intelligent-ui';
 import { agentPanelId, htmlPageTitle, parseAgentAnswer, type AgentAnswerPanel } from '../shared/agent-answer';
 import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL, effortsForAgentModel } from '../shared/agent-models';
 import { PLATFORM_TOOL_PREFIXES } from '../shared/agent-tools';
@@ -125,7 +125,6 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     : fallbackCoreView;
   const [tabMenu, setTabMenu] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const [panelError, setPanelError] = useState(false);
   const split = useAgentWorkspaceSplit();
   const summaryToggle = useRef<HTMLButtonElement>(null);
   const tabMenuContainer = useRef<HTMLDivElement>(null);
@@ -204,7 +203,6 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     }
     setSelectedTab(tab);
     setTabMenu(false);
-    setPanelError(false);
   };
   const pinTab = (tab: string) => {
     if (previewTabId === tab) setPreviewTabId(null);
@@ -389,7 +387,6 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     if (!historyLoaded) return;
     const previous = panelHistory.current;
     panelHistory.current = { loaded: true, id: latestPanelId };
-    setPanelError(false);
     if (previous.loaded && latestPanelId && latestPanelId !== previous.id) activate('ui', true);
   }, [historyLoaded, latestPanelId]);
 
@@ -510,7 +507,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const composerRegion = theme.regionProps('composer', workspaceBackgroundAvailable);
   const outputRegion = theme.regionProps('results', workspaceBackgroundAvailable);
   const agentLogoBackground = localBloub.color === 'creme' ? undefined : '#fff';
-  const conversationError = error || (agent.error ? AGENT_FAILURE_MESSAGE : '');
+  const conversationError = error || agent.error || '';
   return <section className="intelligent-agent" aria-label="Open Intelligent UI 创作工作区">
     <div className={`iua-workspace${split.resizing ? ' is-resizing' : ''}`} ref={split.workspace} style={split.style}>
       <div className="iua-conversation intelligent-ui-surface" {...chatRegion} data-composer-background={composerRegion['data-region-background']} ref={split.conversation} id="iua-conversation">
@@ -689,12 +686,11 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                   {panel.format === 'html' ? panel.complete
                     ? <SandboxedHtml html={panel.source} title={htmlPageTitle(panel.source)} streaming={streaming} />
                     : <p className="iua-message-note" role="status">{streaming ? '正在生成 HTML 页面…' : 'HTML 页面尚未生成完整，请让 Agent 继续完成。'}</p>
-                    : <Renderer response={panel.source} library={library} isStreaming={streaming} toolProvider={tools} onAction={onAction} onError={failures => { if (!streaming) setPanelError(failures.length > 0); }} />}
+                    : <Renderer response={panel.source} library={library} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
                 </PanelBoundary></section>;
               }) : <p className="iua-empty">{running ? '正在准备回答，生成结果会显示在这里。' : '组件界面、HTML 页面和混合结果会显示在这里。'}</p>}
-              {panelError && <p className="iua-error" role="alert">界面加载失败，请稍后重试。</p>}
             </div>
-            {activeArtifact && activeArtifact.kind !== 'ui' && <AgentArtifactPreview key={activeArtifact.id} artifact={activeArtifact} onOpen={activate} onLoadVideo={loadVideoDetails} disabled={disabled || running} onRecreate={video => { setDraft(current => [current.trim(), recreateVideoDraft(video)].filter(Boolean).join("\n\n")); composerText.current?.focus({ preventScroll: true }); }} />}
+            {activeArtifact && activeArtifact.kind !== 'ui' && <AgentArtifactPreview key={activeArtifact.id} artifact={activeArtifact} projectId={project.id} onOpen={activate} onLoadVideo={loadVideoDetails} disabled={disabled || running} onRecreate={video => { setDraft(current => [current.trim(), recreateVideoDraft(video)].filter(Boolean).join("\n\n")); composerText.current?.focus({ preventScroll: true }); }} />}
             {!isWorkspaceTab(rightView) && !activeArtifact && <p className="iua-empty">这份产物已不在当前创意中，可以关闭标签页并从产物列表重新选择。</p>}
           </div>
         </div>

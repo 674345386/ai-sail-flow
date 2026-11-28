@@ -109,14 +109,14 @@
 .iua-user-bubble { min-width: 0; max-width: 100%; padding: var(--iui-bubble-padding); border-radius: var(--iui-radius-2xl); background: var(--iua-raised); white-space: pre-wrap; }
 .iua-user-attachments { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 8px; max-width: 100%; }
 .iua-message-attachment { display: flex; flex: 0 1 96px; flex-direction: column; gap: 4px; max-width: 100%; margin: 0; }
-.iua-message-attachment.is-video { flex-basis: 160px; }
+.iua-message-attachment.is-video { flex-basis: auto; width: 160px; min-width: 0; }
 .iua-message-attachment > .iua-reference { display: block; width: 100%; height: 96px; margin: 0; object-fit: cover; border-radius: var(--iui-radius-md); }
-.iua-message-attachment.is-video > .iua-reference { height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: var(--iua-raised); }
-.iua-message-attachment.is-video > .iua-attachment-video-preview { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0; border: 0; background: #141414; color: #fff; cursor: zoom-in; }
+.iua-message-attachment.is-video > .iua-attachment-video-preview { position: relative; display: grid; place-items: center; height: auto; aspect-ratio: 16 / 9; overflow: hidden; padding: 0; border: 0; background: #141414; color: #fff; cursor: zoom-in; }
 .iua-attachment-video-preview > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .iua-attachment-video-preview > span { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #141414b8; pointer-events: none; }
 .iua-attachment-video-preview:hover > span { background: #141414e6; }
 .iua-message-attachment > figcaption { color: var(--iua-muted); font-size: 11px; }
+.iua-message-attachment-name { display: block; overflow: hidden; color: var(--iua-text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .iua-message-user p:last-child { margin: 0; }
 .iua-message-event { font-size: 12px; color: var(--iua-muted); }
 .iua-reference { width: 90px; height: 70px; object-fit: cover; border-radius: var(--iui-radius-sm); margin: 8px 8px 0 0; }
@@ -320,6 +320,10 @@
 .iua-scene-frame { display: grid; width: 132px; aspect-ratio: 16 / 9; place-items: center; overflow: hidden; border-radius: var(--iui-radius-sm); background: var(--iui-surface); color: var(--iua-muted); }
 .iua-scene-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .iua-scene-frames { display: grid; gap: 4px; }
+.intelligent-agent .iua-scene-clip-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--iua-line); border-radius: 999px; background: var(--iua-raised); color: var(--iua-text); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+.intelligent-agent .iua-scene-clip-btn:hover:not(:disabled) { background: var(--iui-hover); border-color: var(--iui-border-strong); }
+.intelligent-agent .iua-scene-clip-btn.is-ready { border-color: color-mix(in srgb, var(--iua-text) 24%, var(--iua-line)); }
+.intelligent-agent .iua-scene-clip-btn > svg { flex: none; opacity: .82; }
 .iua-scene-details { margin-block-start: 6px; }
 .iua-production-section { flex: none; margin: 0 20px 12px; padding: 8px 0; border-bottom: 1px solid var(--iua-line); }
 .iua-artifact-preview > .video-creative-direction { margin: 0 20px 16px; }

@@ -5,7 +5,7 @@ import ComponentPreviewBoundary from '../ComponentPreviewBoundary';
 import { runLibraryAction } from '../intelligent-ui/actions';
 import { demoTools } from '../intelligent-ui/demo-data';
 import { comparisonCatalogs, createComparisonTypes, matchesComparisonSearch, type ComparisonCatalog, type ComparisonType } from './catalogs';
-import { comparisonStorageKey, decodeComparisonSelection, type ComparisonSelection } from './preferences';
+import { comparisonStorageKey, comparisonStyles, decodeComparisonSelection, isComparisonStyle, type ComparisonSelection, type ComparisonStyle } from './preferences';
 import '@openuidev/react-ui/components.css';
 import './comparison.css';
 
@@ -19,7 +19,11 @@ function storedSelection(types: readonly ComparisonType[]) {
   }
 }
 
-function ComparisonPreview({ catalog, type, selected }: { catalog: ComparisonCatalog; type: ComparisonType; selected: boolean }) {
+function configuredTypes(selection: ComparisonSelection) {
+  return new Set([...Object.keys(selection.selections), ...Object.keys(selection.styles ?? {})]);
+}
+
+function ComparisonPreview({ catalog, type, selected, style }: { catalog: ComparisonCatalog; type: ComparisonType; selected: boolean; style: ComparisonStyle }) {
   const [action, setAction] = useState('');
   const variant = type.variants[catalog.id];
   const { Surface } = catalog;
@@ -45,7 +49,7 @@ function ComparisonPreview({ catalog, type, selected }: { catalog: ComparisonCat
       {variant?.source ? (
         <ComponentPreviewBoundary>
           <div className="lab-compare-surface">
-            <Surface>
+            <Surface style={style}>
               <Renderer response={variant.source} library={catalog.library} toolProvider={demoTools} onAction={onAction} />
             </Surface>
           </div>
@@ -80,7 +84,8 @@ export default function ComponentComparison() {
   const visible = types.filter(type => matchesComparisonSearch(type, query));
   const active = visible.find(type => type.id === typeId) ?? visible[0];
   const selected = active ? selection.selections[active.id] ?? '' : '';
-  const selectedCount = Object.keys(selection.selections).length;
+  const style = active ? selection.styles?.[active.id] ?? 'original' : 'original';
+  const configured = configuredTypes(selection);
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -101,10 +106,20 @@ export default function ComponentComparison() {
   }
 
   function choose(type: ComparisonType, catalogId: string) {
-    const selections = { ...(storedSelection(types) ?? selection).selections };
+    const current = storedSelection(types) ?? selection;
+    const selections = { ...current.selections };
     if (Object.hasOwn(type.variants, catalogId)) selections[type.id] = catalogId;
     else delete selections[type.id];
-    save({ version: 1, selections }, catalogId ? '已保存本地选型。' : '已清除此类型的选型。');
+    save({ ...current, selections }, catalogId ? '已保存本地选型。' : '已清除此类型的选型。');
+  }
+
+  function chooseStyle(type: ComparisonType, value: string) {
+    if (!isComparisonStyle(value)) return;
+    const current = storedSelection(types) ?? selection;
+    const styles = { ...current.styles };
+    if (value === 'original') delete styles[type.id];
+    else styles[type.id] = value;
+    save({ ...current, styles }, '已保存此组件类型的预览样式。');
   }
 
   function exportSelection() {
@@ -124,13 +139,17 @@ export default function ComponentComparison() {
     if (!input) return;
     try {
       const imported = decodeComparisonSelection(await input.text(), types);
-      const count = Object.keys(imported?.selections ?? {}).length;
+      const count = imported ? configuredTypes(imported).size : 0;
       if (!imported || !count) {
         setNotice('文件中没有可用选型。请选择从组件实验室导出的 JSON。');
         return;
       }
       const current = storedSelection(types) ?? selection;
-      save({ version: 1, selections: { ...current.selections, ...imported.selections } }, `已导入 ${count} 类选型。`);
+      save({
+        version: 1,
+        selections: { ...current.selections, ...imported.selections },
+        styles: { ...current.styles, ...imported.styles },
+      }, `已导入 ${count} 类配置。`);
     } catch {
       setNotice('读取配置失败，请重新选择 JSON 文件。');
     }
@@ -144,7 +163,7 @@ export default function ComponentComparison() {
           <p>{comparisonCatalogs.length} 套组件库 · {types.length} 类组件</p>
         </div>
         <div className="lab-compare-config">
-          <span>本地选型 · 已配置 {selectedCount} 类</span>
+          <span>本地选型与样式 · 已配置 {configured.size} 类</span>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={importSelection} />
           <button type="button" className="lab-compare-control" onClick={() => file.current?.click()}><Upload size={15} aria-hidden />导入</button>
           <button type="button" className="lab-compare-control" onClick={exportSelection}><Download size={15} aria-hidden />导出 JSON</button>
@@ -168,7 +187,7 @@ export default function ComponentComparison() {
                   {entries.map(type => (
                     <button type="button" key={type.id} aria-current={active?.id === type.id ? 'true' : undefined} onClick={() => setTypeId(type.id)}>
                       <span>{type.label}</span>
-                      {Object.hasOwn(selection.selections, type.id) && <Check size={14} aria-label="已配置" />}
+                      {configured.has(type.id) && <Check size={14} aria-label="已配置" />}
                     </button>
                   ))}
                 </div>
@@ -182,19 +201,29 @@ export default function ComponentComparison() {
             <div className="lab-compare-type-header">
               <div>
                 <h3 id="component-type-heading">{active.label}</h3>
-                <p>{comparisonCatalogs.every(catalog => active.variants[catalog.id]?.paired) ? '两侧使用相同内容。' : '按组件库显示可用实现。'}</p>
+                <p>{active.group === '创作流程' ? '演示操作仅在本页生效。' : comparisonCatalogs.every(catalog => active.variants[catalog.id]?.paired) ? '两侧使用相同内容。' : '按组件库显示可用实现。'}</p>
               </div>
-              <label className="lab-compare-select">
-                <span>选用组件库</span>
-                <select value={selected} onChange={event => choose(active, event.target.value)}>
-                  <option value="">未指定</option>
-                  {comparisonCatalogs.filter(catalog => Object.hasOwn(active.variants, catalog.id)).map(catalog => <option key={catalog.id} value={catalog.id}>{catalog.label}</option>)}
-                </select>
-              </label>
+              <div className="lab-compare-config">
+                <label className="lab-compare-select">
+                  <span>选用组件库</span>
+                  <select value={selected} onChange={event => choose(active, event.target.value)}>
+                    <option value="">未指定</option>
+                    {comparisonCatalogs.filter(catalog => Object.hasOwn(active.variants, catalog.id)).map(catalog => <option key={catalog.id} value={catalog.id}>{catalog.label}</option>)}
+                  </select>
+                </label>
+                <label className="lab-compare-select">
+                  <span>预览样式</span>
+                  <select value={style} onChange={event => chooseStyle(active, event.target.value)}>
+                    {Object.entries(comparisonStyles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+              </div>
             </div>
 
             <div className="lab-compare-previews">
-              {comparisonCatalogs.map(catalog => <ComparisonPreview key={`${active.id}:${catalog.id}`} catalog={catalog} type={active} selected={selected === catalog.id} />)}
+              {comparisonCatalogs
+                .filter(catalog => active.group !== '创作流程' || Object.hasOwn(active.variants, catalog.id))
+                .map(catalog => <ComparisonPreview key={`${active.id}:${catalog.id}`} catalog={catalog} type={active} selected={selected === catalog.id} style={style} />)}
             </div>
           </section>
         ) : <p className="lab-compare-empty" role="status">没有匹配的组件。试试「发音」「表格」或 Button。</p>}

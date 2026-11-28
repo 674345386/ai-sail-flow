@@ -12,23 +12,32 @@ export function ExperimentBracketNode({ data, selected }: NodeProps<ExperimentBr
     '--brk-muted': data.palette.muted,
     '--brk-ring': data.palette.ring,
     '--brk-pill-bg': data.palette.pillBg,
+    ...(data.palette.accent ? { '--brk-accent': data.palette.accent } : {}),
+    ...(data.palette.border ? { '--brk-border': data.palette.border } : {}),
   } as CSSProperties;
 
   const hasAvatars = data.avatars.length > 0;
   const placeholderCount = data.placeholderCircles ?? (hasAvatars ? 0 : 2);
+  const isCraftTbd = data.stage === 'execution' && !!data.tbd;
+  const isOutputTbd = data.stage === 'output' && !!data.tbd;
 
   return (
     <article
-      className={`brk-card${selected ? ' is-selected' : ''}${data.tbd ? ' is-tbd' : ''}${data.running ? ' is-running' : ''}${data.adopted ? ' is-adopted' : ''}`}
+      className={`brk-card is-stage-${data.stage}${selected ? ' is-selected' : ''}${data.tbd ? ' is-tbd' : ''}${isCraftTbd ? ' is-craft-tbd' : ''}${isOutputTbd ? ' is-output-tbd' : ''}${data.running ? ' is-running' : ''}${data.adopted ? ' is-adopted' : ''}`}
       style={style}
-      aria-label={`${data.kicker}：${data.title}，${data.subtitle}`}
+      aria-label={`${data.kicker}${data.craftLabel ? ` · ${data.craftLabel}` : ''}：${data.title}，${data.subtitle}`}
     >
       {data.stage !== 'prompt' && (
         <Handle type="target" position={Position.Left} className="brk-handle" isConnectable={false} />
       )}
 
       <div className="brk-card-top">
-        <span className="brk-kicker">{data.kicker}</span>
+        <span className="brk-kicker-group">
+          <span className="brk-kicker">{data.kicker}</span>
+          {data.stage === 'execution' && data.craftLabel && (
+            <span className="brk-craft-pill">{data.craftLabel}</span>
+          )}
+        </span>
         <div className="brk-avatars" aria-hidden={!data.previewUrl}>
           {hasAvatars ? (
             data.avatars.map((avatar, idx) => (

@@ -6,7 +6,7 @@ import type { VideoMasterPrompt } from '../shared/video-production';
 import { mergeFocusPoints } from '../shared/focus';
 import { composeProductionVideo, type ProductionClip } from './compose';
 import { keyframeStorageStatus, publishReferenceImage, publishReferenceVideo } from './keyframe-storage';
-import { prepareReferenceSceneFrame, prepareVideoEditSource } from './media';
+import { prepareReferenceSceneClip, prepareReferenceSceneFrame, prepareVideoEditSource } from './media';
 import { generateOmniVideo, omniConfigured, omniRequestBody, saveOmniVideo, waitOmni, type OmniVideoSettings } from './omni';
 import { getProject, saveProject } from './store';
 import { generateStoryboardGrids } from './storyboard-grid';
@@ -67,7 +67,10 @@ async function saveReferenceAnalysis(
         const frame = await prepareReferenceSceneFrame(video, { ...scene, frameAt });
         if (!keyframes.some(item => item.url === frame.frameUrl)) keyframes.push({ at: frame.frameAt, url: frame.frameUrl });
       }
-      rows.push({ ...scene, ...primary, keyframes: keyframes.sort((a, b) => a.at - b.at) });
+      let clipUrl: string | undefined;
+      try { clipUrl = (await prepareReferenceSceneClip(video, scene)).clipUrl; }
+      catch { /* Keep frame evidence usable if clip extraction fails for one scene. */ }
+      rows.push({ ...scene, ...primary, keyframes: keyframes.sort((a, b) => a.at - b.at), ...(clipUrl ? { clipUrl } : {}) });
     } catch (error) {
       throw new Error(`第 ${index + 1} 个场景的原片截图提取失败。`, { cause: error });
     }

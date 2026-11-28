@@ -12,9 +12,9 @@ import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, effortsForAgentModel, isAgentEffort
 import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
 import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, type AgentProviderConfig } from './agent-provider';
 import { canvasComponentInput, type CanvasComponent, type CanvasComponentInput } from '../shared/agent-canvas-ui';
-import type { AgentState } from '../shared/intelligent-ui';
+import { formatPublicAgentError, type AgentState } from '../shared/intelligent-ui';
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
-import { isValidIntelligentUIProgram } from '../src/intelligent-ui/library';
+
 import { isAgentAdaptation, normalizeAgentAdaptation, type AgentAdaptation } from '../shared/agent-adaptation';
 import { agentInstructionsFor, analysisOnlyRequest, explicitVideoExecution, referenceVideoWorkflowFor, type ReferenceVideoWorkflow } from './creative-agent-instructions';
 import { completeReferenceSceneTable, referenceSceneImages } from '../shared/agent-video-analysis';
@@ -70,9 +70,11 @@ function save(id: string) {
   for (const listener of activityListeners()) listener(id, state);
 }
 function syncAgentProvider(state: AgentState) {
+  const deprecatedGeminiCarbon = state.model === 'gemini-4-carbon';
+  if (deprecatedGeminiCarbon) state.model = 'gemini-4-hydrogen';
   const resolved = agentProviderForKey(state.provider) || (state.model ? agentProviderForModel(state.model) : undefined);
   const target = resolved || agentProvider;
-  const changed = state.provider !== target.key || !state.model || !state.effort;
+  const changed = deprecatedGeminiCarbon || state.provider !== target.key || !state.model || !state.effort;
   if (!resolved) {
     state.model = target.model;
     state.effort = target.effort;
@@ -81,7 +83,7 @@ function syncAgentProvider(state: AgentState) {
   }
   state.provider = target.key;
   state.model ||= target.model;
-  state.effort ||= DEFAULT_AGENT_EFFORT;
+  state.effort ||= target.effort || DEFAULT_AGENT_EFFORT;
   return changed;
 }
 export function getAgentState(id: string): AgentState {
@@ -172,7 +174,7 @@ export function showAgentCanvasComponent(id: string, input: CanvasComponentInput
   return component;
 }
 export function showAgentIntelligentUI(id: string, title: string, source: string) {
-  if (!isValidIntelligentUIProgram(source)) throw new Error('Open Intelligent UI 程序无效，请按组件规范修正后重试。');
+  if (!source.trim()) throw new Error('Open Intelligent UI 内容为空。');
   const state = getAgentState(id);
   state.intelligentPanel = { id: randomUUID(), title: title.trim().slice(0, 100) || 'Agent 界面', source, createdAt: new Date().toISOString() };
   save(id);
@@ -283,7 +285,7 @@ class AppServerClient {
       try { process.kill(-this.proc.pid, 'SIGKILL'); } catch { /* Already exited. */ }
     } else this.proc.kill('SIGKILL');
     const state = getAgentState(this.projectId);
-    if (state.status === 'running') { state.status = 'failed'; state.error = error.message; state.queuePaused = true; finishAgentWork(state.messages, 'failed'); save(this.projectId); }
+    if (state.status === 'running') { state.status = 'failed'; state.error = error.message; state.queuePaused = true; finishAgentWork(state.messages, 'failed', undefined, formatPublicAgentError(error.message)); save(this.projectId); }
   }
   private receive(message: Wire) {
     if (typeof message.id === 'number') {
@@ -419,12 +421,21 @@ function reportAgentProgress(id: string, state: AgentState, activity: string, me
   events.emit(id, state);
 }
 
+function hasAssistantReplyForLatestUser(messages: AgentMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') return false;
+    if (messages[i].role === 'assistant' && messages[i].text.trim()) return true;
+  }
+  return false;
+}
+
 function finishAgentTurn(id: string, state: AgentState, status?: string, error?: string) {
   referenceVideoWork.delete(id);
   const normalizedStatus = status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed';
   state.status = status === 'completed' || status === 'interrupted' ? 'idle' : 'failed';
-  finishAgentWork(state.messages, normalizedStatus);
   state.error = state.status === 'failed' ? error || 'Agent 执行失败，请重试。' : undefined;
+  if (state.status === 'failed') console.warn(`Creative agent turn failed [${id}] model=${state.model} effort=${state.effort}: ${state.error}`);
+  finishAgentWork(state.messages, normalizedStatus, undefined, state.status === 'failed' ? formatPublicAgentError(state.error) : undefined);
   state.turnId = undefined;
   state.activity = undefined;
   if (status !== 'completed') state.queuePaused = true;
@@ -441,7 +452,7 @@ async function continueProductionDraft(id: string, state: AgentState, work: Refe
   try {
     if (!client || !threadId) throw new Error('创作 Agent 连接已断开。');
     const started = await client.call('turn/start', { threadId, input: [{ type: 'text', text }], cwd: experimentWorkspace(id),
-      approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: state.model });
+      approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: state.model, ...(state.effort ? { effort: state.effort } : {}) });
     if (work.cancelled && started.turn?.id) {
       await client.call('turn/interrupt', { threadId, turnId: started.turn.id });
       return;
@@ -527,6 +538,10 @@ function onNotification(id: string, message: Wire) {
         finishAgentTurn(id, state, 'failed', sameVideo ? '制作方案或实验台路线未能完整保存。可复用现有分析继续。' : '参考视频已变更，请基于当前素材继续。');
         return;
       }
+    }
+    if (turn?.status === 'completed' && !hasAssistantReplyForLatestUser(state.messages)) {
+      finishAgentTurn(id, state, 'failed', '模型调用工具后未生成最终回答（可能因上下文过长或网关中断），可降低推理强度或换用其他模型后继续。');
+      return;
     }
     finishAgentTurn(id, state, turn?.status, turn?.error?.message);
   }
@@ -717,8 +732,9 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     referenceVideoWork.delete(id);
     state.status = 'failed'; state.activity = undefined;
     state.queuePaused = true;
-    finishAgentWork(state.messages, 'failed');
-    state.error = error instanceof Error ? error.message : 'Agent 启动失败'; save(id); throw error;
+    const message = error instanceof Error ? error.message : 'Agent 启动失败';
+    finishAgentWork(state.messages, 'failed', undefined, formatPublicAgentError(message));
+    state.error = message; save(id); throw error;
   } finally {
     startingTurns.delete(id);
     void drainAgentQueue(id);
@@ -854,7 +870,8 @@ export async function setAgentModel(id: string, model?: string, effort?: string)
   const supportedEfforts = catalogModelsForProvider(provider).find(item => item.model === targetModel)?.supportedReasoningEfforts?.map(item => item.reasoningEffort)
     || [...effortsForAgentModel(targetModel)];
 
-  let nextEffort = state.effort || DEFAULT_AGENT_EFFORT;
+  const providerChanged = state.provider !== provider.key;
+  let nextEffort = (effort === undefined && providerChanged ? provider.effort : state.effort) || provider.effort || DEFAULT_AGENT_EFFORT;
   if (effort !== undefined) {
     const trimmedEffort = effort.trim();
     if (!isAgentEffort(trimmedEffort)) throw new AgentInputError('推理强度档位无效。');
@@ -863,10 +880,10 @@ export async function setAgentModel(id: string, model?: string, effort?: string)
     }
     nextEffort = trimmedEffort;
   } else if (supportedEfforts.length && !supportedEfforts.includes(nextEffort)) {
-    nextEffort = supportedEfforts.includes(DEFAULT_AGENT_EFFORT) ? DEFAULT_AGENT_EFFORT : supportedEfforts[0];
+    nextEffort = supportedEfforts.includes(provider.effort) ? provider.effort : supportedEfforts.includes(DEFAULT_AGENT_EFFORT) ? DEFAULT_AGENT_EFFORT : supportedEfforts[0];
   }
 
-  if (state.provider !== provider.key) {
+  if (providerChanged) {
     state.provider = provider.key;
     state.instructionsVersion = undefined;
     const activeClient = clients.get(id);

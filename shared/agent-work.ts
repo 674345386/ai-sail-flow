@@ -94,11 +94,20 @@ export function updateAgentWorkStep(
   return false;
 }
 
-export function finishAgentWork(messages: AgentMessage[], status: Exclude<AgentWork['status'], 'running'>, at = new Date().toISOString()) {
+export function finishAgentWork(
+  messages: AgentMessage[],
+  status: Exclude<AgentWork['status'], 'running'>,
+  at = new Date().toISOString(),
+  error?: string,
+) {
   // Steers share the active turn; finish the original request and its additions.
   for (const message of messages) {
     const work = message.work;
-    if (work?.status === 'running') { work.status = status; work.finishedAt = at; }
+    if (work?.status === 'running') {
+      work.status = status;
+      work.finishedAt = at;
+      if (status === 'failed' && error) work.error = error;
+    }
   }
 }
 
