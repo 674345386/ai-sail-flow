@@ -66,7 +66,7 @@
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-node .react-flow__handle:is(.connecting, .valid) { background: var(--iui-surface-strong); border-color: var(--lab-accent); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-node-badges :is(.lab-status, .lab-adopted) { background: var(--iui-surface); color: var(--lab-muted); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-node-badges :is(.lab-status-completed, .lab-adopted) { background: var(--iui-success-soft); color: var(--iui-success); }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-node-badges .lab-status-stale, .lab-workbench-stats > span) { color: var(--iui-warning); }
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-node-badges .lab-status-stale, .lab-node-badges .lab-status-unconfirmed, .lab-workbench-stats > span) { color: var(--iui-warning); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-node-badges .lab-status-failed, .lab-remove, .lab-composer-conflict > button) { color: var(--iui-danger); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-node-badges .lab-status-running { color: var(--lab-ink); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-error, .lab-composer-error, .lab-composer-conflict) { background: var(--iui-danger-soft); color: var(--iui-danger); }

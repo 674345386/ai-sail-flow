@@ -20,7 +20,7 @@
 .iua-menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; display: grid; gap: 4px; min-width: 190px; padding: 8px; background: var(--iua-bg); border: 1px solid var(--iua-line); border-radius: var(--iui-radius-md); box-shadow: var(--iui-shadow); }
 .iua-menu button { border: 0; border-radius: var(--iui-radius-sm); padding: 5px 9px; background: transparent; font-size: 12px; text-align: left; overflow-wrap: anywhere; }
 .iua-menu button:hover:not(:disabled) { background: var(--iua-raised); }
-.iua-model-picker > .iua-model-menu { top: auto; bottom: calc(100% + 8px); grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; min-width: 0; width: min(300px, calc(100cqw - 64px)); max-height: min(360px, 50dvh); padding: 10px; overflow: hidden; border: 0; border-radius: var(--iui-radius-lg); }
+.iua-model-picker > .iua-model-menu { top: auto; bottom: calc(100% + 8px); grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 8px; min-width: 0; width: min(300px, calc(100cqw - 64px)); max-height: min(440px, 60dvh); padding: 10px; overflow: hidden; border: 0; border-radius: var(--iui-radius-lg); }
 .iua-model-menu > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 4px; color: var(--iua-muted); font-size: 12px; font-weight: 500; }
 .iua-model-menu > header small { padding: 1px 6px; border-radius: var(--iui-radius-sm); background: var(--iua-raised); font-size: 10px; font-weight: 400; }
 .iua-model-options { display: grid; gap: 2px; min-height: 0; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--iui-border-strong) transparent; }
@@ -31,6 +31,12 @@
 .iua-model-option > svg { flex: none; }
 .iua-model-menu .iua-model-option[aria-pressed="true"] { background: var(--iui-hover); }
 .iua-model-menu .iua-model-option:focus-visible { outline-offset: -2px; }
+.iua-model-effort { display: grid; gap: 6px; padding: 8px 4px 2px; border-top: 1px solid var(--iua-line); }
+.iua-model-effort > span { color: var(--iua-muted); font-size: 11px; }
+.iua-model-effort-options { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.iua-model-menu .iua-model-effort-options button { min-height: 28px; padding: 4px 6px; border: 1px solid var(--iua-line); border-radius: var(--iui-radius-sm); background: transparent; color: var(--iua-muted); font-size: 11px; text-align: center; white-space: nowrap; }
+.iua-model-menu .iua-model-effort-options button:hover:not(:disabled) { background: var(--iua-raised); color: var(--iua-text); }
+.iua-model-menu .iua-model-effort-options button[aria-pressed="true"] { border-color: var(--iua-text); background: var(--iua-text); color: var(--iui-on-ink); font-weight: 500; }
 .iua-model-custom { padding: 8px 4px 2px; border-top: 1px solid var(--iua-line); }
 .iua-model-custom label { display: block; margin-bottom: 6px; color: var(--iua-muted); font-size: 11px; }
 .iua-model-custom > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
@@ -106,6 +112,10 @@
 .iua-message-attachment.is-video { flex-basis: 160px; }
 .iua-message-attachment > .iua-reference { display: block; width: 100%; height: 96px; margin: 0; object-fit: cover; border-radius: var(--iui-radius-md); }
 .iua-message-attachment.is-video > .iua-reference { height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: var(--iua-raised); }
+.iua-message-attachment.is-video > .iua-attachment-video-preview { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0; border: 0; background: #141414; color: #fff; cursor: zoom-in; }
+.iua-attachment-video-preview > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.iua-attachment-video-preview > span { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #141414b8; pointer-events: none; }
+.iua-attachment-video-preview:hover > span { background: #141414e6; }
 .iua-message-attachment > figcaption { color: var(--iua-muted); font-size: 11px; }
 .iua-message-user p:last-child { margin: 0; }
 .iua-message-event { font-size: 12px; color: var(--iua-muted); }
@@ -188,7 +198,6 @@
 .iua-prompt-media-loading { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: var(--iua-bg); color: var(--iua-text); opacity: .85; }
 .intelligent-agent .iua-composer-actions > .iua-attach-button { background: transparent; color: var(--iua-muted); }
 .intelligent-agent .iua-composer-actions > .iua-attach-button:hover:not(:disabled) { background: var(--iui-hover); color: var(--iua-text); }
-.iua-reference-video { display: block; width: min(100%, 320px); height: auto; }
 @media (hover: none), (pointer: coarse) { .intelligent-agent .iua-prompt-media-remove { opacity: 1; pointer-events: auto; } }
 .iua-output { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container: agent-output / inline-size; background: var(--iua-bg); }
 .intelligent-agent .iua-output .iua-skill-assets-tab > .skill-center {

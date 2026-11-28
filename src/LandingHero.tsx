@@ -12,7 +12,7 @@ type SceneId = 'commerce' | 'ads' | 'ugc' | 'talking';
 const scenes: { id: SceneId; icon: LucideIcon; image: string; video?: string }[] = [
   { id: 'commerce', icon: ShoppingBag, image: poster, video: heroVideo },
   { id: 'ads', icon: Clapperboard, image: '/assets/landing/models-ambient-v2.webp' },
-  { id: 'ugc', icon: Camera, image: '/assets/landing/hero-creator-v2.webp' },
+  { id: 'ugc', icon: Camera, image: '/assets/landing/ugc-luosifen-poster.jpg', video: '/assets/landing/ugc-luosifen.mp4' },
   { id: 'talking', icon: Mic2, image: '/assets/landing/market-creator-v2.png' },
 ];
 
@@ -65,6 +65,7 @@ export default function LandingHero({ authRequired, onEnter, onStart, busy = fal
     if (id === active) return;
     videoRef.current?.pause();
     setPlaying(false);
+    setFailed(false);
     setActive(id);
   };
   const navigateTabs = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -144,7 +145,7 @@ export default function LandingHero({ authRequired, onEnter, onStart, busy = fal
         {authRequired && <small className="scenes-note"><ShieldCheck size={13} aria-hidden="true" />{t.note}</small>}
       </div>
       <div className="scenes-preview">
-        <small>{active === 'commerce' ? t.videoPreview : t.imagePreview}</small>
+        <small>{selected.video ? t.videoPreview : t.imagePreview}</small>
         {selected.video && !reducedMotion && !failed && <button type="button" onClick={togglePlayback} aria-label={playing ? playback.pause : playback.play} title={playing ? playback.pause : playback.play}>
           {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
         </button>}

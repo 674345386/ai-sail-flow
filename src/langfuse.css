@@ -1,0 +1,764 @@
+/* ===== Langfuse User Sidebar Panel & Expanded Swimlane Modal ===== */
+.lf-sidebar-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin: 4px 0 8px;
+  border-radius: 10px;
+  background: rgba(128, 134, 148, 0.14);
+  border: 1px solid rgba(128, 134, 148, 0.18);
+}
+
+.lf-sidebar-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.72;
+  font-size: 12px;
+  font-weight: 560;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.lf-sidebar-switch button[aria-pressed='true'] {
+  background: rgba(99, 102, 241, 0.22);
+  color: #e0e7ff;
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.4);
+}
+
+.app-shell:not(.workflow-dark) .lf-sidebar-switch button[aria-pressed='true'] {
+  background: #ffffff;
+  color: #3730a3;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(99, 102, 241, 0.28);
+}
+
+.lf-user-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.lf-user-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lf-user-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lf-user-title strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 560;
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+  white-space: nowrap;
+}
+
+.app-shell:not(.workflow-dark) .lf-pill {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.lf-pill.is-ok { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+.lf-pill.is-warn { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+.lf-pill.is-err { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+.lf-pill.is-run { background: rgba(59, 130, 246, 0.18); color: #60a5fa; }
+
+.app-shell:not(.workflow-dark) .lf-pill.is-ok { background: #ecfdf5; color: #047857; }
+.app-shell:not(.workflow-dark) .lf-pill.is-warn { background: #fffbeb; color: #b45309; }
+.app-shell:not(.workflow-dark) .lf-pill.is-err { background: #fef2f2; color: #b91c1c; }
+.app-shell:not(.workflow-dark) .lf-pill.is-run { background: #eff6ff; color: #1d4ed8; }
+
+.lf-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lf-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(148, 163, 184, 0.08);
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.lf-icon-btn:hover:not(:disabled) {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(129, 140, 248, 0.45);
+}
+
+.lf-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.lf-subtabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 540;
+  cursor: pointer;
+  opacity: 0.78;
+}
+
+.lf-subtabs button[aria-pressed='true'] {
+  opacity: 1;
+  background: rgba(99, 102, 241, 0.18);
+  border-color: rgba(129, 140, 248, 0.45);
+}
+
+.lf-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.lf-lane-group {
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(148, 163, 184, 0.05);
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lf-lane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.lf-lane-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 6px;
+}
+
+.lf-lane-dot[data-lane='input'] { background: #94a3b8; }
+.lf-lane-dot[data-lane='skill'] { background: #a855f7; }
+.lf-lane-dot[data-lane='tool'] { background: #3b82f6; }
+.lf-lane-dot[data-lane='generation'] { background: #10b981; }
+.lf-lane-dot[data-lane='qc'] { background: #f59e0b; }
+
+.iua-langfuse-tab {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.iua-langfuse-tab[hidden] {
+  display: none;
+}
+
+.lf-user-panel.is-inline {
+  height: 100%;
+  gap: 0;
+}
+
+.lf-user-panel.is-inline > .lf-user-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  flex-wrap: wrap;
+}
+
+.lf-subtabs.is-compact {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.lf-subtabs.is-compact button {
+  height: 26px;
+  padding: 0 9px;
+}
+
+.lf-step-card {
+  width: 100%;
+  text-align: left;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.32);
+  color: #e2e8f0;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.app-shell:not(.workflow-dark) .lf-step-card {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.lf-step-card:hover,
+.lf-step-card.is-selected {
+  border-color: rgba(129, 140, 248, 0.65);
+}
+
+.lf-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lf-step-top strong {
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-step-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.lf-chip.is-skill {
+  background: rgba(168, 85, 247, 0.18);
+  color: #d8b4fe;
+}
+
+.lf-chip.is-tool {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+}
+
+.lf-chip.is-model {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+.app-shell:not(.workflow-dark) .lf-chip.is-skill { color: #7e22ce; background: #f3e8ff; }
+.app-shell:not(.workflow-dark) .lf-chip.is-tool { color: #1d4ed8; background: #dbeafe; }
+.app-shell:not(.workflow-dark) .lf-chip.is-model { color: #047857; background: #d1fae5; }
+
+.lf-step-meta {
+  font-size: 10.5px;
+  opacity: 0.68;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Skill cards */
+.lf-skill-card {
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.32);
+  color: #e2e8f0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-shell:not(.workflow-dark) .lf-skill-card {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.lf-skill-card.is-disabled {
+  opacity: 0.56;
+}
+
+.lf-skill-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lf-skill-row strong {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.lf-skill-summary {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.78;
+}
+
+.lf-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.lf-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.lf-switch-track {
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.35);
+  transition: background 0.16s ease;
+  position: relative;
+}
+
+.lf-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.16s ease;
+}
+
+.lf-switch input:checked + .lf-switch-track {
+  background: #6366f1;
+}
+
+.lf-switch input:checked + .lf-switch-track::after {
+  transform: translateX(15px);
+}
+
+.lf-skill-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.lf-skill-editor textarea {
+  width: 100%;
+  min-height: 140px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.35);
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  padding: 7px;
+  resize: vertical;
+}
+
+.app-shell:not(.workflow-dark) .lf-skill-editor textarea {
+  background: #f8fafc;
+}
+
+/* Expanded User Modal */
+.lf-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(2, 6, 23, 0.68);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.lf-modal {
+  width: min(1420px, 95vw);
+  height: min(880px, 92vh);
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: #0f131a;
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.app-shell:not(.workflow-dark) .lf-modal {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.lf-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.lf-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  overflow: hidden;
+}
+
+.lf-swimlane-board {
+  overflow: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lf-swimlane-row {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  gap: 12px;
+  align-items: stretch;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(148, 163, 184, 0.04);
+  padding: 10px 12px;
+}
+
+.lf-swimlane-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+  padding-right: 10px;
+}
+
+.lf-swimlane-label strong {
+  font-size: 12.5px;
+}
+
+.lf-swimlane-label small {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.lf-swimlane-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.lf-swimlane-track .lf-step-card {
+  width: 240px;
+}
+
+.lf-detail-pane {
+  border-left: 1px solid rgba(148, 163, 184, 0.18);
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: rgba(15, 23, 42, 0.25);
+}
+
+.app-shell:not(.workflow-dark) .lf-detail-pane {
+  background: #ffffff;
+}
+
+.lf-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lf-detail-block h4 {
+  margin: 0;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.68;
+}
+
+.lf-detail-pre {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.app-shell:not(.workflow-dark) .lf-detail-pre {
+  background: #f1f5f9;
+}
+
+.lf-ref-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.lf-ref-thumb {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.3);
+  display: flex;
+  flex-direction: column;
+}
+
+.lf-ref-thumb img {
+  width: 100%;
+  height: 68px;
+  object-fit: cover;
+  display: block;
+}
+
+.lf-ref-thumb span {
+  padding: 4px 5px;
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ===== Developer Langfuse Console ===== */
+.lf-dev-console {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #0b0f17;
+  color: #e2e8f0;
+}
+
+.app-shell:not(.workflow-dark) .lf-dev-console {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.lf-dev-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.lf-dev-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(110px, 1fr));
+  gap: 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.lf-stat-card {
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(148, 163, 184, 0.05);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lf-stat-card span {
+  font-size: 11px;
+  opacity: 0.68;
+}
+
+.lf-stat-card strong {
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.lf-dev-config {
+  padding: 12px 20px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(99, 102, 241, 0.06);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(160px, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.lf-dev-config label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+.lf-dev-config input {
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.4);
+  color: inherit;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.app-shell:not(.workflow-dark) .lf-dev-config input {
+  background: #ffffff;
+}
+
+.lf-dev-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 320px 1fr 380px;
+  overflow: hidden;
+}
+
+.lf-dev-pane {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-dev-pane:last-child {
+  border-right: 0;
+}
+
+.lf-waterfall-row {
+  display: grid;
+  grid-template-columns: 200px 1fr 62px;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(148, 163, 184, 0.04);
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+}
+
+.lf-waterfall-row.is-selected,
+.lf-waterfall-row:hover {
+  border-color: rgba(129, 140, 248, 0.65);
+}
+
+.lf-waterfall-bar-track {
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  position: relative;
+  overflow: hidden;
+}
+
+.lf-waterfall-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 6px;
+  border-radius: 999px;
+  background: #6366f1;
+}
+
+.lf-waterfall-bar[data-lane='skill'] { background: #a855f7; }
+.lf-waterfall-bar[data-lane='tool'] { background: #3b82f6; }
+.lf-waterfall-bar[data-lane='generation'] { background: #10b981; }
+.lf-waterfall-bar[data-lane='qc'] { background: #f59e0b; }
+
+.lf-empty {
+  padding: 20px 12px;
+  text-align: center;
+  opacity: 0.65;
+  font-size: 12px;
+}
+
+@media (max-width: 1120px) {
+  .lf-dev-grid {
+    grid-template-columns: 260px 1fr;
+  }
+  .lf-modal-body {
+    grid-template-columns: 1fr;
+  }
+  .lf-dev-stats {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .lf-dev-config {
+    grid-template-columns: 1fr 1fr;
+  }
+}

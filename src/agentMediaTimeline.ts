@@ -144,7 +144,7 @@ export function groupAgentDeliverables(
         role: 'primary' as const,
         badge: '视频片段',
         title: info?.title || video.prompt.slice(0, 36) || '生成视频',
-        meta: [dur, video.resolution, video.model].filter(Boolean).join(' · ') || undefined,
+        meta: [dur, video.resolution, video.status !== 'failed' && video.model].filter(Boolean).join(' · ') || undefined,
         url: video.url,
         thumbnail: video.thumbnail,
         status: video.status,

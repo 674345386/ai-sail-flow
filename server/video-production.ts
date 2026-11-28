@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Asset, Project } from '../shared/domain';
 import { referenceSceneImages } from '../shared/agent-video-analysis';
+import { MINIMAX_DEFAULT_RESOLUTION, minimaxResolution } from '../shared/minimax-video';
 import { levelInfo } from '../shared/replication-levels';
 import { H3_MIN_SECONDS, OMNI_FLASH_12, OMNI_FLASH_12_SECONDS, PRODUCTION_SEGMENT_SECONDS, productionCompositionInput, productionVideoInput, videoProductionInput, type ProductionVideoInput, type VideoProductionPlan } from '../shared/video-production';
 import { prepareReferenceSceneFrame } from './media';
@@ -161,9 +162,9 @@ export async function startProductionVideo(project: Project, body: unknown, imag
   const aspectRatio = input.aspectRatio || (project.market.aspectRatio === '4:5' ? '9:16' : project.market.aspectRatio);
 
   if (provider === 'h3') {
-    if (input.resolution === '1080p') throw new TaskError(400, '默认制作流程的 H3 支持 480p 和 720p。');
     const targetDuration = editDuration ?? input.duration ?? 6;
-    const resolution = input.resolution || (['16:9', '9:16'].includes(aspectRatio) ? '720p' : '480p');
+    const resolution = minimaxResolution.safeParse(input.resolution ?? MINIMAX_DEFAULT_RESOLUTION);
+    if (!resolution.success) throw new TaskError(400, resolution.error.issues[0].message);
     let references = images;
     let referenceIds = input.referenceIds;
     if (source && video) {
@@ -179,7 +180,7 @@ export async function startProductionVideo(project: Project, body: unknown, imag
       stepId: input.stepId, requestKey: input.requestKey, prompt, ...(input.generateAudio === undefined ? {} : { generateAudio: input.generateAudio }),
       referenceIds, referenceVideoIds: input.referenceVideoIds, firstFrameId: input.firstFrameId, lastFrameId: input.lastFrameId,
       model: frames.length ? 'h3-video-frames' : input.model === 'h3-video-flex' && !input.referenceVideoIds.length ? input.model : 'h3-video',
-      duration: Math.max(H3_MIN_SECONDS, Math.ceil(targetDuration)), resolution, aspectRatio: source ? editRatio : aspectRatio,
+      duration: Math.max(H3_MIN_SECONDS, Math.ceil(targetDuration)), resolution: resolution.data, aspectRatio: source ? editRatio : aspectRatio,
     }, references, scope, { targetDuration, gridId });
   }
 
@@ -188,7 +189,10 @@ export async function startProductionVideo(project: Project, body: unknown, imag
   const modern = provider === OMNI_FLASH_12;
   const ratio = source && video?.width && video.height ? video.width >= video.height ? '16:9' : '9:16' : input.aspectRatio || (aspectRatio === '16:9' ? '16:9' : '9:16');
   if (ratio !== '16:9' && ratio !== '9:16') throw new TaskError(400, 'Omni 视频生成只支持 16:9 或 9:16。');
-  if (modern ? input.resolution && input.resolution !== '720p' : input.resolution === '480p') throw new TaskError(400, '当前 Omni Flash 1.2 制作流程使用 720p。');
+  const supportedResolutions = modern ? ['720p'] : ['720p', '1080p'];
+  if (input.resolution && !supportedResolutions.includes(input.resolution)) {
+    throw new TaskError(400, modern ? '当前 Omni Flash 1.2 制作流程使用 720p。' : 'Omni 视频清晰度仅支持 720p 或 1080p。');
+  }
   const resolution = !modern && input.resolution === '1080p' ? '1080p' : '720p';
   const duration = source ? undefined : input.duration ?? (provider === 'omni_flash_8s' ? 8 : 10);
   if (duration !== undefined && !(modern ? OMNI_FLASH_12_SECONDS : [provider === 'omni_flash_8s' ? 8 : 10]).some(seconds => duration === seconds)) throw new TaskError(400, '请选择该模型支持的生成时长。');

@@ -5,24 +5,126 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { ensureSystemSkills } from './system-skills';
 
+export type AgentProviderConfig = {
+  id: string;
+  custom: boolean;
+  key: string;
+  model: string;
+  effort: string;
+  baseUrl?: string;
+  apiKeyEnv: string;
+  catalog?: string;
+};
+
+export type CatalogModelEntry = {
+  model: string;
+  displayName?: string;
+  provider: string;
+  supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[];
+};
+
 // Codex owns the conversation, streaming and tools. Providers only supply
 // connection settings and, when needed, a model catalog for Codex.
 const id = process.env.SOP_AGENT_PROVIDER?.trim() || 'deepseek';
 if (!/^[a-zA-Z][\w-]{0,63}$/.test(id)) throw new Error('SOP_AGENT_PROVIDER 格式无效。');
 const custom = id !== 'codex';
 const deepSeekBaseUrl = 'https://api.deepseek.com';
-const baseUrl = process.env.SOP_AGENT_BASE_URL?.trim().replace(/\/+$/, '') || (id === 'deepseek' ? deepSeekBaseUrl : undefined);
+const defaultGeminiBaseUrl = 'https://maiai.ai/v1';
+const deepSeekCatalog = fileURLToPath(new URL('./providers/deepseek-models.json', import.meta.url));
+const geminiCatalog = fileURLToPath(new URL('./providers/gemini-models.json', import.meta.url));
 
-export const agentProvider = {
+function normalizeBaseUrl(value?: string) {
+  return value?.trim().replace(/\/+$/, '') || undefined;
+}
+
+const baseUrl = normalizeBaseUrl(process.env.SOP_AGENT_BASE_URL)
+  || (id === 'deepseek' ? deepSeekBaseUrl : id === 'gemini' ? normalizeBaseUrl(process.env.SOP_GEMINI_BASE_URL) || defaultGeminiBaseUrl : undefined);
+
+export const agentProvider: AgentProviderConfig = {
   id,
   custom,
   key: custom ? `${id}@${baseUrl || ''}` : id,
-  model: process.env.SOP_AGENT_MODEL?.trim() || (id === 'deepseek' ? DEFAULT_AGENT_MODEL : 'gpt-6.1-terra'),
+  model: process.env.SOP_AGENT_MODEL?.trim() || (id === 'deepseek' ? DEFAULT_AGENT_MODEL : id === 'gemini' ? 'gemini-4-hydrogen' : 'gpt-6.1-terra'),
   effort: process.env.SOP_AGENT_EFFORT?.trim() || DEFAULT_AGENT_EFFORT,
   baseUrl,
-  apiKeyEnv: process.env.SOP_AGENT_API_KEY_ENV?.trim() || (id === 'deepseek' ? 'DEEPSEEK_API_KEY' : 'SOP_AGENT_API_KEY'),
-  catalog: process.env.SOP_AGENT_MODEL_CATALOG?.trim() || (id === 'deepseek' ? fileURLToPath(new URL('./providers/deepseek-models.json', import.meta.url)) : undefined),
+  apiKeyEnv: process.env.SOP_AGENT_API_KEY_ENV?.trim() || (id === 'deepseek' ? 'DEEPSEEK_API_KEY' : id === 'gemini' ? 'GEMINI_API_KEY' : 'SOP_AGENT_API_KEY'),
+  catalog: process.env.SOP_AGENT_MODEL_CATALOG?.trim() || (id === 'deepseek' ? deepSeekCatalog : id === 'gemini' ? geminiCatalog : undefined),
 };
+
+function buildGeminiProvider(): AgentProviderConfig | undefined {
+  const apiKeyEnv = process.env.SOP_GEMINI_API_KEY_ENV?.trim() || 'GEMINI_API_KEY';
+  if (!process.env[apiKeyEnv]?.trim()) return undefined;
+  const geminiBaseUrl = normalizeBaseUrl(process.env.SOP_GEMINI_BASE_URL) || defaultGeminiBaseUrl;
+  return {
+    id: 'gemini',
+    custom: true,
+    key: `gemini@${geminiBaseUrl}`,
+    model: process.env.SOP_GEMINI_MODEL?.trim() || 'gemini-4-hydrogen',
+    effort: process.env.SOP_AGENT_EFFORT?.trim() || DEFAULT_AGENT_EFFORT,
+    baseUrl: geminiBaseUrl,
+    apiKeyEnv,
+    catalog: process.env.SOP_GEMINI_MODEL_CATALOG?.trim() || geminiCatalog,
+  };
+}
+
+export function availableAgentProviders(): AgentProviderConfig[] {
+  const providers: AgentProviderConfig[] = [agentProvider];
+  if (agentProvider.id !== 'gemini') {
+    const gemini = buildGeminiProvider();
+    if (gemini) providers.push(gemini);
+  }
+  return providers;
+}
+
+export function agentProviderForKey(key?: string): AgentProviderConfig | undefined {
+  if (!key) return undefined;
+  return availableAgentProviders().find(provider => provider.key === key || provider.id === key);
+}
+
+export function agentProviderForModel(model?: string): AgentProviderConfig {
+  const trimmed = model?.trim();
+  if (!trimmed) return agentProvider;
+  const providers = availableAgentProviders();
+  for (const provider of providers) {
+    if (catalogModelsForProvider(provider).some(entry => entry.model === trimmed)) return provider;
+  }
+  if (/^gemini[-_]/i.test(trimmed)) {
+    const gemini = providers.find(provider => provider.id === 'gemini');
+    if (gemini) return gemini;
+  }
+  return agentProvider;
+}
+
+const catalogCache = new Map<string, CatalogModelEntry[]>();
+export function catalogModelsForProvider(provider: AgentProviderConfig): CatalogModelEntry[] {
+  if (!provider.catalog) return [];
+  const cacheKey = `${provider.id}:${provider.catalog}`;
+  const cached = catalogCache.get(cacheKey);
+  if (cached) return cached;
+  try {
+    const raw = JSON.parse(fs.readFileSync(provider.catalog, 'utf8')) as {
+      models?: {
+        slug?: string;
+        display_name?: string;
+        supported_reasoning_levels?: { effort?: string; description?: string }[];
+      }[];
+    };
+    const entries: CatalogModelEntry[] = (raw.models || [])
+      .filter((item): item is { slug: string; display_name?: string; supported_reasoning_levels?: { effort?: string; description?: string }[] } => typeof item.slug === 'string' && !!item.slug.trim())
+      .map(item => ({
+        model: item.slug,
+        displayName: item.display_name || item.slug,
+        provider: provider.id,
+        supportedReasoningEfforts: (item.supported_reasoning_levels || [])
+          .filter((level): level is { effort: string; description?: string } => typeof level.effort === 'string' && !!level.effort.trim())
+          .map(level => ({ reasoningEffort: level.effort, description: level.description })),
+      }));
+    catalogCache.set(cacheKey, entries);
+    return entries;
+  } catch {
+    return [];
+  }
+}
 
 export const agentSandbox = accountWorkspacesEnabled ? 'read-only' : 'danger-full-access';
 export const agentSandboxPolicy = accountWorkspacesEnabled ? { type: 'readOnly', networkAccess: false } : { type: 'dangerFullAccess' };
@@ -39,30 +141,30 @@ export function agentCodexHome(dataDirectory: string) {
   return directory;
 }
 
-export function agentProviderArgs(): string[] {
-  const config: Record<string, string | boolean> = { model: agentProvider.model, model_reasoning_effort: agentProvider.effort };
-  if (custom) {
-    if (!baseUrl) throw new Error('自定义 Agent provider 需要配置 SOP_AGENT_BASE_URL。');
-    if (!process.env[agentProvider.apiKeyEnv]?.trim()) throw new Error(`请在服务端配置 ${agentProvider.apiKeyEnv}。`);
+export function agentProviderArgs(provider: AgentProviderConfig = agentProvider, model = provider.model, effort = provider.effort): string[] {
+  const config: Record<string, string | boolean> = { model, model_reasoning_effort: effort };
+  if (provider.custom) {
+    if (!provider.baseUrl) throw new Error(`自定义 Agent provider (${provider.id}) 需要配置 baseUrl。`);
+    if (!process.env[provider.apiKeyEnv]?.trim()) throw new Error(`请在服务端配置 ${provider.apiKeyEnv}。`);
     // Prefix avoids collisions with Codex's reserved built-in provider IDs.
-    const providerId = `sop_${id}`;
+    const providerId = `sop_${provider.id}`;
     Object.assign(config, {
       model_provider: providerId,
-      [`model_providers.${providerId}.name`]: id,
-      [`model_providers.${providerId}.base_url`]: baseUrl,
-      [`model_providers.${providerId}.env_key`]: agentProvider.apiKeyEnv,
+      [`model_providers.${providerId}.name`]: provider.id,
+      [`model_providers.${providerId}.base_url`]: provider.baseUrl,
+      [`model_providers.${providerId}.env_key`]: provider.apiKeyEnv,
       [`model_providers.${providerId}.wire_api`]: 'responses',
       [`model_providers.${providerId}.requires_openai_auth`]: false,
       [`model_providers.${providerId}.supports_websockets`]: false,
     });
-    if (id === 'deepseek' && baseUrl === deepSeekBaseUrl) {
+    if (provider.id === 'deepseek' && provider.baseUrl === deepSeekBaseUrl) {
       const searchEnabled = process.env.SOP_AGENT_WEB_SEARCH_ENABLED?.trim() !== 'false';
       config.web_search = searchEnabled ? 'live' : 'disabled';
       config['features.standalone_web_search'] = searchEnabled;
       config[`model_providers.${providerId}.supports_standalone_web_search`] = true;
     }
   }
-  if (agentProvider.catalog) config.model_catalog_json = agentProvider.catalog;
+  if (provider.catalog) config.model_catalog_json = provider.catalog;
   // Passed directly to spawn, never through a shell; credentials stay in env.
   if (accountWorkspacesEnabled) {
     for (const feature of ['shell_tool', 'unified_exec', 'code_mode', 'apply_patch_freeform', 'skill_mcp_dependency_install']) config[`features.${feature}`] = false;

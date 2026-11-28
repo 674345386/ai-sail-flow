@@ -2,7 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import type { GeneratedVideo, Job, Project } from '../shared/domain';
-import { MINIMAX_MODELS, MINIMAX_RATIOS, MINIMAX_RESOLUTIONS, minimaxVideoInput, minimaxVideoNeedsReconciliation, type MinimaxAssetInput, type MinimaxVideoInput, type MinimaxGenerationDetails } from '../shared/minimax-video';
+import { MINIMAX_DEFAULT_RESOLUTION, MINIMAX_MODELS, MINIMAX_RATIOS, MINIMAX_RESOLUTIONS, minimaxVideoInput, minimaxVideoNeedsReconciliation, type MinimaxAssetInput, type MinimaxVideoInput, type MinimaxGenerationDetails } from '../shared/minimax-video';
 import { MinimaxError, MinimaxTaskError, MinimaxH3Client, minimaxStatus, type MinimaxTask } from './minimax-h3';
 import { getProject, listProjects, saveProject } from './store';
 import { accountWorkspacesEnabled, withWorkspaceAccount, workspaceAccounts, workspaceUploadPath } from './workspace-storage';
@@ -36,7 +36,7 @@ export async function getMinimaxVideoDetails(project: Project, videoId: string):
   return updated.generatedVideos.find(item => item.id === videoId)!;
 }
 export function minimaxVideoStatus() {
-  return { ...minimaxStatus(), tool: 'generate_minimax_video', models: MINIMAX_MODELS, supportedAspectRatios: MINIMAX_RATIOS, supportedResolutions: MINIMAX_RESOLUTIONS, defaultDuration: 6, defaultResolution: '768p', maxReferenceImages: 9 };
+  return { ...minimaxStatus(), tool: 'generate_minimax_video', models: MINIMAX_MODELS, supportedAspectRatios: MINIMAX_RATIOS, supportedResolutions: MINIMAX_RESOLUTIONS, defaultDuration: 6, defaultResolution: MINIMAX_DEFAULT_RESOLUTION, maxReferenceImages: 9 };
 }
 function available(project: Project, recoveringVideoId?: string) {
   if (project.archivedAt) throw new MinimaxError(409, '请先恢复已归档创意。');
@@ -124,7 +124,13 @@ export function startMinimaxVideo(project: Project, body: unknown, extraImages: 
   // A caller may hold a snapshot from before another request was accepted.
   project = getProject(project.id) || project;
   if (project.archivedAt) throw new MinimaxError(409, '请先恢复已归档创意。');
-  const supplied = minimaxVideoInput.parse(body);
+  const normalizedBody = body && typeof body === 'object' && !Array.isArray(body) && typeof (body as Record<string, unknown>).duration === 'string'
+    ? (() => {
+        const match = /^\s*(\d+)\s*(?:s|sec|秒)?\s*$/i.exec(String((body as Record<string, unknown>).duration));
+        return match ? { ...(body as Record<string, unknown>), duration: Number(match[1]) } : body;
+      })()
+    : body;
+  const supplied = minimaxVideoInput.parse(normalizedBody);
   const input = minimaxVideoInput.parse({ ...supplied, aspectRatio: supplied.aspectRatio || (MINIMAX_RATIOS.includes(project.market.aspectRatio as typeof MINIMAX_RATIOS[number]) ? project.market.aspectRatio : '9:16') });
   const { requestKey: suppliedKey, ...parameters } = input;
   const requestFingerprint = createHash('sha256').update(JSON.stringify(clip ? [parameters, clip] : parameters)).digest('hex');

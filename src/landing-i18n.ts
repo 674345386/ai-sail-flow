@@ -30,8 +30,8 @@ const zh = {
         prompt: '我想创作一支品牌广告。请先和我确认产品、目标受众、核心卖点和视觉风格，再帮我构思开场、文案与分镜。',
       },
       ugc: {
-        label: 'UGC 内容', title: ['把产品，', '放进生活的故事。'],
-        description: '开箱、体验、日常种草。用贴近生活的视角讲产品，让每一个使用瞬间，都成为值得分享的内容。',
+        label: 'UGC 内容', title: ['一口尝鲜，', '反应有戏。'],
+        description: '一对情侣用手机记录螺蛳粉试吃。从碗里的特写到第一口的反应，把一次探店拍成有现场感的 Vlog。',
         workflow: '创作者内容', steps: ['生活场景', '体验脚本', '内容创作'], action: '创作 UGC 视频',
         prompt: '我想创作一支 UGC 风格的产品体验视频。请先和我确认产品、受众与生活场景，再一起构思自然的开箱、使用体验或种草脚本及分镜。',
       },
@@ -154,8 +154,8 @@ const en: LandingMessages = {
         prompt: 'I want to create a brand ad. First help me define the product, audience, key selling point, and visual style. Then work with me on the hook, copy, and storyboard.',
       },
       ugc: {
-        label: 'UGC', title: ['Real-life moments.', 'Stories to share.'],
-        description: 'Unbox it. Try it. Make it part of the day. Bring products into everyday stories with a personal, creator-style perspective.',
+        label: 'UGC', title: ['First bites.', 'Candid reactions.'],
+        description: 'A couple films themselves trying luosifen at a restaurant. Food close-ups and first-bite reactions turn a meal into a creator-style vlog.',
         workflow: 'Creator content', steps: ['Everyday scene', 'Script', 'Create'], action: 'Create a UGC video',
         prompt: 'I want to create a UGC-style product video. First help me define the product, audience, and everyday setting. Then work with me on a natural unboxing, hands-on experience, or recommendation script and storyboard.',
       },

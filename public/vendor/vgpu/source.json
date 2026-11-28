@@ -4,7 +4,7 @@
   "license": "MIT",
   "snapshot": "2026-11-12",
   "moduleCount": 62,
-  "bundleSha256": "290b01e3210a7ec6330a25175effaa8f444758c54493dfa25dc5ee1aff0fd201",
+  "bundleSha256": "c02e67016b4d6cef2eacbf1b2714651d3764874fe1361471383603d61ca3d151",
   "chunks": [
     "0u4us7-xn0ffs.js",
     "10a246z7u6pam.js",
@@ -17,5 +17,6 @@
     "3r39qpblc-b0u.js",
     "44f3l30fby3kr.js"
   ],
-  "adaptation": "Original WebGPU renderer entry exposed independently of the Next.js component; dark pipeline and adaptive quality retained."
+  "adaptation": "Original WebGPU renderer entry exposed independently of the Next.js component; dark pipeline and adaptive quality retained. Optional fixed camera and scripted lamp aim added for local previews. Polygon glass and independent beam paths added as optional optical scenes. Interactive orbit, custom illumination and a curved cylinder profile added for previews.",
+  "snapshotBundleSha256": "290b01e3210a7ec6330a25175effaa8f444758c54493dfa25dc5ee1aff0fd201"
 }

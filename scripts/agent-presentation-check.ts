@@ -9,6 +9,8 @@ import { groupAgentDeliverables, groupAgentMedia } from '../src/agentMediaTimeli
 import { collectAgentArtifacts } from '../src/intelligent-ui/AgentArtifacts';
 import { AgentChatDeliverables } from '../src/intelligent-ui/AgentChatDeliverables';
 import { AgentConversationText } from '../src/intelligent-ui/AgentConversationText';
+import { AgentMessageAttachments } from '../src/AgentMessageAttachments';
+import { MediaPreviewDialog } from '../src/MediaPreviewDialog';
 import { SandboxedHtml } from '../src/intelligent-ui/components/html-view';
 import { isValidIntelligentUIProgram } from '../src/intelligent-ui/library';
 
@@ -68,6 +70,15 @@ const imageDeliverableMarkup = renderToStaticMarkup(createElement(AgentChatDeliv
 }));
 const imageBadge = imageDeliverableMarkup.match(/<span class="iua-deliv-badge is-primary">(.*?)<\/span>/)?.[1];
 assert.match(imageBadge ?? '', /\blucide-image\b.*图像产物/, 'the image deliverable badge uses the image icon');
+const attachment = { id: 'reference-video', name: '参考视频', url: '/media/reference.mp4', thumbnail: '/media/reference-cover.jpg' };
+const attachmentMarkup = renderToStaticMarkup(createElement(AgentMessageAttachments, { message: { ...messages[0], videos: [attachment] } }));
+assert.match(attachmentMarkup, /<button[^>]*aria-label="放大播放 参考视频"[^>]*aria-haspopup="dialog"/);
+assert.match(attachmentMarkup, /<img[^>]*src="\/media\/reference-cover.jpg"/);
+const videoPreviewMarkup = renderToStaticMarkup(createElement(MediaPreviewDialog, {
+  media: { kind: 'video', title: attachment.name, url: attachment.url, poster: attachment.thumbnail }, autoPlay: true, onClose() {},
+}));
+assert.match(videoPreviewMarkup, /<video[^>]*src="\/media\/reference.mp4"[^>]*controls=""/);
+assert.match(videoPreviewMarkup, /aria-label="关闭素材预览"/);
 const { mediaByMessage, imageUrlsByMessage } = groupAgentMedia(messages, generatedImages, []);
 assert.deepEqual(mediaByMessage.get('result')?.map(item => item.value.url), [firstImage, secondImage], 'each distinct image keeps its artifact preview');
 const renderReply = (index: number) => renderToStaticMarkup(createElement(AgentConversationText, {

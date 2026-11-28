@@ -70,7 +70,7 @@ export async function extractArtifactQualityFrames(graph: ExperimentGraph | unde
     const framePath = workspaceUploadPath(frameFilename);
     await exec(
       'ffmpeg',
-      ['-nostdin', '-y', '-v', 'error', '-ss', time.toFixed(3), '-i', fullPath, '-frames:v', '1', '-q:v', '3', '-vf', 'scale=768:-2', framePath],
+      ['-nostdin', '-y', '-v', 'error', '-ss', time.toFixed(3), '-i', fullPath, '-frames:v', '1', '-q:v', '2', '-vf', 'scale=1024:-2:flags=lanczos', framePath],
       { timeout: 25_000 },
     );
     const buffer = await readFile(framePath);

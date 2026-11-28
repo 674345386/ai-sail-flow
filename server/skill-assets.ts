@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import JSZip from 'jszip';
 import type { Project } from '../shared/domain';
+import { AGENT_FAILURE_MESSAGE } from '../shared/intelligent-ui';
 import { activeExperimentMethod, emptyExperiment, normalizeExperimentGraph, ExperimentError, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
 import { evaluationProtocol, reproducibilityInterval, snapshotHasOutput, type EvaluationInput, type SkillAsset, type SkillAssetDetail, type SkillAssetSummary, type SkillReference, type SkillRelease, type SkillSelection, type SkillSnapshot, type VerificationJob } from '../shared/skill-assets';
 import { dataDir, uploadDir } from './store';
@@ -63,7 +64,8 @@ export function listSkillAssets(owner: string, scope = 'public') {
 }
 export function skillAssetDetail(id: string, owner: string, releaseId?: string): SkillAssetDetail {
   const asset = getSkillAsset(id, owner), release = skillRelease(asset, releaseId);
-  const job = asset.jobs.filter(job => job.releaseId === release.id).at(-1);
+  const latestJob = asset.jobs.filter(job => job.releaseId === release.id).at(-1);
+  const job = latestJob?.error ? { ...latestJob, error: AGENT_FAILURE_MESSAGE } : latestJob;
   return { ...skillAssetSummary(asset, owner, release.id), claims: asset.claims, release, reports: asset.reports.filter(report => report.releaseId === release.id), job, canStop: job?.status === 'running' && job.requestedBy === owner, upstream: asset.upstream, protocol: evaluationProtocol };
 }
 export function favoriteSkill(id: string, owner: string, releaseId: string, saved: boolean) {

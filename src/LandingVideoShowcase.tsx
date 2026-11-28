@@ -4,6 +4,8 @@ import { useDict } from './i18n';
 import './landing-video-showcase.css';
 
 const examples = [
+  { id: 'commercial-en-v4', duration: '1:43' },
+  { id: 'scenic-aerial-bloom', duration: '1:13' },
   { id: 'travel-vlog', duration: '0:10' },
   { id: 'motion-graphics', duration: '1:13' },
   { id: 'fashion-ad', duration: '0:10' },
@@ -17,6 +19,8 @@ const copy = {
     title: '创作示例', hint: '点击查看完整作品', pause: '暂停轮播', resume: '继续轮播',
     watch: '播放完整视频', close: '关闭播放器', muted: '静音预览', unsupported: '浏览器无法播放此视频。',
     examples: {
+      'commercial-en-v4': { title: '未来科技宣传片', detail: '电影感剪辑 · 品牌叙事' },
+      'scenic-aerial-bloom': { title: '航拍风光', detail: '雪山、沙丘与海岸 · 从黑白到彩色' },
       'travel-vlog': { title: '旅行生活 Vlog', detail: '实景叙事 · 氛围剪辑' },
       'motion-graphics': { title: '程序化动效演示', detail: '动态图形 · 视觉特效' },
       'fashion-ad': { title: '时尚创意广告', detail: '服饰展示 · 创意转场' },
@@ -26,6 +30,8 @@ const copy = {
     title: 'Creative examples', hint: 'Click to watch the full video', pause: 'Pause carousel', resume: 'Resume carousel',
     watch: 'Play full video', close: 'Close player', muted: 'Muted preview', unsupported: 'Your browser cannot play this video.',
     examples: {
+      'commercial-en-v4': { title: 'Future technology commercial', detail: 'Cinematic editing · Brand storytelling' },
+      'scenic-aerial-bloom': { title: 'Aerial landscapes', detail: 'Mountains, dunes & coasts · From monochrome to color' },
       'travel-vlog': { title: 'Travel & lifestyle vlog', detail: 'Visual storytelling · Atmosphere' },
       'motion-graphics': { title: 'Procedural motion graphics', detail: 'Motion design · Visual effects' },
       'fashion-ad': { title: 'Creative fashion ad', detail: 'Fashion showcase · Creative transitions' },

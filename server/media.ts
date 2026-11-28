@@ -72,8 +72,8 @@ export async function ensureMediaThumbnail(filename: string, duration?: number) 
 export async function prepareVideoEditSource(filename: string, start: number, end: number, target: string) {
   await exec('ffmpeg', ['-nostdin', '-y', '-v', 'error', '-protocol_whitelist', 'file,pipe',
     '-ss', start.toFixed(6), '-i', workspaceUploadPath(filename), '-t', (end - start).toFixed(6), '-map', '0:V:0', '-map', '0:a:0?',
-    '-vf', "scale='if(gte(iw,ih),min(1280,iw),min(720,iw))':'if(gte(iw,ih),min(720,ih),min(1280,ih))':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-movflags', '+faststart', workspaceUploadPath(target)],
+    '-vf', "scale='if(gte(iw,ih),min(1280,iw),min(720,iw))':'if(gte(iw,ih),min(720,ih),min(1280,ih))':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1",
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-movflags', '+faststart', workspaceUploadPath(target)],
   { timeout: 180_000, maxBuffer: 1024 * 1024 });
 }
 
@@ -155,7 +155,7 @@ function writeReferenceFrame(source: string, at: number, end: number, maxSize: n
   return exec('ffmpeg', ['-nostdin', '-y', '-v', 'error', '-protocol_whitelist', 'file,pipe',
     '-ss', at.toFixed(6), '-i', source, '-t', (end - at).toFixed(6),
     '-map', '0:V:0', '-frames:v', '1', '-vf', `scale=${maxSize}:${maxSize}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`,
-    '-q:v', '3', '-threads', '2', output], { timeout: 30000, maxBuffer: 1024 * 1024 });
+    '-q:v', '2', '-threads', '2', output], { timeout: 30000, maxBuffer: 1024 * 1024 });
 }
 
 export async function extractReferenceDetails(filename: string, times: number[], end: number) {
@@ -186,13 +186,14 @@ export async function prepareReferenceSceneFrame(video: Asset, scene: { start: n
   await mediaSlot();
   try {
     for (const at of new Set([scene.frameAt, scene.start])) {
-      const key = createHash('sha256').update(JSON.stringify([video.filename, at, scene.end])).digest('hex').slice(0, 24);
+      const maxSize = 1280;
+      const key = createHash('sha256').update(JSON.stringify([video.filename, at, scene.end, maxSize])).digest('hex').slice(0, 24);
       const filename = `reference-scene-${key}.jpg`;
       const output = workspaceUploadPath(filename);
       if (!await exists(output)) {
         const temporary = `${output}.${randomUUID()}.part.jpg`;
         try {
-          await writeReferenceFrame(source, at, scene.end, 640, temporary);
+          await writeReferenceFrame(source, at, scene.end, maxSize, temporary);
           if (!await exists(temporary)) continue;
           await fs.rename(temporary, output);
         } finally { await fs.unlink(temporary).catch(() => {}); }

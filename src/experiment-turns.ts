@@ -1,4 +1,5 @@
 import type { Project } from '../shared/domain';
+import { minimaxVideoRecoverable, VIDEO_STATUS_UNCONFIRMED } from '../shared/minimax-video';
 import { activeExperimentMethod, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentRun } from '../shared/experiment';
 import type { WorkbenchSource } from './ExperimentPlans';
 import { canvasNodeRatio, canvasOutputKind } from './experiment-canvas-model';
@@ -42,6 +43,7 @@ function isAutoRetryAttempt(
 /** View instances only. Nothing here is written back as a project node or media file. */
 export function executionTurnCanvas(graph: ExperimentGraph, project: Project, sources: WorkbenchSource[], natural: Record<string, number> = {}, saved: Record<string, TurnPosition> = {}) {
   const byId = new Map(graph.nodes.map(node => [node.id, node]));
+  const unconfirmedVideos = new Set(project.generatedVideos.filter(minimaxVideoRecoverable).map(video => video.id));
   const items: TurnCanvasItem[] = [], turns: CanvasTurn[] = [], edges: { id: string; source: string; target: string; animated: boolean; dashed?: boolean }[] = [];
   const counts = new Map<string, number>();
   let y = 120;
@@ -79,7 +81,13 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
       if (existing) addInput(existing, 'reference', existing.id);
       else addInput({ id: sourceId, sourceId, kind: 'asset', title: source?.title || '参考素材不可用', url: source?.url, mediaType: source?.mediaType, status: source ? 'completed' : 'stale', content: '', prompt: '', method: '', description: '', inputs: [], position: { x: 0, y: 0 }, revision: 1, inputRevisions: {} }, 'reference');
     }
-    for (const id of method.inputs) { const input = byId.get(id); if (input) addInput(input, 'upstream', id); }
+    for (const id of method.inputs) {
+      const input = byId.get(id);
+      if (!input) continue;
+      // Only show media nodes in turn view when they are actual model references (referenceIds).
+      if (input.mediaType === 'image' || input.mediaType === 'video') continue;
+      addInput(input, 'upstream', id);
+    }
     const add = (item: ExperimentNode, role: TurnCanvasItem['role'], id: string, x: number, top: number, canonicalId?: string, inputKind?: 'reference' | 'upstream') => {
       const override = saved[id];
       const ratio = override?.ratio || canvasNodeRatio(item, graph, project, natural[id] || natural[item.sourceId || item.id]);
@@ -93,16 +101,23 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
       items.push(entry); turn.nodeIds.push(id);
       return { entry, height: media ? width / ratio + 78 : 296 };
     };
-    const runStateText = !run ? '待执行' : run.status === 'running' ? '执行中' : run.status === 'failed' ? '执行失败' : '已执行';
+    const failedOutputs = attempt.outputs.filter(output => output.status === 'failed');
+    const awaitingConfirmation = failedOutputs.length > 0 && failedOutputs.every(output => output.sourceId && unconfirmedVideos.has(output.sourceId));
+    const runStateText = !run ? '待执行' : run.status === 'running' ? '执行中' : run.status === 'failed' ? awaitingConfirmation ? VIDEO_STATUS_UNCONFIRMED : '执行失败' : '已执行';
     const retryText = retryAttempt ? ` · 系统自动重试（第 ${retryAttempt} 次，承接 Turn ${retryOfTurnIndex}）` : '';
-    const refCount = inputs.filter(item => item.inputKind === 'reference').length;
-    const upstreamCount = inputs.length - refCount;
-    const inputSummary = refCount > 0 && upstreamCount > 0
-      ? `${refCount} 张参考图 · ${upstreamCount} 个上游输入`
-      : refCount > 0
-        ? `${refCount} 张参考图`
-        : `${inputs.length} 个输入`;
-    const heading: ExperimentNode = { ...step, title: `Turn ${turn.index} · ${step.title}`, description: `${inputSummary} → ${attempt.outputs.length || 1} 个输出 · ${runStateText}${retryText}`, content: method.model || method.title, inputs: [], position: { x: 0, y }, status: run?.status || step.status };
+    const refItems = inputs.filter(item => item.inputKind === 'reference');
+    const refVideoCount = refItems.filter(item => item.item.mediaType === 'video').length;
+    const refImageCount = refItems.length - refVideoCount;
+    const upstreamCount = inputs.length - refItems.length;
+    const refSummary = [refImageCount > 0 && `${refImageCount} 张参考图`, refVideoCount > 0 && `${refVideoCount} 条参考视频`].filter(Boolean).join(' · ');
+    const inputSummary = refSummary && upstreamCount > 0
+      ? `${refSummary} · ${upstreamCount} 个上游输入`
+      : refSummary
+        ? refSummary
+        : inputs.length > 0
+          ? `${inputs.length} 个输入`
+          : '纯文本生成';
+    const heading: ExperimentNode = { ...step, title: `Turn ${turn.index} · ${step.title}`, description: `${inputSummary} → ${attempt.outputs.length || 1} 个输出 · ${runStateText}${retryText}`, content: run?.status === 'failed' ? '' : method.model || method.title, inputs: [], position: { x: 0, y }, status: run?.status || step.status };
     const header = add(heading, 'heading', `${turnId}:heading`, 0, y - 108, step.id);
     header.entry.width = 1200;
     let inputBottom = y, outputBottom = y;
@@ -113,12 +128,13 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
       const added = add(input.item, 'input', `${turnId}:input:${input.item.sourceId || input.item.id}`, column * 300, inputBottoms[column], input.canonicalId, input.inputKind);
       inputEntries.push({ id: added.entry.id, inputKind: input.inputKind }); inputBottoms[column] += added.height + 30; inputBottom = Math.max(...inputBottoms);
     });
-    const outputs = attempt.outputs.length ? attempt.outputs : [{ ...step, kind: 'artifact' as const, title: `输出 · ${step.title}`, content: '', prompt: '', method: '', mediaType: canvasOutputKind(graph, step), inputs: [step.id], sourceId: undefined, url: undefined, runId: undefined }];
+    const outputs = attempt.outputs.length ? attempt.outputs : [{ ...step, kind: 'artifact' as const, status: run?.status || step.status, title: `输出 · ${step.title}`, content: '', prompt: '', method: '', mediaType: canvasOutputKind(graph, step), inputs: [step.id], sourceId: undefined, url: undefined, runId: undefined }];
     // Outputs use a compact grid; source nodes never have to connect across turns.
+    const outputStartX = inputs.length === 0 ? 0 : inputColumns === 2 ? 720 : 420;
     const columnBottoms = [y, y, y];
     outputs.forEach((output, index) => {
       const column = index % 3;
-      const added = add(output, 'output', `${turnId}:output:${index}`, (inputColumns === 2 ? 720 : 420) + column * 330, columnBottoms[column], byId.has(output.id) ? output.id : undefined);
+      const added = add(output, 'output', `${turnId}:output:${index}`, outputStartX + column * 330, columnBottoms[column], byId.has(output.id) ? output.id : undefined);
       columnBottoms[column] += added.height + 30;
       outputBottom = Math.max(outputBottom, columnBottoms[column]);
       for (const inputEntry of inputEntries) edges.push({ id: `${inputEntry.id}->${added.entry.id}`, source: inputEntry.id, target: added.entry.id, animated: run?.status === 'running' || output.status === 'running', dashed: inputEntry.inputKind === 'upstream' });

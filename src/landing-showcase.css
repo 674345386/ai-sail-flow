@@ -60,6 +60,12 @@
 .scenes-stage ::selection { background: #e0e6dc; color: #171d1b; }
 @keyframes scene-change { from { opacity: .65; filter: blur(3px); transform: translateY(7px); } to { opacity: 1; filter: blur(0); transform: none; } }
 
+@media (min-width: 761px) {
+  .scenes-stage[data-scene="ugc"] .scenes-media { left: 42%; }
+  .scenes-stage[data-scene="ugc"] .scenes-scrim {
+    background: linear-gradient(90deg, #171d1b 0 42%, #171d1b00 64%), linear-gradient(0deg, #10161380, #10161300 35%);
+  }
+}
 @media (min-width: 1600px) {
   .scenes-stage { min-height: 600px; }
   .scenes-description { font-size: 16px; }

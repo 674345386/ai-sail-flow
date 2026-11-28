@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>顶部栏空间压缩 · 3 种布局示范对比</title>
+  <style>
+    :root {
+      --sidebar-bg: #202124;
+      --sidebar-ink: #e5e7eb;
+      --sidebar-muted: #9ca3af;
+      --bg: #ffffff;
+      --surface: #f7f8fa;
+      --line: #e5e7eb;
+      --ink: #111827;
+      --muted: #6b7280;
+      --pill: #f3f4f6;
+      --dot: rgba(17, 24, 39, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", sans-serif;
+      background: #111318;
+      color: #f3f4f6;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 顶部方案切换控台 */
+    .demo-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 12px 22px;
+      background: #171920;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .demo-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .demo-bar h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .demo-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: #0e1015;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .demo-tabs button {
+      height: 30px;
+      padding: 0 13px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: #9ca3af;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .demo-tabs button:hover { color: #f3f4f6; }
+    .demo-tabs button.is-active {
+      background: #f3f4f6;
+      color: #111827;
+      font-weight: 600;
+    }
+
+    .metric-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #6ee7b7;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .metric-pill.is-base {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+    }
+
+    .demo-note {
+      padding: 9px 22px;
+      background: #13151b;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 12.5px;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .demo-note strong { color: #ffffff; }
+
+    /* 仿真应用窗口容器 */
+    .stage-wrap {
+      flex: 1;
+      padding: 18px 22px 24px;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      min-height: 0;
+    }
+
+    .app-frame {
+      width: 100%;
+      max-width: 1380px;
+      height: calc(100vh - 142px);
+      min-height: 540px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+      display: grid;
+      grid-template-columns: 186px minmax(0, 1fr);
+    }
+
+    /* 左侧深色侧边栏 */
+    .app-sidebar {
+      background: var(--sidebar-bg);
+      color: var(--sidebar-ink);
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-right: 1px solid #2c2e33;
+      user-select: none;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 2px 4px 6px;
+      font-family: Georgia, serif;
+    }
+
+    .new-session {
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f3f4f6;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .side-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 12px;
+      color: #d1d5db;
+    }
+
+    .side-nav div {
+      padding: 7px 8px;
+      border-radius: 6px;
+    }
+
+    .side-section {
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--sidebar-muted);
+      padding: 0 8px;
+    }
+
+    .side-item-active {
+      background: rgba(255, 255, 255, 0.09);
+      color: #fff;
+      font-weight: 500;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* 右侧主区 */
+    .app-main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: #fff;
+    }
+
+    /* 全局顶栏 */
+    .global-header {
+      height: 46px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      color: var(--muted);
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .breadcrumb strong { color: var(--ink); font-weight: 600; }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex: none;
+    }
+
+    .h-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 29px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .h-btn.is-dark {
+      background: #18181b;
+      border-color: #18181b;
+      color: #fff;
+    }
+
+    .h-btn .badge {
+      padding: 0 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.16);
+      font-size: 11px;
+    }
+
+    /* 工作区左右分栏 */
+    .workspace-split {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 350px minmax(0, 1fr);
+      min-height: 0;
+    }
+
+    .chat-pane {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--line);
+      min-height: 0;
+      background: #fff;
+    }
+
+    .right-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: #fff;
+      position: relative;
+    }
+
+    /* 通用小组件 */
+    .agent-orb {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #111;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      flex: none;
+    }
+
+    .agent-orb i {
+      display: block;
+      width: 2.5px;
+      height: 7px;
+      border-radius: 2px;
+      background: #fff;
+      transform: rotate(10deg);
+    }
+
+    .agent-orb.is-lg { width: 32px; height: 32px; gap: 4px; }
+    .agent-orb.is-lg i { width: 3.5px; height: 10px; }
+
+    .status-chip {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--pill);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    .seg button {
+      height: 24px;
+      padding: 0 9px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .seg button.is-active {
+      background: #fff;
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+    }
+
+    .sub-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .sub-seg button {
+      height: 26px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .sub-seg button.is-active {
+      background: var(--pill);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .icon-btn:hover { background: var(--pill); color: var(--ink); }
+
+    /* 对话区空状态与底部输入框 */
+    .chat-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 13px;
+      padding: 20px;
+    }
+
+    .chat-composer {
+      margin: 0 14px 14px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .chat-composer-placeholder {
+      font-size: 12.5px;
+      color: #9ca3af;
+    }
+
+    .chat-composer-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    /* 画布区域 */
+    .canvas-area {
+      flex: 1;
+      position: relative;
+      background-color: #fafafa;
+      background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+      background-size: 20px 20px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 模拟画布里的示例节点，直观感受垂直空间差异 */
+    .mock-canvas-content {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      opacity: 0.92;
+    }
+
+    .mock-card {
+      width: 176px;
+      height: 176px;
+      border-radius: 14px;
+      border: 1.5px solid #1e293b;
+      background: #fff;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.14);
+    }
+
+    .mock-card-img {
+      flex: 1;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #dbeafe, #ede9fe, #fce7f3);
+      margin-bottom: 8px;
+    }
+
+    .mock-card span {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .mock-wire {
+      width: 48px;
+      height: 2px;
+      border-top: 1.5px dashed #94a3b8;
+    }
+
+    /* 高度标尺高亮框 */
+    .chrome-highlight {
+      position: relative;
+    }
+
+    /* =======================================================
+       各方案专属 Header 样式
+       ======================================================= */
+
+    /* 原版（Baseline） */
+    .orig-chat-head {
+      height: 60px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .orig-chat-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .orig-chat-title strong { font-size: 13px; display: flex; align-items: center; gap: 6px; }
+    .orig-chat-title small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .orig-right-row1 {
+      height: 38px;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #fafafa;
+    }
+
+    .orig-right-row2 {
+      height: 46px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fff;
+    }
+
+    /* 方案 A：单行齐平融合顶栏 */
+    .planA-bar {
+      height: 38px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fafafa;
+    }
+
+    .dropdown-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .v-divider {
+      width: 1px;
+      height: 15px;
+      background: var(--line);
+      flex: none;
+    }
+
+    /* 方案 B：画布悬浮毛玻璃胶囊（Figma / Linear 风格） */
+    .planB-top-thin {
+      height: 36px;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fafafa;
+    }
+
+    .floating-hud-left {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      z-index: 5;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.14);
+    }
+
+    .floating-hud-left button {
+      height: 26px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .floating-hud-left button.is-active {
+      background: #111827;
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .floating-hud-right {
+      position: absolute;
+      top: 12px;
+      right: 14px;
+      z-index: 5;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.14);
+    }
+
+    .floating-hud-right button {
+      height: 26px;
+      padding: 0 9px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .floating-hud-right button:hover { background: var(--pill); }
+
+    /* 方案 C：全局顶栏合流 */
+    .planC-subbar {
+      height: 36px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fff;
+    }
+
+    .composer-persona-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .tab-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: #eceef2;
+      color: var(--ink);
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+
+    .height-tag {
+      position: absolute;
+      bottom: 12px;
+      right: 14px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(17, 24, 39, 0.82);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 500;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="demo-bar">
+    <div class="demo-bar-left">
+      <h1>顶部栏瘦身 · 示范对比</h1>
+      <div class="demo-tabs" id="planTabs" role="tablist">
+        <button type="button" data-plan="orig">原版（当前 3 层）</button>
+        <button type="button" data-plan="A" class="is-active">方案 A · 单行齐平融合</button>
+        <button type="button" data-plan="B">方案 B · 画布悬浮胶囊</button>
+        <button type="button" data-plan="C">方案 C · 全局顶栏合流</button>
+      </div>
+    </div>
+    <div class="metric-pill" id="metricPill">顶部栏总高 84px · 节省 46px（+1 行画布高度）</div>
+  </header>
+
+  <div class="demo-note" id="demoNote"></div>
+
+  <main class="stage-wrap">
+    <div class="app-frame">
+      <!-- 左侧深色工作空间栏 -->
+      <aside class="app-sidebar">
+        <div class="brand"><span>AI Creative Lab</span><span style="opacity:.6;font-size:12px">◧</span></div>
+        <div class="new-session">✎ New Session</div>
+        <div class="side-nav">
+          <div>🖼 所有媒体</div>
+          <div>☰ 任务进度</div>
+          <div>◎ Research</div>
+        </div>
+        <div class="side-section">Workspaces</div>
+        <div class="side-nav">
+          <div>📁 默认项目</div>
+          <div>📁 22</div>
+          <div class="side-item-active"><span>复刻二创这个视频</span><span style="opacity:.5;font-size:10px">now</span></div>
+        </div>
+      </aside>
+
+      <!-- 右侧应用主内容（动态渲染） -->
+      <section class="app-main" id="appMain"></section>
+    </div>
+  </main>
+
+  <script>
+    const PLANS = {
+      orig: {
+        metric: '顶部栏总高 130px（3 层堆叠 · 左右错位）',
+        isBase: true,
+        note: '<strong>当前状态</strong>：全局顶栏（46px）+ 工作区标签栏（38px）+ 实验台子工具栏（46px），共占用约 <strong>130px</strong>；且左侧「创作 Agent」双行顶栏（60px）与右侧两层分割线不齐平。',
+        render: () => `
+          <header class="global-header">
+            <div class="breadcrumb">📁 我的工作空间 › 22 › <strong>复刻二创这个视频</strong></div>
+            <div class="header-actions">
+              <button class="h-btn is-dark">当前任务素材 <span class="badge">1</span></button>
+              <button class="h-btn">素材库</button>
+              <button class="h-btn">中文</button>
+              <button class="h-btn">登录</button>
+            </div>
+          </header>
+          <div class="workspace-split">
+            <section class="chat-pane">
+              <div class="orig-chat-head">
+                <div class="orig-chat-title">
+                  <span class="agent-orb is-lg"><i></i><i></i></span>
+                  <div>
+                    <strong>创作 Agent <span class="status-chip">倾听中</span></strong>
+                    <small>随时准备响应你的创意指令</small>
+                  </div>
+                </div>
+                <button class="h-btn" style="border-radius:999px">✨ 形象</button>
+              </div>
+              <div class="chat-body">
+                <span class="agent-orb is-lg" style="width:42px;height:42px"><i></i><i></i></span>
+                <span>描述你的创作目标，或提出一个问题。</span>
+              </div>
+              <div class="chat-composer">
+                <div class="chat-composer-placeholder">输入你的创作想法…</div>
+                <div class="chat-composer-foot"><span>支持拖拽图片 / 视频</span><span>⌘ Enter 发送</span></div>
+              </div>
+            </section>
+            <section class="right-pane">
+              <div class="orig-right-row1">
+                <button class="icon-btn">☰</button>
+                <div class="seg">
+                  <button class="is-active">🧪 创作实验台</button>
+                  <button>📚 资产中心</button>
+                  <button>⊞ 生成结果</button>
+                </div>
+                <div style="flex:1"></div>
+                <button class="icon-btn">+</button>
+              </div>
+              <div class="orig-right-row2">
+                <div class="sub-seg">
+                  <button class="is-active">路线提案</button>
+                  <button>执行画布</button>
+                  <button>流程页面</button>
+                </div>
+                <div class="header-actions">
+                  <button class="h-btn">+ 新建方案</button>
+                  <button class="h-btn">Native ▾</button>
+                  <button class="icon-btn">⋯</button>
+                </div>
+              </div>
+              <div class="canvas-area">
+                ${mockCanvas()}
+                <span class="height-tag">顶部 Chrome 占用：130px</span>
+              </div>
+            </section>
+          </div>
+        `,
+      },
+
+      A: {
+        metric: '顶部栏总高 84px · 节省 46px（最平滑推荐）',
+        isBase: false,
+        note: '<strong>方案 A · 单行齐平融合</strong>：左侧「创作 Agent」压成 38px 单行（去掉与空状态重复的副标题）；右侧把「创作实验台 / 资产中心 / 生成结果」收敛为左侧下拉切换器，直接和「路线提案 / 执行画布 / 流程页面」合并成<strong>同一条 38px 栏</strong>，左右分割线严丝合缝。',
+        render: () => `
+          <header class="global-header">
+            <div class="breadcrumb">📁 我的工作空间 › 22 › <strong>复刻二创这个视频</strong></div>
+            <div class="header-actions">
+              <button class="h-btn is-dark">当前任务素材 <span class="badge">1</span></button>
+              <button class="h-btn">素材库</button>
+              <button class="h-btn">中文</button>
+              <button class="h-btn">登录</button>
+            </div>
+          </header>
+          <div class="workspace-split">
+            <section class="chat-pane">
+              <div class="planA-bar">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="agent-orb"><i></i><i></i></span>
+                  <strong style="font-size:12.5px">创作 Agent</strong>
+                  <span class="status-chip">倾听中</span>
+                </div>
+                <button class="composer-persona-chip">✨ 形象</button>
+              </div>
+              <div class="chat-body">
+                <span class="agent-orb is-lg" style="width:42px;height:42px"><i></i><i></i></span>
+                <span>描述你的创作目标，或提出一个问题。</span>
+              </div>
+              <div class="chat-composer">
+                <div class="chat-composer-placeholder">输入你的创作想法…</div>
+                <div class="chat-composer-foot"><span>支持拖拽图片 / 视频</span><span>⌘ Enter 发送</span></div>
+              </div>
+            </section>
+            <section class="right-pane">
+              <div class="planA-bar">
+                <div style="display:flex;align-items:center;gap:7px;min-width:0">
+                  <button class="icon-btn" title="产物列表">☰</button>
+                  <button class="dropdown-pill" title="切换 创作实验台 / 资产中心 / 生成结果">🧪 创作实验台 ▾</button>
+                  <span class="v-divider"></span>
+                  <div class="sub-seg">
+                    <button class="is-active">路线提案</button>
+                    <button>执行画布</button>
+                    <button>流程页面</button>
+                  </div>
+                </div>
+                <div class="header-actions">
+                  <button class="h-btn" style="height:26px">+ 新建方案</button>
+                  <button class="h-btn" style="height:26px">Native ▾</button>
+                  <button class="icon-btn">⋯</button>
+                </div>
+              </div>
+              <div class="canvas-area">
+                ${mockCanvas()}
+                <span class="height-tag">顶部 Chrome 占用：84px（省 46px）</span>
+              </div>
+            </section>
+          </div>
+        `,
+      },
+
+      B: {
+        metric: '顶部栏总高 82px · 画布视野直通顶部（Figma / Linear 感）',
+        isBase: false,
+        note: '<strong>方案 B · 画布悬浮毛玻璃胶囊</strong>：保留 36px 极薄标签栏（兼顾产物标签切换）；实验台内部的「路线提案 / 执行画布 / 流程页面」与「新建方案 / Native」改为<strong>半透明悬浮胶囊</strong>浮在点阵画布顶角，画布直接铺满，视觉最轻盈高级。',
+        render: () => `
+          <header class="global-header">
+            <div class="breadcrumb">📁 我的工作空间 › 22 › <strong>复刻二创这个视频</strong></div>
+            <div class="header-actions">
+              <button class="h-btn is-dark">当前任务素材 <span class="badge">1</span></button>
+              <button class="h-btn">素材库</button>
+              <button class="h-btn">中文</button>
+              <button class="h-btn">登录</button>
+            </div>
+          </header>
+          <div class="workspace-split">
+            <section class="chat-pane">
+              <div class="planB-top-thin">
+                <div style="display:flex;align-items:center;gap:7px">
+                  <span class="agent-orb"><i></i><i></i></span>
+                  <strong style="font-size:12.5px">创作 Agent</strong>
+                  <span class="status-chip">倾听中</span>
+                </div>
+                <button class="composer-persona-chip">✨ 形象</button>
+              </div>
+              <div class="chat-body">
+                <span class="agent-orb is-lg" style="width:42px;height:42px"><i></i><i></i></span>
+                <span>描述你的创作目标，或提出一个问题。</span>
+              </div>
+              <div class="chat-composer">
+                <div class="chat-composer-placeholder">输入你的创作想法…</div>
+                <div class="chat-composer-foot"><span>支持拖拽图片 / 视频</span><span>⌘ Enter 发送</span></div>
+              </div>
+            </section>
+            <section class="right-pane">
+              <div class="planB-top-thin">
+                <div style="display:flex;align-items:center;gap:7px">
+                  <button class="icon-btn">☰</button>
+                  <div class="seg">
+                    <button class="is-active">🧪 创作实验台</button>
+                    <button>📚 资产中心</button>
+                    <button>⊞ 生成结果</button>
+                  </div>
+                  <span class="v-divider"></span>
+                  <span class="tab-chip">🖼 风格A · 霓虹… ×</span>
+                </div>
+                <button class="icon-btn">+</button>
+              </div>
+              <div class="canvas-area">
+                <div class="floating-hud-left">
+                  <button>路线提案</button>
+                  <button class="is-active">执行画布</button>
+                  <button>流程页面</button>
+                </div>
+                <div class="floating-hud-right">
+                  <button>+ 新建方案</button>
+                  <span class="v-divider"></span>
+                  <button>Native ▾</button>
+                  <button>⋯</button>
+                </div>
+                ${mockCanvas()}
+                <span class="height-tag">顶部 Chrome 占用：82px（画布悬浮感最佳）</span>
+              </div>
+            </section>
+          </div>
+        `,
+      },
+
+      C: {
+        metric: '顶部栏总高 44px（左）/ 80px（右）· 极致屏效',
+        isBase: false,
+        note: '<strong>方案 C · 全局顶栏合流（Cursor / Arc 风格）</strong>：把「创作实验台 / 资产中心 / 生成结果」提升进最顶部全局栏居中显示；左侧对话区<strong>彻底取消顶部栏</strong>，把「✨ 形象」和状态放进底部输入框工具条，对话流和画布都获得最大纵深。',
+        render: () => `
+          <header class="global-header" style="height:44px">
+            <div class="breadcrumb" style="max-width:260px">22 › <strong>复刻二创这个视频</strong></div>
+            <div class="seg">
+              <button class="is-active">🧪 创作实验台</button>
+              <button>📚 资产中心</button>
+              <button>⊞ 生成结果</button>
+            </div>
+            <div class="header-actions">
+              <button class="h-btn is-dark">素材 <span class="badge">1</span></button>
+              <button class="h-btn">素材库</button>
+              <button class="h-btn">中文</button>
+              <button class="h-btn">登录</button>
+            </div>
+          </header>
+          <div class="workspace-split">
+            <section class="chat-pane">
+              <div class="chat-body">
+                <span class="agent-orb is-lg" style="width:44px;height:44px"><i></i><i></i></span>
+                <strong style="color:#111827;font-size:14px">创作 Agent</strong>
+                <span style="margin-top:-6px">描述你的创作目标，或提出一个问题。</span>
+              </div>
+              <div class="chat-composer">
+                <div class="chat-composer-placeholder">输入你的创作想法…</div>
+                <div class="chat-composer-foot">
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <button class="composer-persona-chip">✨ 形象 · 倾听中</button>
+                  </div>
+                  <span>⌘ Enter 发送</span>
+                </div>
+              </div>
+            </section>
+            <section class="right-pane">
+              <div class="planC-subbar">
+                <div style="display:flex;align-items:center;gap:7px">
+                  <button class="icon-btn" title="产物列表">☰</button>
+                  <div class="sub-seg">
+                    <button>路线提案</button>
+                    <button class="is-active">执行画布</button>
+                    <button>流程页面</button>
+                  </div>
+                  <span class="v-divider"></span>
+                  <span class="tab-chip">🖼 风格A · 霓虹… ×</span>
+                </div>
+                <div class="header-actions">
+                  <button class="h-btn" style="height:26px">+ 新建方案</button>
+                  <button class="h-btn" style="height:26px">Native ▾</button>
+                  <button class="icon-btn">⋯</button>
+                </div>
+              </div>
+              <div class="canvas-area">
+                ${mockCanvas()}
+                <span class="height-tag">左侧 44px · 右侧 80px（省 50~86px）</span>
+              </div>
+            </section>
+          </div>
+        `,
+      },
+    };
+
+    function mockCanvas() {
+      return `
+        <div class="mock-canvas-content">
+          <div class="mock-card">
+            <div class="mock-card-img"></div>
+            <span>Turn 1 · 参考图</span>
+          </div>
+          <div class="mock-wire"></div>
+          <div class="mock-card">
+            <div class="mock-card-img" style="background:linear-gradient(135deg,#fef3c7,#fde68a,#fca5a5)"></div>
+            <span>输出 · gpt-image-2.6</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const appMain = document.getElementById('appMain');
+    const metricPill = document.getElementById('metricPill');
+    const demoNote = document.getElementById('demoNote');
+    const tabBtns = [...document.querySelectorAll('#planTabs button')];
+
+    function setPlan(id) {
+      const plan = PLANS[id];
+      tabBtns.forEach(b => b.classList.toggle('is-active', b.dataset.plan === id));
+      metricPill.textContent = plan.metric;
+      metricPill.classList.toggle('is-base', !!plan.isBase);
+      demoNote.innerHTML = plan.note;
+      appMain.innerHTML = plan.render();
+    }
+
+    document.getElementById('planTabs').addEventListener('click', e => {
+      const btn = e.target.closest('[data-plan]');
+      if (btn) setPlan(btn.dataset.plan);
+    });
+
+    setPlan('A');
+  </script>
+</body>
+</html>

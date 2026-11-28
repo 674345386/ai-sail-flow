@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Project } from '../shared/domain';
 import { referenceSceneImages } from '../shared/agent-video-analysis';
+import { videoFailureMessage } from '../shared/minimax-video';
 import { activeExperimentMethod, applyExperimentOperation, emptyExperiment, invalidateExperimentNodes, normalizeExperimentGraph, methodMatchesRun, ExperimentError, type ExperimentGraph, type ExperimentNode, type ExperimentSkill, type ExperimentFile, type ExperimentRun, type ExperimentMethod } from '../shared/experiment';
 
 export const importExperimentSkillInput = z.object({ url: z.string().url().max(2000), path: z.string().max(500).optional(), nodeId: z.string().regex(/^[\w-]{1,100}$/).optional(), targetStepId: z.string().regex(/^[\w-]{1,100}$/).optional() });
@@ -19,7 +20,7 @@ export function experimentSources(project: Project, files: ExperimentFile[] = []
     ...referenceSceneImages(project.referenceSceneTable).map(a => ({ id: a.id, title: a.name, url: a.url, mediaType: 'image' as const, status: 'completed' as const })),
     ...(project.videoProductionPlan?.scenes || []).flatMap(scene => (scene.originalFrames || []).map(a => ({ id: a.id, title: scene.title, url: a.url, mediaType: 'image' as const, status: 'completed' as const }))),
     ...(project.agentImages || []).map(a => ({ id: a.id, title: a.prompt.slice(0, 80), url: a.url, mediaType: 'image' as const, status: a.status, error: a.error, prompt: a.prompt, referenceIds: a.referenceIds, model: a.model, parameters: { ...(a.size ? { size: a.size } : {}), ...(a.quality ? { quality: a.quality } : {}), ...(a.aspectRatio ? { aspectRatio: a.aspectRatio } : {}) } })),
-    ...project.generatedVideos.map(a => ({ id: a.id, title: a.prompt.slice(0, 80), url: a.url, mediaType: 'video' as const, status: a.stale ? 'stale' as const : a.status, error: a.error, prompt: a.prompt, referenceIds: a.referenceIds, model: a.model, parameters: { ...(a.resolution ? { resolution: a.resolution } : {}), ...(a.aspectRatio ? { aspectRatio: a.aspectRatio } : {}), ...(a.duration ? { duration: a.duration } : {}) } })),
+    ...project.generatedVideos.map(a => ({ id: a.id, title: a.prompt.slice(0, 80), url: a.url, mediaType: 'video' as const, status: a.stale ? 'stale' as const : a.status, error: videoFailureMessage(a), prompt: a.prompt, referenceIds: a.referenceIds, model: a.model, parameters: { ...(a.resolution ? { resolution: a.resolution } : {}), ...(a.aspectRatio ? { aspectRatio: a.aspectRatio } : {}), ...(a.duration ? { duration: a.duration } : {}) } })),
     ...(project.composedVideos || []).map(a => ({ id: a.id, title: '剪辑合成成片', url: a.url, mediaType: 'video' as const, status: a.stale ? 'stale' as const : 'completed' as const, error: undefined as string | undefined })),
   ];
 }
@@ -60,14 +61,15 @@ export function syncExperimentSources(graph: ExperimentGraph | undefined, projec
     const results = run.artifactIds.map(id => nodes.find(node => node.id === id));
     if (!results.length) return run;
     const status: ExperimentRun['status'] = results.some(node => node?.status === 'running' || node?.status === 'planned') ? 'running' : results.every(node => node?.status === 'completed') ? 'completed' : 'failed';
-    if (status === run.status) return run;
+    const error = results.find(node => node?.error)?.error;
+    if (status === run.status && (!error || error === run.error)) return run;
     changed = true;
-    return { ...run, status, finishedAt: status === 'running' ? undefined : new Date().toISOString(), error: results.find(node => node?.error)?.error };
+    return { ...run, status, finishedAt: status === run.status ? run.finishedAt : status === 'running' ? undefined : new Date().toISOString(), error };
   });
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]; if (node.kind !== 'step' || node.status === 'stale') continue;
     const latest = [...runs].reverse().find(run => run.stepId === node.id && methodMatchesRun(node, run, nodes));
-    if (!latest || node.status === latest.status) continue;
+    if (!latest || (node.status === latest.status && (!latest.error || node.error === latest.error))) continue;
     nodes[i] = { ...node, status: latest.status, error: latest.error, inputRevisions: latest.inputRevisions }; changed = true;
   }
   return changed ? { ...graph, nodes, runs, revision: original.revision + 1, updatedAt: new Date().toISOString() } : original;
@@ -111,7 +113,7 @@ export function bindExperimentSource(graph: ExperimentGraph | undefined, project
 
 export async function githubJSON(endpoint: string) {
   const response = await fetch(`https://api.github.com${endpoint}`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'AI-Creative-Lab' }, signal: AbortSignal.timeout(15000), redirect: 'error' });
-  if (!response.ok) throw new ExperimentError(response.status === 404 ? '找不到这个公开 GitHub 仓库、版本或 Skill 文件。' : response.status === 403 || response.status === 429 ? 'GitHub 读取额度暂时用尽，请稍后重试。' : `GitHub 读取失败（${response.status}），请稍后重试。`);
+  if (!response.ok) throw new ExperimentError(response.status === 404 ? '找不到这个公开 GitHub 仓库、版本或 Skill 文件。' : response.status === 403 || response.status === 429 ? 'GitHub 读取额度暂时用尽，请稍后重试。' : 'GitHub 读取失败，请稍后重试。');
   const reader = response.body!.getReader(); let total = 0; const chunks: Uint8Array[] = [];
   while (true) { const { value, done } = await reader.read(); if (done) break; total += value.length; if (total > 3_000_000) { await reader.cancel(); throw new ExperimentError('仓库目录过大，请使用具体 SKILL.md 的 GitHub 链接。'); } chunks.push(value); }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));

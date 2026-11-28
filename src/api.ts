@@ -1,4 +1,5 @@
 import { publicAuthRequired, supabase } from './auth';
+import { AGENT_FAILURE_MESSAGE } from '../shared/intelligent-ui';
 
 async function assertSameAccount(userId?: string) {
   if (!publicAuthRequired || !supabase || !userId) return;
@@ -12,11 +13,18 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   const session = supabase ? (await supabase.auth.getSession()).data.session : null;
   if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
   else if (publicAuthRequired && url !== '/api/status') throw new Error('请先登录后再使用工作台。');
-  const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
+  const agentRequest = /^\/api\/projects\/[^/]+\/agent(?:[/?]|$)/i.test(url);
+  const response = await fetch(url, { ...options, headers, credentials: 'same-origin' }).catch((error: unknown) => {
+    if (agentRequest && !options.signal?.aborted) throw new Error(AGENT_FAILURE_MESSAGE, { cause: error });
+    throw error;
+  });
   const data = await response.json().catch(() => undefined);
   await assertSameAccount(session?.user.id);
-  if (data === undefined && response.status !== 204) throw new Error(`服务响应异常（HTTP ${response.status}），请稍后重试。`);
-  if (!response.ok) throw new Error((typeof data?.error === 'string' ? data.error : '') || `请求失败 (${response.status})`);
+  if (data === undefined && response.status !== 204) throw new Error(agentRequest ? AGENT_FAILURE_MESSAGE : `服务响应异常（HTTP ${response.status}），请稍后重试。`);
+  if (!response.ok) {
+    const fallback = agentRequest ? AGENT_FAILURE_MESSAGE : `请求失败 (${response.status})`;
+    throw new Error((typeof data?.error === 'string' ? data.error : '') || fallback);
+  }
   return data as T;
 }
 export function downloadBlob(blob: Blob, name: string) {

@@ -129,7 +129,7 @@ export function resolveAgentBloubState(input: AgentBloubContextInput): ResolvedA
     return {
       state: 'alert',
       label: '遇到异常',
-      detail: input.error || '本次任务未能完成，请重试或调整要求',
+      detail: '请稍后重试。',
       tone: 'error',
     };
   }

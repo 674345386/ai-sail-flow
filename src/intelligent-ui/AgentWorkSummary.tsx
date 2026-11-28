@@ -97,6 +97,7 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
   const [now, setNow] = useState(Date.now);
   const panelId = useId();
   const running = work.status === 'running';
+  const failed = work.status === 'failed';
 
   useEffect(() => {
     if (!running) return;
@@ -129,13 +130,13 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
 
   const phaseTitle = running
     ? (english ? 'Analyzing the request' : '正在分析请求')
-    : work.status === 'failed'
+    : failed
       ? (english ? 'Request failed' : '处理失败')
       : work.status === 'interrupted'
         ? (english ? 'Stopped' : '已停止')
         : (english ? 'Analyzed the request' : '已完成分析');
 
-  const headerPreview = latestStep?.text
+  const headerPreview = failed ? undefined : latestStep?.text
     || (displayDuration
       ? (english ? `Worked for ${displayDuration}` : work.estimated ? `约用时 ${displayDuration}` : `用时 ${displayDuration}`)
       : (english ? 'Awaiting response' : '等待回答'));
@@ -145,14 +146,14 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
     : `深度处理中 ${duration || '0 秒'} …`;
 
   const renderCollapsedIcon = () => {
-    if (!running && work.status === 'failed') return <AlertCircle size={15} aria-hidden="true" />;
+    if (failed) return <AlertCircle size={15} aria-hidden="true" />;
     if (!running && work.status === 'interrupted') return <Square size={12} aria-hidden="true" />;
     return <StepIcon kind={latestKind} size={15} />;
   };
 
   return (
     <section
-      className={`iua-work-summary${running ? ' is-running' : ''}${expanded ? ' is-expanded' : ''}${work.status === 'failed' ? ' is-failed' : ''}`}
+      className={`iua-work-summary${running ? ' is-running' : ''}${expanded ? ' is-expanded' : ''}${failed ? ' is-failed' : ''}`}
       aria-label={phaseTitle}
     >
       <button
@@ -168,8 +169,10 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
         </span>
         <span className="iua-work-header-line">
           <span className="iua-work-phase">{phaseTitle}</span>
-          <span className="iua-work-dot" aria-hidden="true">·</span>
-          <span className="iua-work-preview">{headerPreview}</span>
+          {headerPreview && <>
+            <span className="iua-work-dot" aria-hidden="true">·</span>
+            <span className="iua-work-preview">{headerPreview}</span>
+          </>}
         </span>
         {!running && displayDuration && (
           <span className="iua-work-duration">

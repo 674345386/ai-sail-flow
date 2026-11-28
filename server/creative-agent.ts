@@ -8,9 +8,9 @@ import { dataDir, getProject, saveProject } from './store';
 import { createWorkspaceCapabilities, workspaceDirectory, workspacePath, workspaceResource, workspaceUploadPath } from './workspace-storage';
 import { agentAttachmentContext, agentAttachmentDescription, agentMessageAttachments, sentAgentAttachmentIds, type AgentMessage, type AgentMessageImage, type AgentWorkStepKind } from '../shared/agent-message';
 import { appendAgentWorkDetail, createAgentWork, finishAgentWork, recordAgentWork, updateAgentWorkStep, type AgentWorkStepMeta } from '../shared/agent-work';
-import { AGENT_MODELS } from '../shared/agent-models';
+import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, effortsForAgentModel, isAgentEffort } from '../shared/agent-models';
 import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
-import { agentProvider, agentProviderArgs, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode } from './agent-provider';
+import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, type AgentProviderConfig } from './agent-provider';
 import { canvasComponentInput, type CanvasComponent, type CanvasComponentInput } from '../shared/agent-canvas-ui';
 import type { AgentState } from '../shared/intelligent-ui';
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
@@ -25,12 +25,14 @@ import { activeExperimentProposal } from '../shared/experiment-planning';
 import { syncExperimentSources } from './experiment-workbench';
 import { experimentWorkspace } from './experiment-runtime';
 import { officialJobFor } from './skill-assets';
+import { finishLangfuseTrace, recordLangfuseToolEnd, recordLangfuseToolStart, startLangfuseTrace } from './langfuse';
 
 export type { AgentMessage } from '../shared/agent-message';
 export type { AgentState } from '../shared/intelligent-ui';
 type Wire = { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, any>; error?: { message?: string } };
-type AgentModelInfo = { model: string; displayName?: string; supportedReasoningEfforts?: { reasoningEffort: string }[] };
+type AgentModelInfo = { model: string; displayName?: string; provider?: string; supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[] };
 export class AgentTurnConflictError extends Error {}
+export class AgentInputError extends Error {}
 
 const states = new Map<string, AgentState>();
 const savedActivities = workspaceResource(() => new Map<string, Promise<AgentActivity>>());
@@ -68,16 +70,18 @@ function save(id: string) {
   for (const listener of activityListeners()) listener(id, state);
 }
 function syncAgentProvider(state: AgentState) {
-  const changed = state.provider !== agentProvider.key;
-  if ((state.provider || 'codex') !== agentProvider.key) {
-    state.model = agentProvider.model;
-    state.effort = agentProvider.effort;
+  const resolved = agentProviderForKey(state.provider) || (state.model ? agentProviderForModel(state.model) : undefined);
+  const target = resolved || agentProvider;
+  const changed = state.provider !== target.key || !state.model || !state.effort;
+  if (!resolved) {
+    state.model = target.model;
+    state.effort = target.effort;
     // Reuse the existing history-seeding path when the provider changes.
     state.instructionsVersion = undefined;
   }
-  state.provider = agentProvider.key;
-  state.model ||= agentProvider.model;
-  state.effort ||= agentProvider.effort;
+  state.provider = target.key;
+  state.model ||= target.model;
+  state.effort ||= DEFAULT_AGENT_EFFORT;
   return changed;
 }
 export function getAgentState(id: string): AgentState {
@@ -227,17 +231,18 @@ class AppServerClient {
   private proc: ChildProcessWithoutNullStreams;
   private loadedThreadId: string | undefined;
   private initialized = false;
+  private disposed = false;
   private models?: AgentModelInfo[];
   private modelRequest?: Promise<AgentModelInfo[]>;
   private nextId = 1;
   private pending = new Map<number, { resolve: (value: Record<string, any>) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
   readonly ready: Promise<void>;
   private failure: Error | undefined;
-  constructor(private projectId: string, private onEvent: (message: Wire) => void) {
+  constructor(private projectId: string, readonly provider: AgentProviderConfig, private onEvent: (message: Wire) => void) {
     const cmd = process.env.SOP_AGENT_CODEX_BIN || 'codex';
     const env = { ...process.env, CODEX_HOME: agentCodexHome(dataDir) };
     const cwd = experimentWorkspace(projectId); fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
-    this.proc = spawn(cmd, ['app-server', '--stdio', ...agentProviderArgs()], { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = spawn(cmd, ['app-server', '--stdio', ...agentProviderArgs(provider)], { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     const lines = createInterface({ input: this.proc.stdout, crlfDelay: Infinity });
     lines.on('line', line => {
       try { this.receive(JSON.parse(line) as Wire); }
@@ -256,8 +261,18 @@ class AppServerClient {
       throw error;
     });
   }
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.failure ??= new Error('已切换模型 Provider。');
+    if (clients.get(this.projectId) === this) clients.delete(this.projectId);
+    for (const [id, call] of this.pending) { clearTimeout(call.timer); call.reject(this.failure); this.pending.delete(id); }
+    if (this.proc.pid && process.platform !== 'win32') {
+      try { process.kill(-this.proc.pid, 'SIGKILL'); } catch { /* Already exited. */ }
+    } else this.proc.kill('SIGKILL');
+  }
   private fail(error: Error) {
-    if (this.failure) return;
+    if (this.failure || this.disposed) return;
     this.failure = error;
     // Failed initialization must not poison every later retry for this creative.
     // An old process exiting must also leave any replacement client intact.
@@ -406,12 +421,15 @@ function reportAgentProgress(id: string, state: AgentState, activity: string, me
 
 function finishAgentTurn(id: string, state: AgentState, status?: string, error?: string) {
   referenceVideoWork.delete(id);
+  const normalizedStatus = status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed';
   state.status = status === 'completed' || status === 'interrupted' ? 'idle' : 'failed';
-  finishAgentWork(state.messages, status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed');
+  finishAgentWork(state.messages, normalizedStatus);
   state.error = state.status === 'failed' ? error || 'Agent 执行失败，请重试。' : undefined;
   state.turnId = undefined;
   state.activity = undefined;
   if (status !== 'completed') state.queuePaused = true;
+  const lastReply = [...state.messages].reverse().find(message => message.role === 'assistant')?.text;
+  finishLangfuseTrace(id, { status: normalizedStatus, output: lastReply, error: state.error });
   save(id);
   if (status === 'completed') void drainAgentQueue(id);
 }
@@ -450,6 +468,9 @@ function onNotification(id: string, message: Wire) {
     if (item?.type === 'userMessage') return;
     const described = describeWireItem(item);
     reportAgentProgress(id, state, described.activity, { kind: described.kind, detail: described.detail, itemId: item?.id });
+    if (item?.type === 'mcpToolCall' || item?.type === 'commandExecution' || item?.type === 'webSearch' || item?.type === 'fileChange') {
+      recordLangfuseToolStart(id, { itemId: item.id, name: described.activity.replace(/…$/, ''), toolName: item.tool || item.type, detail: described.detail, input: item.arguments ?? described.detail });
+    }
   }
   if ((message.method === 'item/reasoning/summaryTextDelta' || message.method === 'item/reasoning/textDelta') && typeof params.delta === 'string') {
     const itemId = String(params.itemId || 'reasoning');
@@ -478,6 +499,9 @@ function onNotification(id: string, message: Wire) {
       save(id);
     } else if (item?.id && item.type !== 'userMessage') {
       const described = describeWireItem(item);
+      if (item.type === 'mcpToolCall' || item.type === 'commandExecution' || item.type === 'webSearch' || item.type === 'fileChange') {
+        recordLangfuseToolEnd(id, item.id, { status: 'completed', detail: described.detail });
+      }
       if (updateAgentWorkStep(state.messages, item.id, { kind: described.kind, detail: described.detail })) {
         events.emit(id, state);
       }
@@ -508,24 +532,50 @@ function onNotification(id: string, message: Wire) {
   }
 }
 
-async function clientFor(id: string) {
+async function clientFor(id: string, provider: AgentProviderConfig = agentProvider) {
   let client = clients.get(id);
-  if (!client) { client = new AppServerClient(id, message => onNotification(id, message)); clients.set(id, client); }
+  if (client && client.provider.key !== provider.key) {
+    client.dispose();
+    client = undefined;
+  }
+  if (!client) { client = new AppServerClient(id, provider, message => onNotification(id, message)); clients.set(id, client); }
   // Finish the handshake before model-list fallback can swallow a startup error.
   await client.ready;
   return client;
 }
 export async function listAgentModels(id: string, onLoading?: () => void): Promise<AgentModelInfo[]> {
-  const fallback = { model: agentProvider.model, displayName: AGENT_MODELS.find(model => model.id === agentProvider.model)?.label || agentProvider.model };
-  // Codex's bundled GPT catalog cannot describe an arbitrary external provider.
-  if (agentProvider.custom && !agentProvider.catalog) return [fallback];
-  const client = await clientFor(id);
-  const models = await client.listModels(onLoading);
-  return models.some(model => model.model === agentProvider.model) ? models : [fallback, ...models];
+  const providers = availableAgentProviders();
+  const combined: AgentModelInfo[] = [];
+  const seen = new Set<string>();
+  const add = (entry: AgentModelInfo) => {
+    if (seen.has(entry.model)) return;
+    seen.add(entry.model);
+    combined.push(entry);
+  };
+  for (const provider of providers) {
+    const catalogEntries = catalogModelsForProvider(provider);
+    if (catalogEntries.length) {
+      for (const entry of catalogEntries) add(entry);
+      continue;
+    }
+    if (!provider.custom) {
+      const client = await clientFor(id, provider);
+      const liveModels = await client.listModels(onLoading);
+      for (const item of liveModels) add({ ...item, provider: provider.id });
+      continue;
+    }
+    add({
+      model: provider.model,
+      displayName: AGENT_MODELS.find(model => model.id === provider.model)?.label || provider.model,
+      provider: provider.id,
+      supportedReasoningEfforts: effortsForAgentModel(provider.model).map(reasoningEffort => ({ reasoningEffort })),
+    });
+  }
+  return combined;
 }
 export async function startAgentTurn(id: string, prompt: string, imageIds?: string[], videoIds?: string[], attachmentOrder?: string[], audioIds?: string[], onAccepted?: (state: AgentState) => void, refreshReferencePlan = false): Promise<AgentState> {
   const state = getAgentState(id);
-  if (state.status === 'running') throw new Error('Agent 正在执行，请等待或先停止。');
+  if (state.status === 'running') throw new AgentTurnConflictError('Agent 正在执行，请等待或先停止。');
   // Snapshot this turn's references before asynchronous setup or later asset edits.
   const project = getProject(id);
   const assets = project?.assets || [];
@@ -533,7 +583,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   const availableReferences = assets.filter(asset => asset.kind === 'product');
   const references = (imageIds === undefined ? availableReferences.filter(asset => !sentIds.has(asset.id)) : [...new Set(imageIds)].map(imageId => {
     const image = availableReferences.find(asset => asset.id === imageId);
-    if (!image) throw new Error('参考图片已变更，请重新添加后发送。');
+    if (!image) throw new AgentInputError('参考图片已变更，请重新添加后发送。');
     return image;
   })).map(asset => ({ ...asset }));
   const images = references.map(({ id, name, url, filename, mime }) => ({ id, name, url, filename, mime }));
@@ -548,20 +598,20 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   };
   const videos = (videoIds === undefined ? availableVideos.filter(asset => !sentIds.has(asset.id)) : [...new Set(videoIds)].map(videoId => {
     const video = availableVideos.find(asset => asset.id === videoId);
-    if (!video) throw new Error('参考视频已变更，请重新添加后发送。');
+    if (!video) throw new AgentInputError('参考视频已变更，请重新添加后发送。');
     return video;
   }))
     .map(({ id, name, url, filename, mime, thumbnail }) => ({ id, name, url, filename, mime, thumbnail }));
   const availableAudio = assets.filter(asset => asset.kind === 'audio');
   const audios = (audioIds === undefined ? availableAudio.filter(asset => !sentIds.has(asset.id)) : [...new Set(audioIds)].map(audioId => {
     const audio = availableAudio.find(asset => asset.id === audioId);
-    if (!audio) throw new Error('参考音频已变更，请重新添加后发送。');
+    if (!audio) throw new AgentInputError('参考音频已变更，请重新添加后发送。');
     return audio;
   })).map(({ id: audioId, name, url, filename, mime, duration }) => {
     const directory = path.join(experimentWorkspace(id), 'references');
     const localPath = path.join(directory, `audio-${audioId}`);
     const source = workspaceUploadPath(path.basename(filename));
-    if (!fs.existsSync(source)) throw new Error(`参考音频「${name}」无法读取，请重新添加后发送。`);
+    if (!fs.existsSync(source)) throw new AgentInputError('参考音频无法读取，请重新添加后发送。');
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     fs.copyFileSync(source, localPath);
     fs.chmodSync(localPath, 0o600);
@@ -570,7 +620,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   const selectedIds = new Set([...images, ...videos, ...audios].map(attachment => attachment.id));
   const order = attachmentOrder || assets.filter(asset => selectedIds.has(asset.id)).map(asset => asset.id);
   if (order.length !== selectedIds.size || new Set(order).size !== order.length || order.some(attachmentId => !selectedIds.has(attachmentId))) {
-    throw new Error('附件顺序与素材不一致，请刷新后重新发送。');
+    throw new AgentInputError('附件顺序与素材不一致，请刷新后重新发送。');
   }
   // Lock the turn before asynchronous model/thread setup, so concurrent requests
   // cannot start a second turn and the client can display setup progress.
@@ -583,14 +633,21 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     attachmentInputs.push({ type: 'text', text: agentAttachmentDescription(attachment, index) });
     if (attachment.kind !== 'image') continue;
     const source = workspaceUploadPath(path.basename(attachment.filename!));
-    if (!fs.existsSync(source)) throw new Error(`参考图片「${attachment.name}」无法读取，请重新添加后发送。`);
+    if (!fs.existsSync(source)) throw new AgentInputError('参考图片无法读取，请重新添加后发送。');
     attachmentInputs.push({ type: 'localImage', path: source });
   }
   state.messages.push(userMessage);
   state.status = 'running';
   state.turnId = undefined;
   if (!state.queue?.length) state.queuePaused = false;
-  state.activity = clients.get(id)?.isReady ? undefined : '正在启动创作 Agent…';
+  const selected = state.model || agentProvider.model;
+  const provider = agentProviderForModel(selected);
+  if (state.provider !== provider.key) {
+    state.provider = provider.key;
+    state.instructionsVersion = undefined;
+  }
+  const existingClient = clients.get(id);
+  state.activity = existingClient?.isReady && existingClient.provider.key === provider.key ? undefined : '正在启动创作 Agent…';
   if (state.activity) recordAgentWork(state.messages, state.activity);
   state.error = undefined;
   if (referenceWork) referenceVideoWork.set(id, referenceWork);
@@ -598,16 +655,20 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   save(id);
   try {
     onAccepted?.(state);
-    const client = await clientFor(id);
+    const client = await clientFor(id, provider);
     const cwd = experimentWorkspace(id);
-    const selected = state.model || agentProvider.model;
     const presentation = normalizeAgentPresentation(state.presentation);
     const { developerInstructions, instructionsVersion } = agentInstructionsFor(normalizeAgentAdaptation(state.adaptation), presentation, official, !!referenceWork);
-    let effort: string | undefined = state.effort || agentProvider.effort;
+    startLangfuseTrace({ projectId: id, projectTitle: project?.title || '未命名创意', prompt, model: selected, provider: provider.key, effort: state.effort || provider.effort, instructionsVersion });
+    let effort: string | undefined = state.effort || provider.effort || DEFAULT_AGENT_EFFORT;
     try {
       const models = await listAgentModels(id, () => reportAgentProgress(id, state, '正在读取模型配置…'));
       const current = models.find(item => item.model === selected);
-      if (!current?.supportedReasoningEfforts?.some(option => option.reasoningEffort === effort)) effort = undefined;
+      if (current?.supportedReasoningEfforts?.length && !current.supportedReasoningEfforts.some(option => option.reasoningEffort === effort)) {
+        effort = current.supportedReasoningEfforts.some(option => option.reasoningEffort === DEFAULT_AGENT_EFFORT)
+          ? DEFAULT_AGENT_EFFORT
+          : current.supportedReasoningEfforts[0]?.reasoningEffort;
+      }
     } catch { effort = undefined; }
     // Resuming an old Codex thread does not rewrite its original developer
     // instructions. Start a versioned context while retaining the full visible
@@ -627,7 +688,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
       client.markThreadLoaded(state.threadId);
     }
     state.model = selected;
-    state.effort = effort || agentProvider.effort;
+    state.effort = effort || DEFAULT_AGENT_EFFORT;
     state.videoId = getProject(id)?.assets.find(asset => asset.kind === 'video')?.id || null;
     const referenceContext = agentAttachmentContext(userMessage);
     const workflowContext = referenceWork?.mode === 'plan'
@@ -783,13 +844,36 @@ export async function interruptAgentTurn(id: string) {
   return state;
 }
 
-export async function setAgentModel(id: string, model: string): Promise<AgentState> {
+export async function setAgentModel(id: string, model?: string, effort?: string): Promise<AgentState> {
   const state = getAgentState(id);
-  if (state.status === 'running') throw new Error('Agent 正在执行，无法切换模型。');
-  if (!/^[\w./:-]{1,120}$/.test(model)) throw new Error('模型名称格式无效。');
+  if (state.status === 'running') throw new AgentTurnConflictError('Agent 正在执行，无法切换模型或推理强度。');
+  const targetModel = (model?.trim() || state.model || agentProvider.model);
+  if (!/^[\w./:-]{1,120}$/.test(targetModel)) throw new AgentInputError('模型名称格式无效。');
 
-  state.model = model;
-  state.effort = agentProvider.effort;
+  const provider = agentProviderForModel(targetModel);
+  const supportedEfforts = catalogModelsForProvider(provider).find(item => item.model === targetModel)?.supportedReasoningEfforts?.map(item => item.reasoningEffort)
+    || [...effortsForAgentModel(targetModel)];
+
+  let nextEffort = state.effort || DEFAULT_AGENT_EFFORT;
+  if (effort !== undefined) {
+    const trimmedEffort = effort.trim();
+    if (!isAgentEffort(trimmedEffort)) throw new AgentInputError('推理强度档位无效。');
+    if (supportedEfforts.length && !supportedEfforts.includes(trimmedEffort)) {
+      throw new AgentInputError(`当前模型不支持 ${trimmedEffort} 推理强度。`);
+    }
+    nextEffort = trimmedEffort;
+  } else if (supportedEfforts.length && !supportedEfforts.includes(nextEffort)) {
+    nextEffort = supportedEfforts.includes(DEFAULT_AGENT_EFFORT) ? DEFAULT_AGENT_EFFORT : supportedEfforts[0];
+  }
+
+  if (state.provider !== provider.key) {
+    state.provider = provider.key;
+    state.instructionsVersion = undefined;
+    const activeClient = clients.get(id);
+    if (activeClient && activeClient.provider.key !== provider.key) activeClient.dispose();
+  }
+  state.model = targetModel;
+  state.effort = nextEffort;
   state.error = undefined;
   save(id);
   return state;
@@ -797,8 +881,8 @@ export async function setAgentModel(id: string, model: string): Promise<AgentSta
 
 export function setAgentAdaptation(id: string, adaptation: AgentAdaptation): AgentState {
   const state = getAgentState(id);
-  if (state.status === 'running') throw new Error('Agent 正在执行，请结束后再调整创作适配。');
-  if (!isAgentAdaptation(adaptation)) throw new Error('请选择有效的创作适配档位。');
+  if (state.status === 'running') throw new AgentTurnConflictError('Agent 正在执行，请结束后再调整创作适配。');
+  if (!isAgentAdaptation(adaptation)) throw new AgentInputError('请选择有效的创作适配档位。');
   state.adaptation = adaptation;
   save(id);
   return state;
@@ -806,8 +890,8 @@ export function setAgentAdaptation(id: string, adaptation: AgentAdaptation): Age
 
 export function setAgentPresentation(id: string, presentation: AgentPresentation): AgentState {
   const state = getAgentState(id);
-  if (state.status === 'running') throw new Error('Agent 正在执行，请结束后再调整结果呈现。');
-  if (!isAgentPresentation(presentation)) throw new Error('请选择有效的结果呈现模式。');
+  if (state.status === 'running') throw new AgentTurnConflictError('Agent 正在执行，请结束后再调整结果呈现。');
+  if (!isAgentPresentation(presentation)) throw new AgentInputError('请选择有效的结果呈现模式。');
   state.presentation = presentation;
   save(id);
   return state;

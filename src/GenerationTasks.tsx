@@ -124,7 +124,7 @@ function TaskDetail({ taskId, updatedAt, onClose, onOpenCreative, onChanged, bus
         })}
       </ol>
       <p className={`generation-detail-message ${attention ? 'is-attention' : ''}`} role="status">{task.message}</p>
-      {task.recoverable ? <><p className="generation-detail-hint">本地查询中断不代表上游生成失败。继续查询会使用原任务标识，不新建生成任务。</p><button type="button" className="generation-button" disabled={busy || recovering} onClick={() => void recover()}>{recovering ? <LoaderCircle size={14} className="generation-spin" /> : <RefreshCw size={14} />}{recovering ? '正在恢复查询…' : '继续查询原任务'}</button></> : task.status === 'needs-attention' && <p className="generation-detail-hint">先核对原任务或在所属创意中恢复查询，避免重复提交。</p>}
+      {task.recoverable && <button type="button" className="generation-button" disabled={busy || recovering} onClick={() => void recover()}>{recovering ? <LoaderCircle size={14} className="generation-spin" /> : <RefreshCw size={14} />}{recovering ? '正在查询…' : '继续查询'}</button>}
       {task.warning && <p className="generation-detail-hint">{task.warning}</p>}
       {task.outputs.length > 0 && <div className="generation-outputs">
         {task.outputs.map((output, index) => <div className="generation-output" key={output.id}>

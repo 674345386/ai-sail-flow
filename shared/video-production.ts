@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MINIMAX_RESOLUTIONS, minimaxResolution } from './minimax-video';
 import { replicationLevelIds } from './replication-levels';
 
 const requiredText = (length: number) => z.string().trim().min(1).max(length);
@@ -60,7 +61,7 @@ export const productionVideoInput = z.object({
   requestKey: id.optional(),
   model: z.enum(['h3-video', 'h3-video-flex', OMNI_FLASH_12, 'omni_flash_8s', 'omni_flash_10s']).optional(),
   aspectRatio: z.enum(['16:9', '9:16', '21:9', '4:3', '1:1', '3:4']).optional(),
-  resolution: z.enum(['480p', '720p', '1080p']).optional(),
+  resolution: z.enum([...MINIMAX_RESOLUTIONS, '1080p']).optional().describe(`H3 supports ${MINIMAX_RESOLUTIONS.join(', ')}. Omni Flash 1.2 uses 720p; legacy Omni Flash also supports 1080p.`),
   duration: z.number().positive().max(H3_MAX_SECONDS).optional().describe('Target seconds. H3 rounds up to provider minimum 4, retaining the target for composition. Omit for video editing.'),
   generateAudio: z.boolean().optional(),
   referenceIds: z.array(id).max(9).default([]),
@@ -72,6 +73,10 @@ export const productionVideoInput = z.object({
   end: seconds.optional().describe('End in the source video for an edit. Defaults to its duration.'),
 }).strict();
 export type ProductionVideoInput = z.infer<typeof productionVideoInput>;
+
+export const productionGridVideoInput = productionVideoInput
+  .pick({ referenceIds: true, referenceVideoIds: true, stepId: true, requestKey: true, aspectRatio: true, generateAudio: true })
+  .extend({ resolution: minimaxResolution.optional() });
 
 export const productionStoryboardInput = z.object({
   stepId: id.optional(),

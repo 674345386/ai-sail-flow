@@ -15,8 +15,11 @@ export function canvasModels(status: CanvasStatus): CanvasModel[] {
   return models;
 }
 export function composerStep(graph: ExperimentGraph, selected?: ExperimentNode) {
-  return selected?.kind === 'step' ? selected : selected?.kind === 'artifact' && !selected.runId && !selected.sourceId && !selected.content.trim()
-    ? graph.nodes.find(node => node.kind === 'step' && selected.inputs.includes(node.id)) : undefined;
+  if (selected?.kind === 'step') return selected;
+  if (selected?.kind === 'artifact') {
+    return graph.nodes.find(node => node.kind === 'step' && selected.inputs.includes(node.id));
+  }
+  return undefined;
 }
 export function canvasOutputKind(graph: ExperimentGraph, step: ExperimentNode): 'image' | 'video' | undefined {
   const method = activeExperimentMethod(step);
@@ -55,6 +58,12 @@ export function addCanvasReference(method: ExperimentMethod, reference: { node?:
   if (method.referenceIds.length >= limit) throw new Error(`这个模型最多引用 ${limit} 张图片。`);
   return { ...method, referenceIds: [...method.referenceIds, reference.source.id], inputs: reference.node ? [...new Set([...method.inputs, reference.node.id])] : method.inputs };
 }
+export function parseCanvasDuration(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  const match = /^\s*(\d+)\s*(?:s|sec|秒)?\s*$/i.exec(value);
+  return match ? Number(match[1]) : undefined;
+}
 export function validateCanvasMethod(method: ExperimentMethod, models: CanvasModel[]) {
   const model = models.find(item => item.id === method.model);
   if (!model) return;
@@ -66,14 +75,19 @@ export function validateCanvasMethod(method: ExperimentMethod, models: CanvasMod
     imageRequestSize(typeof p.aspectRatio === 'string' ? p.aspectRatio : undefined, typeof p.size === 'string' ? p.size : undefined);
     if (p.quality !== undefined && !IMAGE_QUALITIES.includes(p.quality as typeof IMAGE_QUALITIES[number])) throw new Error('图片质量设置无效。');
   } else if (model.tool === 'generate_minimax_video') {
+    const duration = p.duration === undefined ? undefined : parseCanvasDuration(p.duration);
+    if (p.duration !== undefined && duration === undefined) throw new Error('视频时长需要为有效的整数秒数。');
     const result = minimaxVideoInput.safeParse({ prompt: method.prompt, model: method.model, referenceIds: method.referenceIds,
-      ...(p.aspectRatio !== undefined ? { aspectRatio: p.aspectRatio } : {}), ...(p.duration !== undefined ? { duration: p.duration } : {}), ...(p.resolution !== undefined ? { resolution: p.resolution } : {}),
+      ...(p.aspectRatio !== undefined ? { aspectRatio: typeof p.aspectRatio === 'string' ? p.aspectRatio.trim() : p.aspectRatio } : {}),
+      ...(duration !== undefined ? { duration } : {}),
+      ...(p.resolution !== undefined ? { resolution: typeof p.resolution === 'string' ? p.resolution.trim() : p.resolution } : {}),
     });
     if (!result.success) throw new Error(result.error.issues[0]?.message || '视频参数组合不受当前模型支持。');
   } else {
     if (method.referenceIds.length > 7) throw new Error('Omni 最多引用 7 张参考图。');
     if (p.aspectRatio !== undefined && !['16:9', '9:16'].includes(String(p.aspectRatio))) throw new Error('Omni 视频画幅仅支持 16:9 或 9:16。');
-    if (p.duration !== undefined && ![8, 10].includes(Number(p.duration))) throw new Error('Omni 视频时长仅支持 8 或 10 秒。');
+    const duration = p.duration === undefined ? undefined : parseCanvasDuration(p.duration);
+    if (p.duration !== undefined && (duration === undefined || ![8, 10].includes(duration))) throw new Error('Omni 视频时长仅支持 8 或 10 秒。');
     if (p.resolution !== undefined && !['720p', '1080p'].includes(String(p.resolution))) throw new Error('Omni 视频清晰度仅支持 720p 或 1080p。');
   }
 }

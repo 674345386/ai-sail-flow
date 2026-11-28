@@ -118,7 +118,7 @@ function overlappingShots(analysis: Analysis, start: number, end: number) {
 
 async function renderStoryboardImage(inputs: string[], filename: string, size: StoryboardGridSize, cellWidth: number, cellHeight: number) {
   const count = size * size;
-  const cells = Array.from({ length: count }, (_, cell) => `[${cell}:v]scale=${cellWidth}:${cellHeight}:force_original_aspect_ratio=decrease,pad=${cellWidth}:${cellHeight}:(ow-iw)/2:(oh-ih)/2:black[c${cell}]`);
+  const cells = Array.from({ length: count }, (_, cell) => `[${cell}:v]scale=${cellWidth}:${cellHeight}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${cellWidth}:${cellHeight}:(ow-iw)/2:(oh-ih)/2:black[c${cell}]`);
   const layout = Array.from({ length: count }, (_, cell) => `${cell % size * (cellWidth + 8)}_${Math.floor(cell / size) * (cellHeight + 8)}`).join('|');
   const filter = `${cells.join(';')};${cells.map((_, cell) => `[c${cell}]`).join('')}xstack=inputs=${count}:layout=${layout}:fill=white[stack];[stack]pad=iw+24:ih+24:12:12:white[out]`;
   await exec('ffmpeg', ['-nostdin', '-y', '-v', 'error', '-protocol_whitelist', 'file,pipe', ...inputs, '-filter_complex_threads', '1', '-filter_complex', filter, '-map', '[out]', '-frames:v', '1', '-threads', '1', '-pix_fmt', 'yuvj420p', '-q:v', '2', workspaceUploadPath(filename)], { timeout: 120000, maxBuffer: 1024 * 1024 });
@@ -130,7 +130,7 @@ export async function buildProductionStoryboard(filenames: string[], start: numb
   const inputs = Array.from({ length: 9 }, (_, index) => filenames[Math.floor(index * filenames.length / 9)])
     .flatMap(file => ['-threads', '1', '-i', workspaceUploadPath(file)]);
   const portrait = aspectRatio === '9:16';
-  await renderStoryboardImage(inputs, filename, 3, portrait ? 270 : 480, portrait ? 480 : 270);
+  await renderStoryboardImage(inputs, filename, 3, portrait ? 360 : 640, portrait ? 640 : 360);
   return {
     id: randomUUID(), start, end, gridSize: 3, frameTimes: uniformFrameTimes(start, end, 9), filename, url: `/media/${filename}`,
     generatedAt: new Date().toISOString(), included: true,
@@ -149,8 +149,8 @@ export async function generateStoryboardGrids(video: Asset, analysis: Analysis, 
   const streamDuration = Number(stream?.duration);
   const lastFrameTime = Math.max(0, (Number.isFinite(streamDuration) && streamDuration > 0 ? Math.min(streamDuration, video.duration) : video.duration) - frameDuration * 2);
   const portrait = video.height > video.width;
-  const cellWidth = portrait ? 270 : 480;
-  const cellHeight = portrait ? 480 : 270;
+  const cellWidth = portrait ? 360 : 640;
+  const cellHeight = portrait ? 640 : 360;
   const grids: StoryboardGrid[] = [];
   for (let index = 0; index < total; index++) {
     const start = fixed(index * MAX_STORYBOARD_GRID_DURATION);

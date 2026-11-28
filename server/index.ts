@@ -7,11 +7,11 @@ import http from 'node:http';
 import multer from 'multer';
 import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
-import { defaultWorkspace, validateTimeline, type Project, type Asset } from '../shared/domain';
+import { defaultWorkspace, validateTimeline, type Project, type Asset, type GeneratedVideo, type Job } from '../shared/domain';
 import { sentAgentAttachmentIds } from '../shared/agent-message';
 import { PLATFORM_TOOL_PREFIXES } from '../shared/agent-tools';
 import { completeReferenceSceneTable, referenceFramesInput, referenceFramesPath, referenceFrameWindowSeconds, referenceSceneRanges, referenceSceneTableTitle, saveReferenceAnalysisInput } from '../shared/agent-video-analysis';
-import { H3_MAX_SECONDS, H3_MIN_SECONDS, OMNI_FLASH_12, OMNI_FLASH_12_SECONDS, productionCompositionInput, productionStoryboardInput, productionVideoInput, videoProductionInput } from '../shared/video-production';
+import { H3_MAX_SECONDS, H3_MIN_SECONDS, OMNI_FLASH_12, OMNI_FLASH_12_SECONDS, productionCompositionInput, productionGridVideoInput, productionStoryboardInput, productionVideoInput, videoProductionInput } from '../shared/video-production';
 import { ffmpegSkillInput } from '../shared/ffmpeg-skill';
 import { aiFocusPoints } from '../shared/focus';
 import { createSessionVerifier } from './session-verifier';
@@ -22,7 +22,7 @@ import { GET as getIntelligentStreetRoute } from './intelligent-ui/street-route'
 import { IMAGE_RATIO_PATTERN, IMAGE_SIZE_PATTERN, IMAGE_RATIO_SIZES, IMAGE_SIZE_LIMITS, IMAGE_QUALITIES, imageRequestSize } from '../shared/image-generation-options';
 import { isAgentAdaptation } from '../shared/agent-adaptation';
 import { isAgentPresentation } from '../shared/agent-presentation';
-import { minimaxVideoRecoverable } from '../shared/minimax-video';
+import { MINIMAX_RESOLUTIONS, minimaxVideoRecoverable, videoFailureMessage, VIDEO_GENERATION_FAILED } from '../shared/minimax-video';
 import { applyExperimentOperation, emptyExperiment, experimentAgentContext, experimentOperation, ExperimentError } from '../shared/experiment';
 import { assertExperimentRouteExecution, ExperimentPlanningError } from '../shared/experiment-planning';
 import { prepareExperimentProposal } from './experiment-planner';
@@ -32,6 +32,7 @@ import { createLandingPageStore, registerLandingPageReadRoutes, registerLandingP
 import { registerLocalDefaultsRoutes } from './local-defaults';
 import { agentThemeDefaultsSchema } from '../shared/agent-theme';
 import { summarizeAgentActivity, type AgentActivities } from '../shared/agent-activity';
+import { AGENT_FAILURE_MESSAGE, publicAgentState } from '../shared/intelligent-ui';
 import type { WorkspaceUpdate } from '../shared/workspace-updates';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,7 +59,7 @@ const { ffmpegSkillAvailable, ffmpegSkillSource, renderFFmpegSkill } = await imp
 const { composeSelectedVideo, productionImages, productionSceneImage, productionScopeImages, saveVideoProductionPlan, startProductionVideo } = await import('./video-production');
 const { buildProductionStoryboard } = await import('./storyboard-grid');
 const { agentProvider, creativeAgentEnabled: agentEnabled } = await import('./agent-provider');
-const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment } = await import('./creative-agent');
+const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentInputError, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment } = await import('./creative-agent');
 const { programmaticEnabled, experimentWorkspace, publishExperimentFile, publishExperimentFileInput } = await import('./experiment-runtime');
 const { registerSkillInternalRoutes, registerSkillExperimentRoutes, registerSkillAssetRoutes, applyInitialSkills, prepareSkillSelections, verifySkillAsset } = await import('./skill-asset-routes');
 const { officialJobFor, getSkillAsset, visibleSkillMedia } = await import('./skill-assets');
@@ -66,6 +67,8 @@ const { discoverExperimentMethods, readExperimentMethod, methodSearchInput, meth
 const { renderAnimaticPreview, animaticInputSchema } = await import('./animatic');
 const { extractArtifactQualityFrames, inspectQualityInputSchema } = await import('./video-qc');
 const { getCapabilityRegistry } = await import('./capability-registry');
+const { listVideoSkillsWithState, setVideoSkillEnabled, updateVideoSkillContent } = await import('./video-skills');
+const { buildLangfuseDevDashboard, buildProjectLangfuseSnapshot, configureLangfuse, langfuseConfigStatus, testLangfuseConnection } = await import('./langfuse');
 const { canvasComponentInput } = await import('../shared/agent-canvas-ui');
 const { inspectMedia, ensureMediaThumbnail, extractReferenceSheets, extractReferenceDetails, referenceSheetColumns, maxReferenceFrames, measureReferenceAudio } = await import('./media');
 const { collectUploadedAsset, listLibraryMedia, libraryPage, librarySelection, localLibraryItem, getLibraryMedia, libraryMime, initializeMediaLibrary } = await import('./media-library');
@@ -161,6 +164,23 @@ function record(req: Request): Project {
   if (!project) throw new HttpError(404, '找不到这个创意。');
   return project;
 }
+function publicVideo(video: GeneratedVideo): GeneratedVideo {
+  const error = videoFailureMessage(video);
+  return error ? { ...video, error } : video;
+}
+function publicVideoJob(job: Job, videos: GeneratedVideo[]): Job {
+  if (job.status !== 'failed' || (!job.videoId && job.kind !== 'generation')) return job;
+  const video = videos.find(item => item.id === job.videoId);
+  return { ...job, message: (video && videoFailureMessage(video)) || VIDEO_GENERATION_FAILED };
+}
+function publicProject(project: Project): Project {
+  return {
+    ...project,
+    generatedVideos: project.generatedVideos.map(publicVideo),
+    job: project.job && publicVideoJob(project.job, project.generatedVideos),
+    jobHistory: project.jobHistory?.map(job => publicVideoJob(job, project.generatedVideos)),
+  };
+}
 const uploadsInProgress = new Set<string>();
 function editable(project: Project) {
   if (project.job?.status === 'running' || uploadsInProgress.has(project.id)) throw new HttpError(409, '当前任务正在处理，请等待完成。');
@@ -179,14 +199,16 @@ function referenceVideoInfo(video: Asset) {
 app.get('/api/agent-internal/:id', (req, res) => {
   const p = record(req);
   const video = p.assets.find(asset => asset.kind === 'video');
+  const job = p.job && publicVideoJob(p.job, p.generatedVideos);
+  const { endpoint: _endpoint, ...minimaxCapabilities } = minimaxVideoStatus();
   const referenceVideoWorkflow = activeReferenceVideoWorkflow(p.id);
   const canRunProgrammatically = !referenceVideoWorkflow && programmaticEnabled();
   res.json({ id: p.id, title: p.title, revision: p.revision, video: video ? referenceVideoInfo(video) : null,
     imageGenerationConfigured: imageGenerationStatus().configured,
     imageGeneration: { model: imageGenerationStatus().model, ratioSizeConversions: IMAGE_RATIO_SIZES, sizeLimits: IMAGE_SIZE_LIMITS, defaultSize: 'auto', defaultQuality: 'auto', sizeSupport: 'OpenAI supports custom dimensions within sizeLimits. Third-party gateway errors are returned without substitution.' },
     videoGeneration: { configured: omniConfigured(), referenceStorageConfigured: keyframeStorageStatus().configured, models: [OMNI_FLASH_12, 'omni_flash_8s', 'omni_flash_10s'], supportedAspectRatios: ['16:9', '9:16'], defaultAspectRatio: p.market.aspectRatio === '16:9' ? '16:9' : '9:16', supportedDurations: OMNI_FLASH_12_SECONDS, defaultResolution: '720p' },
-    productionVideoRouting: { default: 'h3', editingModel: OMNI_FLASH_12, minimumEditSeconds: H3_MIN_SECONDS, h3Durations: [H3_MIN_SECONDS, H3_MAX_SECONDS], h3Resolutions: ['480p', '720p'], maxSceneOrStoryboardSeconds: 10 },
-    minimaxVideoGeneration: { ...minimaxVideoStatus(), defaultAspectRatio: ['16:9', '9:16', '1:1'].includes(p.market.aspectRatio) ? p.market.aspectRatio : '9:16' },
+    productionVideoRouting: { default: 'h3', editingModel: OMNI_FLASH_12, minimumEditSeconds: H3_MIN_SECONDS, h3Durations: [H3_MIN_SECONDS, H3_MAX_SECONDS], h3Resolutions: MINIMAX_RESOLUTIONS, maxSceneOrStoryboardSeconds: 10 },
+    minimaxVideoGeneration: { ...minimaxCapabilities, defaultAspectRatio: ['16:9', '9:16', '1:1'].includes(p.market.aspectRatio) ? p.market.aspectRatio : '9:16' },
     canvasComponents: getAgentState(p.id).canvasComponents || [],
     experiment: experimentAgentContext(getAgentState(p.id).experiment || emptyExperiment()),
     referenceVideoWorkflow,
@@ -211,8 +233,8 @@ app.get('/api/agent-internal/:id', (req, res) => {
     referenceVideoAnalysis: { transport: 'agent-frames', model: getAgentState(p.id).model || agentProvider.model },
     grids: [...p.storyboardGrids || [], ...p.productionStoryboards || []].map(grid => ({ id: grid.id, start: grid.start, end: grid.end, gridSize: grid.gridSize, prompt: grid.prompt, included: grid.included !== false, production: p.productionStoryboards?.some(item => item.id === grid.id) ?? false })),
     composedVideos: p.composedVideos || [],
-    job: p.job && { id: p.job.id, kind: p.job.kind, status: p.job.status, progress: p.job.progress, message: p.job.message },
-    videos: p.generatedVideos.map(video => ({ id: video.id, provider: video.provider, gridId: video.storyboardGridId, prompt: video.prompt, model: video.model, resolution: video.resolution, aspectRatio: video.aspectRatio, duration: video.duration, targetDuration: video.targetDuration, editSource: video.editSource, referenceIds: video.referenceIds, firstLastFrame: video.model === 'h3-video-frames' || video.providerRequest?.first_last_frame || false, requestId: video.requestId, upstreamStatus: video.minimax?.upstreamStatus, recoverable: video.provider === 'minimax-h3' ? minimaxVideoRecoverable(video) : video.status === 'failed' && Boolean(video.requestId), recoveryPending: video.minimax?.recoveryPending, status: video.status, url: video.url, error: video.error })),
+    job: job && { id: job.id, kind: job.kind, status: job.status, progress: job.progress, message: job.message },
+    videos: p.generatedVideos.map(video => ({ id: video.id, provider: video.provider, gridId: video.storyboardGridId, prompt: video.prompt, model: video.model, resolution: video.resolution, aspectRatio: video.aspectRatio, duration: video.duration, targetDuration: video.targetDuration, editSource: video.editSource, referenceIds: video.referenceIds, firstLastFrame: video.model === 'h3-video-frames' || video.providerRequest?.first_last_frame || false, upstreamStatus: video.minimax?.upstreamStatus, recoverable: video.provider === 'minimax-h3' ? minimaxVideoRecoverable(video) : video.status === 'failed' && Boolean(video.requestId), recoveryPending: video.minimax?.recoveryPending, status: video.status, url: video.url, error: videoFailureMessage(video) })),
   });
 });
 function registerExperimentRoutes(prefix: string) {
@@ -619,7 +641,7 @@ async function generateGridRoute(req: Request, res: Response) {
   if (grid.gridSize !== 3 || grid.end <= grid.start || grid.end - grid.start > 10 + 1e-6) throw new HttpError(400, '视频生产需要 3×3 故事板，每段最长 10 秒。');
   const { gridId: _gridId, prompt: draftPrompt, ...body } = req.body || {};
   const prompt = draftPrompt === undefined ? grid.prompt : z.string().trim().min(1).max(12000).parse(draftPrompt);
-  const input = productionVideoInput.pick({ referenceIds: true, referenceVideoIds: true, stepId: true, requestKey: true, aspectRatio: true, resolution: true, generateAudio: true }).parse(body);
+  const input = productionGridVideoInput.parse(body);
   const result = await startProductionVideo(p, { ...input, prompt, duration: Math.min(10, grid.end - grid.start), referenceIds: [grid.id, ...input.referenceIds] },
     productionImages(p, getAgentImageReferences(p.id)), generationScope(p), grid.id);
   if (result.videoId) trackGenerationExperiment(req, p, result.videoId);
@@ -627,6 +649,27 @@ async function generateGridRoute(req: Request, res: Response) {
 }
 app.post('/api/agent-internal/:id/grids/:gridId/generate', generateGridRoute);
 app.get('/api/capabilities', (_req, res) => res.json(getCapabilityRegistry()));
+app.get('/api/video-skills', (_req, res) => res.json({ skills: listVideoSkillsWithState() }));
+app.patch('/api/video-skills/:skillId', (req, res) => {
+  const skillId = String(req.params.skillId);
+  const body = z.object({ enabled: z.boolean().optional(), content: z.string().min(1).max(100_000).optional() }).refine(v => v.enabled !== undefined || v.content !== undefined, '请提供 enabled 或 content。').parse(req.body || {});
+  let updated;
+  if (body.enabled !== undefined) updated = setVideoSkillEnabled(skillId, body.enabled);
+  if (body.content !== undefined) updated = updateVideoSkillContent(skillId, body.content);
+  res.json({ skill: updated, skills: listVideoSkillsWithState() });
+});
+app.get('/api/langfuse/config', (_req, res) => res.json(langfuseConfigStatus()));
+app.post('/api/langfuse/config', (req, res) => {
+  const body = z.object({ baseUrl: z.string().url().max(300).optional(), publicKey: z.string().max(300).optional(), secretKey: z.string().max(300).optional(), enabled: z.boolean().optional() }).parse(req.body || {});
+  res.json(configureLangfuse(body));
+});
+app.post('/api/langfuse/test', async (_req, res) => {
+  res.json(await testLangfuseConnection());
+});
+app.get('/api/langfuse/dashboard', (_req, res) => {
+  const allProjects = listProjects().filter(p => !officialJobFor(p.id)).map(p => getProject(p.id)).filter((p): p is Project => Boolean(p));
+  res.json(buildLangfuseDevDashboard(allProjects, getAgentState));
+});
 app.get('/api/status', (_req, res) => res.json({ model: agentProvider.model, configured: agentEnabled, llm: llmStatus(), imageGeneration: imageGenerationStatus(), local: !publicAuthEnabled, maxVideoMB: 250, maxImageMB: 10, videoAnalysis: { provider: agentProvider.id, defaultModel: agentProvider.model, transport: 'agent-frames', enabled: agentEnabled }, minimaxVideoGeneration: minimaxVideoStatus(), keyframeStorage: keyframeStorageStatus(), videoGeneration: { provider: OMNI_FLASH_12, configured: omniConfigured(), resolution: '720p', durations: OMNI_FLASH_12_SECONDS } }));
 app.post('/api/auth/session', async (req, res) => {
   if (!publicAuthEnabled) return res.sendStatus(204);
@@ -685,15 +728,18 @@ app.use('/api/projects/:id/agent', (req, res, next) => {
   next();
 });
 app.post('/api/projects/:id/agent/images', startAgentImage);
-app.get('/api/projects/:id/agent', (req, res) => res.json(getAgentState(String(req.params.id))));
+app.get('/api/projects/:id/agent', (req, res) => res.json(publicAgentState(getAgentState(String(req.params.id)))));
+app.get('/api/projects/:id/langfuse', (req, res) => {
+  const p = record(req);
+  res.json(buildProjectLangfuseSnapshot(p, getAgentState(p.id)));
+});
 app.get('/api/projects/:id/agent/videos/:videoId/details', async (req, res, next) => {
-  try { res.json(await getMinimaxVideoDetails(record(req), String(req.params.videoId))); }
+  try { res.json(publicVideo(await getMinimaxVideoDetails(record(req), String(req.params.videoId)))); }
   catch (failure) { next(failure); }
 });
 registerExperimentRoutes('/api/projects/:id/agent');
-app.get('/api/projects/:id/agent/models', async (req, res, next) => {
-  try { res.json(await listAgentModels(String(req.params.id))); }
-  catch (error) { next(error); }
+app.get('/api/projects/:id/agent/models', async (req, res) => {
+  res.json(await listAgentModels(String(req.params.id)));
 });
 app.post('/api/projects/:id/agent/intelligent-tool', async (req, res, next) => {
   try {
@@ -728,8 +774,12 @@ app.post('/api/projects/:id/agent/intelligent-tool', async (req, res, next) => {
       method, headers: { 'X-SOP-Agent-Token': agentCapabilities.issue(p.id), 'Content-Type': 'application/json' },
       ...(method === 'POST' ? { body: JSON.stringify(args) } : {}),
     });
-    const body = await response.json();
-    res.status(response.status).json(body);
+    if (!response.ok) {
+      await response.body?.cancel();
+      const status = response.status === 402 || response.status >= 500 ? 503 : response.status;
+      return res.status(status).json({ error: AGENT_FAILURE_MESSAGE });
+    }
+    res.status(response.status).json(await response.json());
   } catch (error) { next(error); }
 });
 app.patch('/api/projects/:id/agent/canvas-components/:componentId', (req, res) => {
@@ -753,11 +803,12 @@ function openEventStream(res: Response) {
   return (value: unknown) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(value)}\n\n`); };
 }
 function streamAgent(id: string, send: (state: ReturnType<typeof getAgentState>) => void) {
-  send(getAgentState(id));
+  const sendState = (state: ReturnType<typeof getAgentState>) => send(publicAgentState(state));
+  sendState(getAgentState(id));
   let timer: NodeJS.Timeout | undefined;
   const stop = subscribeAgent(id, state => {
-    if (state.status !== 'running') { clearTimeout(timer); timer = undefined; send(state); }
-    else if (!timer) timer = setTimeout(() => { timer = undefined; send(getAgentState(id)); }, 40);
+    if (state.status !== 'running') { clearTimeout(timer); timer = undefined; sendState(state); }
+    else if (!timer) timer = setTimeout(() => { timer = undefined; sendState(getAgentState(id)); }, 40);
   });
   return () => { stop(); clearTimeout(timer); };
 }
@@ -768,8 +819,8 @@ app.get('/api/projects/:id/agent/events', (req, res) => {
 app.get('/api/workspace/events/:id', async (req, res) => {
   const project = record(req);
   const send: (update: WorkspaceUpdate) => void = openEventStream(res);
-  send({ type: 'project', project });
-  res.on('close', subscribeProject(project.id, current => send({ type: 'project', project: current })));
+  send({ type: 'project', project: publicProject(project) });
+  res.on('close', subscribeProject(project.id, current => send({ type: 'project', project: publicProject(current) })));
   const mode = req.query.agent;
   if (mode === 'conversation' || mode === 'workspace') {
     if (agentEnabled) res.on('close', streamAgent(project.id, state => send({ type: 'agent', state })));
@@ -806,68 +857,64 @@ app.post('/api/projects/:id/agent/turns', async (req, res, next) => {
     if (referencePlanVideoId && !project.assets.some(asset => asset.kind === 'video' && asset.id === referencePlanVideoId && asset.duration)) {
       throw new HttpError(409, '参考视频已变更或缺少时长，请核对后重试。');
     }
-    await startAgentTurn(project.id, prompt, imageIds, videoIds, attachmentOrder, audioIds, state => res.status(202).json(state), !!referencePlanVideoId);
+    await startAgentTurn(project.id, prompt, imageIds, videoIds, attachmentOrder, audioIds, state => res.status(202).json(publicAgentState(state)), !!referencePlanVideoId);
   } catch (error) {
-    if (!res.headersSent) next(error instanceof HttpError || error instanceof z.ZodError ? error : error instanceof Error ? new HttpError(error.message.includes('正在执行') ? 409 : 503, error.message) : error);
+    if (!res.headersSent) next(error);
   }
 });
-app.post('/api/projects/:id/agent/steer', async (req, res, next) => {
-  try {
-    if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-    const { prompt, expectedTurnId } = z.object({ prompt: z.string().min(1).max(6000).refine(value => !!value.trim(), '请输入消息。'), expectedTurnId: z.string().min(1).max(200) }).parse(req.body);
-    res.status(202).json(await steerAgentTurn(String(req.params.id), prompt, expectedTurnId));
-  } catch (error) { next(error instanceof HttpError || error instanceof z.ZodError ? error : error instanceof Error ? new HttpError(error instanceof AgentTurnConflictError ? 409 : 503, error.message) : error); }
+app.post('/api/projects/:id/agent/steer', async (req, res) => {
+  if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+  const { prompt, expectedTurnId } = z.object({ prompt: z.string().min(1).max(6000).refine(value => !!value.trim(), '请输入消息。'), expectedTurnId: z.string().min(1).max(200) }).parse(req.body);
+  res.status(202).json(publicAgentState(await steerAgentTurn(String(req.params.id), prompt, expectedTurnId)));
 });
 app.post('/api/projects/:id/agent/queue', (req, res) => {
   if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
   const { prompt } = z.object({ prompt: z.string().min(1).max(6000).refine(value => !!value.trim(), '请输入消息。') }).parse(req.body);
-  res.status(202).json(queueAgentMessage(String(req.params.id), prompt));
+  res.status(202).json(publicAgentState(queueAgentMessage(String(req.params.id), prompt)));
 });
 app.delete('/api/projects/:id/agent/queue/:messageId', (req, res) => {
   if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-  try { res.json(removeQueuedAgentMessage(String(req.params.id), String(req.params.messageId))); }
-  catch (error) { if (error instanceof AgentTurnConflictError) throw new HttpError(409, error.message); throw error; }
+  res.json(publicAgentState(removeQueuedAgentMessage(String(req.params.id), String(req.params.messageId))));
 });
 app.post('/api/projects/:id/agent/queue/resume', (req, res) => {
   if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-  res.json(resumeAgentQueue(String(req.params.id)));
+  res.json(publicAgentState(resumeAgentQueue(String(req.params.id))));
 });
 app.patch('/api/projects/:id/agent/queue/:messageId', (req, res) => {
   if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
   const { prompt } = z.object({ prompt: z.string().min(1).max(6000).refine(value => !!value.trim(), '请输入消息。') }).parse(req.body);
-  try { res.json(editQueuedAgentMessage(String(req.params.id), String(req.params.messageId), prompt)); }
-  catch (error) { if (error instanceof AgentTurnConflictError) throw new HttpError(409, error.message); throw error; }
+  res.json(publicAgentState(editQueuedAgentMessage(String(req.params.id), String(req.params.messageId), prompt)));
 });
-app.post('/api/projects/:id/agent/queue/:messageId/steer', async (req, res, next) => {
-  try {
-    if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-    const { expectedTurnId } = z.object({ expectedTurnId: z.string().min(1).max(200) }).parse(req.body);
-    res.status(202).json(await steerQueuedAgentMessage(String(req.params.id), String(req.params.messageId), expectedTurnId));
-  } catch (error) { next(error instanceof HttpError || error instanceof z.ZodError ? error : error instanceof Error ? new HttpError(error instanceof AgentTurnConflictError ? 409 : 503, error.message) : error); }
+app.post('/api/projects/:id/agent/queue/:messageId/steer', async (req, res) => {
+  if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+  const { expectedTurnId } = z.object({ expectedTurnId: z.string().min(1).max(200) }).parse(req.body);
+  res.status(202).json(publicAgentState(await steerQueuedAgentMessage(String(req.params.id), String(req.params.messageId), expectedTurnId)));
 });
-app.post('/api/projects/:id/agent/interrupt', async (req, res, next) => {
-  try { res.json(await interruptAgentTurn(String(req.params.id))); }
-  catch (error) { next(error); }
+app.post('/api/projects/:id/agent/interrupt', async (req, res) => {
+  res.json(publicAgentState(await interruptAgentTurn(String(req.params.id))));
 });
-app.post('/api/projects/:id/agent/model', async (req, res, next) => {
-  try {
-    const { model } = z.object({ model: z.string().trim().min(1) }).parse(req.body);
-    res.json(await setAgentModel(String(req.params.id), model));
-  } catch (error) { next(error instanceof z.ZodError ? error : error instanceof Error ? new HttpError(400, error.message) : error); }
+app.post('/api/projects/:id/agent/model', async (req, res) => {
+  const { model, effort } = z.object({
+    model: z.string().trim().min(1).optional(),
+    effort: z.string().trim().min(1).optional(),
+  }).refine(value => value.model !== undefined || value.effort !== undefined, '请选择模型或推理强度。').parse(req.body);
+  res.json(publicAgentState(await setAgentModel(String(req.params.id), model, effort)));
 });
-app.post('/api/projects/:id/agent/adaptation', (req, res, next) => {
-  try {
-    if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-    const { adaptation } = z.object({ adaptation: z.custom<import('../shared/agent-adaptation').AgentAdaptation>(isAgentAdaptation, '请选择有效的创作适配档位。') }).parse(req.body);
-    res.json(setAgentAdaptation(String(req.params.id), adaptation));
-  } catch (error) { next(error instanceof HttpError || error instanceof z.ZodError ? error : error instanceof Error ? new HttpError(error.message.includes('正在执行') ? 409 : 400, error.message) : error); }
+app.post('/api/projects/:id/agent/adaptation', (req, res) => {
+  if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+  const { adaptation } = z.object({ adaptation: z.custom<import('../shared/agent-adaptation').AgentAdaptation>(isAgentAdaptation, '请选择有效的创作适配档位。') }).parse(req.body);
+  res.json(publicAgentState(setAgentAdaptation(String(req.params.id), adaptation)));
 });
-app.post('/api/projects/:id/agent/presentation', (req, res, next) => {
-  try {
-    if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-    const { presentation } = z.object({ presentation: z.custom<import('../shared/agent-presentation').AgentPresentation>(isAgentPresentation, '请选择有效的结果呈现模式。') }).parse(req.body);
-    res.json(setAgentPresentation(String(req.params.id), presentation));
-  } catch (error) { next(error instanceof HttpError || error instanceof z.ZodError ? error : error instanceof Error ? new HttpError(error.message.includes('正在执行') ? 409 : 400, error.message) : error); }
+app.post('/api/projects/:id/agent/presentation', (req, res) => {
+  if (record(req).archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+  const { presentation } = z.object({ presentation: z.custom<import('../shared/agent-presentation').AgentPresentation>(isAgentPresentation, '请选择有效的结果呈现模式。') }).parse(req.body);
+  res.json(publicAgentState(setAgentPresentation(String(req.params.id), presentation)));
+});
+app.use('/api/projects/:id/agent', (error: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent || error instanceof HttpError || error instanceof z.ZodError || error instanceof ExperimentError || error instanceof ExperimentPlanningError) return next(error);
+  if (error instanceof AgentInputError) return res.status(400).json({ error: error.message });
+  if (error instanceof AgentTurnConflictError) return res.status(409).json({ error: error.message });
+  return res.status(503).json({ error: AGENT_FAILURE_MESSAGE });
 });
 app.use('/api/settings', (req, res, next) => {
   if (publicAuthEnabled) return res.status(403).json({ error: '线上服务的模型与存储连接由服务端配置。' });
@@ -977,12 +1024,12 @@ app.post('/api/projects', async (req, res) => {
   }
   res.status(201).json(created);
 });
-app.get('/api/projects/:id', (req, res) => res.json(record(req)));
+app.get('/api/projects/:id', (req, res) => res.json(publicProject(record(req))));
 app.post('/api/projects/:id/archive', (req, res) => {
   const project = record(req); editable(project);
   const { archived } = z.object({ archived: z.boolean() }).parse(req.body);
-  if (Boolean(project.archivedAt) === archived) return res.json(project);
-  res.json(saveProject({ ...project, archivedAt: archived ? new Date().toISOString() : undefined }));
+  if (Boolean(project.archivedAt) === archived) return res.json(publicProject(project));
+  res.json(publicProject(saveProject({ ...project, archivedAt: archived ? new Date().toISOString() : undefined })));
 });
 app.put('/api/projects/:id', (req, res) => {
   const project = record(req); editable(project);
@@ -993,7 +1040,7 @@ app.put('/api/projects/:id', (req, res) => {
   }).parse(req.body);
   if (parentProjectId && !getWorkspaceProject(parentProjectId)) throw new HttpError(404, '所属项目不存在。');
   if (revision !== project.revision) throw new HttpError(409, '创意已更新，请重新打开创意后再编辑。');
-  res.json(saveProject({ ...project, title, parentProjectId: parentProjectId || project.parentProjectId }));
+  res.json(publicProject(saveProject({ ...project, title, parentProjectId: parentProjectId || project.parentProjectId })));
 });
 
 const uploader = workspaceUploader({ fileSize: 250 * 1024 * 1024, files: 1, fields: 0 });
@@ -1053,7 +1100,7 @@ app.post('/api/projects/:id/library-assets', async (req, res, next) => {
     const metadata = kind === 'video' && !item.duration ? await inspectMedia(item.filename, kind) : {};
     const current = record(req); editable(current);
     const asset: Asset = { ...item, ...metadata, id: randomUUID(), kind, filename: item.filename };
-    res.json(attachAsset(current, asset));
+    res.json(publicProject(attachAsset(current, asset)));
   } catch (err) { next(err); }
 });
 app.post('/api/projects/:id/assets/:kind', (req, res, next) => {
@@ -1071,7 +1118,7 @@ app.post('/api/projects/:id/assets/:kind', (req, res, next) => {
         const asset = await uploadedAsset(req.file, kind);
         const item = kind !== 'audio' ? await collectUploadedAsset(asset) : undefined;
         const current = getProject(p.id)!;
-        res.status(201).json(attachAsset(current, asset));
+        res.status(201).json(publicProject(attachAsset(current, asset)));
         if (item) {
           queueMediaSync(bearerToken(req), item.id);
           void ensureMediaThumbnail(item.filename!, item.duration);
@@ -1090,11 +1137,11 @@ app.delete('/api/projects/:id/assets/:assetId', (req, res) => {
   const p = record(req); editable(p);
   const asset = p.assets.find(a => a.id === req.params.assetId);
   if (!asset) throw new HttpError(404, '素材不存在。');
-  if (asset.kind === 'audio') { res.json(saveProject({ ...p, assets: p.assets.filter(item => item.id !== asset.id) })); return; }
+  if (asset.kind === 'audio') { res.json(publicProject(saveProject({ ...p, assets: p.assets.filter(item => item.id !== asset.id) }))); return; }
   // Remove the association; retain local source files so replacement is recoverable.
   const updated = saveProject({ ...p, assets: p.assets.filter(a => a.id !== asset.id), ttsTimingNotice: undefined, analysis: asset.kind === 'video' ? null : p.analysis, analysisReview: asset.kind === 'video' ? { pendingIds: [], suggestions: {} } : p.analysisReview, analysisMeta: asset.kind === 'video' ? null : p.analysisMeta, referenceSceneTable: asset.kind === 'video' ? undefined : p.referenceSceneTable, videoProductionPlan: asset.id === p.videoProductionPlan?.sourceVideoId ? undefined : p.videoProductionPlan, storyboardGrids: asset.kind === 'video' ? [] : p.storyboardGrids, rewrite: asset.kind === 'video' ? null : p.rewrite, rewriteStale: asset.kind === 'product' && !!p.rewrite, generatedVideos: (p.generatedVideos || []).map(video => ({ ...video, stale: true })), composedVideos: (p.composedVideos || []).map(video => ({ ...video, stale: true })), job: null });
   if (asset.kind === 'video') noteAgentVideoChanged(updated.id);
-  res.json(updated);
+  res.json(publicProject(updated));
 });
 app.post('/api/projects/:id/production', saveProductionPlanRoute);
 app.post('/api/projects/:id/production/keyframes', startAgentImage);
@@ -1150,7 +1197,9 @@ app.get('/lab', (req, res, next) => {
   if (req.query.project !== undefined) return next();
   res.sendFile(path.join(root, 'public', 'ai-creative-lab.html'));
 });
+app.all('/lab/*path', (_req, res) => res.sendStatus(404));
 app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof MinimaxError && (error.status === 402 || error.status === 429 || error.status >= 500)) return res.status(503).json({ error: VIDEO_GENERATION_FAILED });
   if (error instanceof HttpError || error instanceof TaskError || error instanceof ExperimentError || error instanceof ExperimentPlanningError || error instanceof MinimaxError || error instanceof GptError) return res.status(error.status).json({ error: error.message });
   if (error instanceof z.ZodError) {
     const issues = error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message }));

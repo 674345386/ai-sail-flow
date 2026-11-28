@@ -25,7 +25,8 @@ assert.equal(output.status, 'planned'); assert.equal(output.url, undefined);
 assert.equal(created.runs!.length, 0, 'Adding a canvas step never executes generation');
 assert.equal(initial.nodes.length, 1, 'Creation preserves the source graph');
 assert.equal(composerStep(created, output)!.id, step.id);
-assert.equal(composerStep(created, { ...output, runId: 'historical' }), undefined, 'Historical outputs remain immutable');
+const historicalOutput: ExperimentNode = { ...output, runId: 'historical', status: 'completed', url: '/media/historical.mp4' };
+assert.equal(composerStep(created, historicalOutput)?.id, step.id, 'A completed output opens its producer in the composer');
 assert.equal(canvasOutputKind(created, step), 'video');
 assert.throws(() => assertExperimentRouteExecution(created, step.id), /选择/);
 
@@ -60,8 +61,13 @@ assert.deepEqual(addCanvasReference({ ...method, inputs: [] }, reference).inputs
 assert.throws(() => addCanvasReference(method, { source: { id: 'video', title: 'video', mediaType: 'video' } }), /图片/);
 const updatedMethod = { ...method, prompt: '保持人物外观，镜头缓缓向前推进。', parameters: { aspectRatio: '9:16', duration: 6, resolution: '768p' } };
 const saved = applyExperimentOperation(created, { op: 'method', stepId: step.id, method: updatedMethod }, uid);
-validateCanvasMethod(updatedMethod, modelList);
-assert.throws(() => validateCanvasMethod({ ...updatedMethod, parameters: { aspectRatio: '21:9', duration: 15, resolution: '1080p' }, model: 'h3-video-flex' }, modelList), /最长 10/);
+for (const resolution of ['480p', '720p', '768p']) {
+  validateCanvasMethod({ ...updatedMethod, parameters: { ...updatedMethod.parameters, resolution } }, modelList);
+}
+for (const resolution of ['960p', '1080p']) {
+  assert.throws(() => validateCanvasMethod({ ...updatedMethod, parameters: { ...updatedMethod.parameters, resolution }, model: 'h3-video-flex' }, modelList), /仅支持 480p、720p、768p/);
+}
+validateCanvasMethod({ ...updatedMethod, model: 'omni_flash_10s', parameters: { aspectRatio: '9:16', duration: 10, resolution: '1080p' } }, modelList);
 assert.throws(() => validateCanvasMethod({ ...updatedMethod, model: 'omni_flash_10s', parameters: { aspectRatio: '1:1', duration: 10 } }, modelList), /16:9/);
 assert.throws(() => validateCanvasMethod({ ...updatedMethod, model: 'gpt-image-2.6-flare', parameters: {}, referenceIds: ['a', 'b', 'c', 'd', 'e'] }, modelList), /4 张/);
 const reloaded = JSON.parse(JSON.stringify(resized)) as ExperimentGraph;
@@ -85,10 +91,21 @@ const markup = renderToStaticMarkup(createElement(ReactFlow<ExperimentCanvasFlow
 assert.match(markup, /原始图片/); assert.match(markup, /data-canvas-node="source"/);
 assert.match(markup, /--lab-node-ratio:0\.5625/);
 assert.match(markup, /放大查看素材/); assert.match(markup, /添加下一步或拖动连接/);
-const savedStep = saved.nodes.find(node => node.id === step.id)!;
-const composerMarkup = renderToStaticMarkup(createElement(ExperimentCanvasComposer, { projectId: 'fixture', selected: savedStep, step: savedStep, graph: saved, sources, models: modelList, busy: false,
-  mutate: async () => undefined, onExecute() {}, onDetails() {}, onClose() {}, onNext() {}, onDirty() {},
-}));
+const renderComposer = (graph: ExperimentGraph) => {
+  const savedStep = composerStep(graph, historicalOutput);
+  assert(savedStep);
+  return renderToStaticMarkup(createElement(ExperimentCanvasComposer, { projectId: 'fixture', selected: historicalOutput, step: savedStep, graph, sources, models: modelList, busy: false,
+    mutate: async () => undefined, onExecute() {}, onDetails() {}, onPreviewReference() {}, onClose() {}, onNext() {}, onDirty() {},
+  }));
+};
+const legacy = applyExperimentOperation(saved, { op: 'method', stepId: step.id, method: { ...updatedMethod, parameters: { ...updatedMethod.parameters, resolution: '1080p' } } }, uid);
+const composerMarkup = renderComposer(saved);
 assert.match(composerMarkup, /当前步骤的创作要求/); assert.match(composerMarkup, /保持人物外观/);
 assert.match(composerMarkup, /MiniMax H3/); assert.match(composerMarkup, /@/); assert.match(composerMarkup, /生成比例/);
+assert.match(composerMarkup, /<button[^>]*aria-label="放大查看 原始图片"[^>]*aria-haspopup="dialog"[^>]*><img[^>]*src="\/media\/source.png"/);
+assert.match(composerMarkup, /<button[^>]*aria-label="移除 原始图片"/);
+assert.deepEqual([...composerMarkup.matchAll(/<option value="(\d+p)"/g)].map(match => match[1]), ['480p', '720p', '768p']);
+const legacyMarkup = renderComposer(legacy);
+assert.match(legacyMarkup, /重新选择清晰度/);
+assert.doesNotMatch(legacyMarkup, /<option value="1080p"/);
 console.log('PASS · 下一步原子创建、图片引用继承、无自动生成、历史保护、缩放持久化、比例推导、真实模型列表、引用去重、参数保存、模型参数校验、备选保留、关系高亮、动态整理间距、节点与浮动面板渲染');

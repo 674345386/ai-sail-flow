@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, LayoutDashboard, Maximize2, Play, Sparkles, X } from 'lucide-react';
 import type { AgentDeliverable, MessageDeliverableGroup } from '../agentMediaTimeline';
 import type { AgentAnswerPanel } from '../../shared/agent-answer';
+import { VIDEO_GENERATION_FAILED, VIDEO_STATUS_UNCONFIRMED } from '../../shared/minimax-video';
 import { AgentArtifactIcon } from './AgentArtifacts';
 
 function DeliverableStatus({ item }: { item: AgentDeliverable }) {
   return <div className="iua-deliv-status" role="status">
-    {item.status === 'running' ? '媒体正在生成，正在查询原任务…'
-      : item.recoverable ? '本地查询已中断，上游状态待核对；可在右侧详情继续查询原任务。'
-        : '媒体生成失败，请核对任务状态。'}
+    {item.status === 'running' ? '正在生成…'
+      : item.recoverable ? VIDEO_STATUS_UNCONFIRMED
+        : item.kind === 'video' ? VIDEO_GENERATION_FAILED : '生成失败，请稍后重试。'}
   </div>;
 }
 

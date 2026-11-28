@@ -1,6 +1,6 @@
 import type { Job, Project } from '../shared/domain';
 import { generationTaskActive, type GenerationTask, type GenerationTaskList, type GenerationTaskStage, type GenerationTaskStatus } from '../shared/generation-task';
-import { minimaxVideoRecoverable } from '../shared/minimax-video';
+import { minimaxVideoRecoverable, VIDEO_GENERATION_FAILED, VIDEO_STATUS_UNCONFIRMED } from '../shared/minimax-video';
 import { getProject, getWorkspaceProject, listProjects } from './store';
 import { imageAttemptActive, imageGenerationStatus, listImageAttempts } from './image-generation';
 
@@ -132,6 +132,8 @@ export function generationTasks(): GenerationTask[] {
       const stage = video.status === 'completed' || generated?.minimax?.upstreamStatus === 'succeeded' ? 'save' : videoStage(job);
       const status: GenerationTaskStatus = interrupted ? 'needs-attention' : video.status === 'running' ? runningStatus(stage, job?.message || '')
         : video.status === 'completed' ? 'completed' : recoverable || generated?.minimax?.upstreamStatus === 'succeeded' || /待核对|重启|中断/.test(video.error || '') ? 'needs-attention' : 'failed';
+      const error = status === 'needs-attention' ? VIDEO_STATUS_UNCONFIRMED : status === 'failed' ? VIDEO_GENERATION_FAILED : undefined;
+      const message = error || (status === 'completed' ? '视频已保存，可以播放和下载。' : job?.message || '视频模型正在处理…');
       const output = video.url ? { id: video.id, url: video.url, filename: video.filename, thumbnail: video.thumbnail } : undefined;
       const groupId = generated?.tierGroupId;
       const existing = groupId ? groupedVideos.get(groupId) : undefined;
@@ -140,7 +142,13 @@ export function generationTasks(): GenerationTask[] {
         if (output) existing.outputs.push(output);
         existing.duration = (existing.duration || 0) + (video.duration || 0);
         const priority: GenerationTaskStatus[] = ['completed', 'submitting', 'queued', 'processing', 'saving', 'failed', 'needs-attention'];
-        if (priority.indexOf(status) > priority.indexOf(existing.status)) { existing.status = status; existing.stage = stage; existing.error = video.error; existing.message = video.error || job?.message || existing.message; }
+        if (priority.indexOf(status) > priority.indexOf(existing.status)) {
+          existing.status = status;
+          existing.stage = stage;
+          existing.error = error;
+          existing.message = message;
+          if (error) existing.requestId = undefined;
+        }
         if (generationTaskActive(existing.status)) existing.finishedAt = undefined;
         continue;
       }
@@ -148,12 +156,12 @@ export function generationTasks(): GenerationTask[] {
         id: `video:${groupId || video.id}`, kind: 'video', ...context(project),
         source: generated ? groupId ? '多镜头视频' : generated.provider === 'local-test' ? '本地测试视频' : generated.storyboardGridId ? '分镜网格视频' : '视频生成' : '人物与视频二创',
         model: video.model, prompt: video.prompt, status, stage,
-        message: video.error || (interrupted ? '本地处理已中断，请打开所属创意核对原任务。' : video.status === 'completed' ? '视频已保存，可以播放和下载。' : job?.message || '视频模型正在处理…'),
+        message,
         createdAt: video.startedAt, updatedAt: video.status === 'running' && job?.status === 'running' ? project.updatedAt : video.finishedAt || job?.finishedAt || video.startedAt,
-        finishedAt: video.status === 'running' || recoverable ? undefined : video.finishedAt, requestId: video.requestId, recoverable: !!recoverable,
+        finishedAt: video.status === 'running' || recoverable ? undefined : video.finishedAt, requestId: error ? undefined : video.requestId, recoverable: !!recoverable,
         aspectRatio: video.aspectRatio, resolution: video.resolution, duration: video.duration, width: video.width, height: video.height,
         referenceCount: generated?.referenceIds?.length ?? generated?.imageUrls?.length, credits: generated?.minimax?.credits,
-        error: video.error, outputs: output ? [output] : [],
+        error, outputs: output ? [output] : [],
       };
       tasks.push(task);
       if (groupId) groupedVideos.set(groupId, task);

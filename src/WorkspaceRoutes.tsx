@@ -14,7 +14,7 @@ export default function WorkspaceRoutes() {
     return () => window.removeEventListener('popstate', update);
   }, []);
 
-  if (/^\/lab(?:\/|$)/.test(pathname)) return <Suspense fallback={<div style={{ minHeight: '100dvh', padding: 40, background: '#101114', color: '#eee' }}>正在打开实验台…</div>}><ExperimentLabPage /></Suspense>;
+  if (/^\/lab\/?$/i.test(pathname)) return <Suspense fallback={<div style={{ minHeight: '100dvh', padding: 40, background: '#101114', color: '#eee' }}>正在打开实验台…</div>}><ExperimentLabPage /></Suspense>;
   if (!isResearch(pathname)) return <App />;
   const navigate = (path: string) => {
     if (window.location.pathname !== path) window.history.pushState(null, '', path);

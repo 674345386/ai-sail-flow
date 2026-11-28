@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { VideoSkillItem } from '../shared/langfuse';
 
 export interface BuiltinVideoSkillMeta {
   id: string;
@@ -21,6 +22,41 @@ const SKILLS_DIRS = [
   path.resolve(process.cwd(), 'skills/video-production'),
   path.resolve(moduleDir, '../skills/video-production'),
 ];
+
+function togglesFilePath(): string {
+  const dataRoot = path.resolve(process.env.SOP_DATA_DIR || path.resolve(moduleDir, '../data'));
+  return path.join(dataRoot, 'video-skills-toggles.json');
+}
+
+interface SkillToggleState {
+  disabledIds: string[];
+  updatedAt?: string;
+}
+
+function readToggleState(): SkillToggleState {
+  try {
+    const raw = fs.readFileSync(togglesFilePath(), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<SkillToggleState>;
+    const disabledIds = Array.isArray(parsed.disabledIds)
+      ? parsed.disabledIds.filter((id): id is string => typeof id === 'string' && /^[\w-]+$/.test(id))
+      : [];
+    return { disabledIds: [...new Set(disabledIds)], updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined };
+  } catch {
+    return { disabledIds: [] };
+  }
+}
+
+function writeToggleState(state: SkillToggleState): void {
+  const target = togglesFilePath();
+  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify({ ...state, updatedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
+  fs.renameSync(temp, target);
+}
+
+export function getDisabledVideoSkillIds(): Set<string> {
+  return new Set(readToggleState().disabledIds);
+}
 
 function resolveSkillsDir(): string | null {
   for (const dir of SKILLS_DIRS) {
@@ -99,6 +135,55 @@ export function listVideoSkills(): BuiltinVideoSkillMeta[] {
   return skills;
 }
 
+export function listVideoSkillsWithState(): VideoSkillItem[] {
+  const disabled = getDisabledVideoSkillIds();
+  return listVideoSkills().map((skill) => {
+    let content = '';
+    let updatedAt: string | undefined;
+    try {
+      content = fs.readFileSync(skill.filePath, 'utf8');
+      updatedAt = fs.statSync(skill.filePath).mtime.toISOString();
+    } catch {
+      // ignore
+    }
+    return {
+      id: skill.id,
+      title: skill.title,
+      summary: skill.summary,
+      tags: skill.tags,
+      tools: skill.tools,
+      url: skill.url,
+      enabled: !disabled.has(skill.id),
+      content,
+      updatedAt,
+    };
+  });
+}
+
+export function setVideoSkillEnabled(id: string, enabled: boolean): VideoSkillItem {
+  const cleanId = id.trim();
+  if (!/^[\w-]+$/.test(cleanId)) throw new Error('无效的 Skill ID。');
+  const existing = listVideoSkills().find((item) => item.id === cleanId);
+  if (!existing) throw new Error(`找不到内置 Skill：${cleanId}`);
+  const state = readToggleState();
+  const next = new Set(state.disabledIds);
+  if (enabled) next.delete(cleanId);
+  else next.add(cleanId);
+  writeToggleState({ disabledIds: [...next] });
+  return listVideoSkillsWithState().find((item) => item.id === cleanId)!;
+}
+
+export function updateVideoSkillContent(id: string, content: string): VideoSkillItem {
+  const cleanId = id.trim();
+  if (!/^[\w-]+$/.test(cleanId)) throw new Error('无效的 Skill ID。');
+  const existing = listVideoSkills().find((item) => item.id === cleanId);
+  if (!existing) throw new Error(`找不到内置 Skill：${cleanId}`);
+  const trimmed = content.trim();
+  if (!trimmed || trimmed.length > 100_000) throw new Error('Skill 原文不能为空且不超过 100,000 字。');
+  fs.writeFileSync(existing.filePath, `${trimmed}\n`, 'utf8');
+  return listVideoSkillsWithState().find((item) => item.id === cleanId)!;
+}
+
 export function readVideoSkill(idOrUrl: string): BuiltinVideoSkill | null {
   const id = idOrUrl.trim().replace(/^builtin:\/\//i, '').replace(/\.md$/i, '');
   if (!/^[\w-]+$/.test(id)) return null;
@@ -113,7 +198,8 @@ export function readVideoSkill(idOrUrl: string): BuiltinVideoSkill | null {
 }
 
 export function searchVideoSkills(query: string): (BuiltinVideoSkillMeta & { relevance: number })[] {
-  const all = listVideoSkills();
+  const disabled = getDisabledVideoSkillIds();
+  const all = listVideoSkills().filter((item) => !disabled.has(item.id));
   const terms = query.toLocaleLowerCase().split(/[\s,，、/+]+/).filter(Boolean);
   const broad = !terms.length || terms.some((t) => ['video', '视频', '制作', '工作流', 'workflow', 'mv', '短片'].includes(t));
   const scored = all.map((skill) => {
@@ -127,7 +213,8 @@ export function searchVideoSkills(query: string): (BuiltinVideoSkillMeta & { rel
 
 /** Lightweight progressive-disclosure routing index injected into Agent system instructions. */
 export function videoSkillRoutingIndex(): string {
-  const skills = listVideoSkills();
+  const disabled = getDisabledVideoSkillIds();
+  const skills = listVideoSkills().filter((skill) => !disabled.has(skill.id));
   if (!skills.length) return '';
   const lines = skills.map((s) => `- \`builtin://${s.id}\` · **${s.title}**：${s.summary}`);
   return [

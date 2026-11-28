@@ -4,7 +4,7 @@
 
 ## 项目与创意
 
-本机启动后，在 `/lab` 查看 AI Creative Lab 演示页。要使用视频创作实验台，请打开 `/lab/workbench`，或在创作 Agent 右侧选择「创作实验台」。支持动态制作路径、固定版本的 GitHub Skill、输入与阶段产物关联、备选方案、过期提示和流程配方。本机程序化创作使用每个创意独立的代码工作目录，完整产品方案、操作与能力边界见 [视频创作实验台](docs/video-experiment-workbench.md)。
+本机启动后，在 `/lab` 查看 AI Creative Lab 演示页。在创作 Agent 右侧选择「创作实验台」可使用视频创作实验台，已有的 `/lab?project=<创意 ID>` 链接也可打开对应创意。支持动态制作路径、固定版本的 GitHub Skill、输入与阶段产物关联、备选方案、过期提示和流程配方。本机程序化创作使用每个创意独立的代码工作目录，完整产品方案、操作与能力边界见 [视频创作实验台](docs/video-experiment-workbench.md)。
 
 当前默认一个「我的工作空间」，工作空间下有多个项目，每个项目可创建多个创意。例如「夏装」项目下创建「色卡夏装换装上」「青少年夏装」两个创意。项目负责归类；参考视频、产品资料、分析、Prompt、生成任务与成片都独立保存在各自创意中。
 
@@ -122,7 +122,7 @@ Smoke 检查使用临时数据目录和端口，覆盖接口状态、创意编�
 - `save_video_production` 保存调整后的母版和各场景的关键帧、视频 Prompt；`generate_image` 可用 `sceneIndex` 按调整方案生图。
 - `generate_video` 按已保存场景或显式 Prompt 生成片段；`build_video_storyboard` 将按时序选择的关键帧排成 3×3 故事板，`generate_grid_video` 使用保存的网格和 Prompt。两条制作路线的单段目标时长均不超过 10 秒。
 - `generate_first_last_frame_video` 支持共享首尾帧以保持衔接；`compose_video` 按顺序拼接片段，可指定裁剪位置或将成片片段接回原视频的指定区间。
-- 新流程的 H3 使用 480p 或 720p，模型请求为 4–15 秒。实际编辑原视频且区间至少 4 秒时，使用 `omni_flash-1.2` 的 720p 编辑模式；源视频通过 Supabase 私有视频桶的临时链接发送。显式选择 Omni Flash 1.2 生成时支持 8、10、12、15 秒，双首尾帧最长 10 秒。编辑沿用源视频画幅和时长。[Omni Flash 接口](https://doc.gaoruitech.cn/doc-8842676)
+- H3 制作支持 480p、720p、768p，模型请求为 4–15 秒。实际编辑原视频且区间至少 4 秒时，使用 `omni_flash-1.2` 的 720p 编辑模式；源视频通过 Supabase 私有视频桶的临时链接发送。显式选择 Omni Flash 1.2 生成时支持 8、10、12、15 秒，双首尾帧最长 10 秒。编辑沿用源视频画幅和时长。[Omni Flash 接口](https://doc.gaoruitech.cn/doc-8842676)
 - 创作 Agent 可从 3×3 制作故事板生成 H3 片段，并按用户指定顺序拼接。制作接口位于 `/api/projects/:id/production`；已提交任务可用 `recover_video` 恢复查询。
 
 ### MiniMax H3 独立生成服务
@@ -146,7 +146,7 @@ Agent 调用示例：
 }
 ```
 
-默认模型 `h3-video`、6 秒、768p，画幅跟随创意，未支持的创意画幅默认使用 9:16。支持 480p／720p／768p／960p／1080p，以及 16:9、9:16、21:9、4:3、1:1、3:4；720p 仅限 16:9 和 9:16。H3 Video 为 4–30 整数秒，768p 21:9 最长 20 秒，960p／1080p 最长 15 秒。`h3-video-flex` 最长 15 秒，其中 1080p 21:9 最长 10 秒。`h3-video-frames` 为 4–15 秒，传 `firstFrameId` 和／或 `lastFrameId`，不能混入普通 `referenceIds`。普通参考图 ID 来自当前创意的 `imageReferences` 或 `grids`。普通 H3 可附加当前创意中的参考视频。
+默认模型 `h3-video`、6 秒、768p，画幅跟随创意，未支持的创意画幅默认使用 9:16。支持 480p、720p、768p，画幅可选 16:9、9:16、21:9、4:3、1:1、3:4。720p 仅限 16:9 和 9:16。H3 Video 为 4–30 整数秒，768p 21:9 最长 20 秒。`h3-video-flex` 最长 15 秒。`h3-video-frames` 为 4–15 秒，传 `firstFrameId` 和／或 `lastFrameId`，不能混入普通 `referenceIds`。普通参考图 ID 来自当前创意的 `imageReferences` 或 `grids`。普通 H3 可附加当前创意中的参考视频。
 
 `generateAudio` 默认 true；`optimizePrompt` 默认 false，原样提交提示词。只有明确要求上游改写时才启用优化，会按官方规则另收积分。模型实时能力和价格可通过独立客户端 `listModels()` 查询。
 

@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { AudioLines, Film, LoaderCircle, Play, X } from 'lucide-react';
 import type { Asset, Project } from '../shared/domain';
-import { agentAttachmentLabel, agentMessageAttachments, sentAgentAttachmentIds, type AgentMessage } from '../shared/agent-message';
+import { agentAttachmentLabel, sentAgentAttachmentIds, type AgentMessage } from '../shared/agent-message';
 import { api } from './api';
 import { mediaChanged } from './mediaLibrary';
 import { promptMediaKind, validatePromptMedia } from '../shared/prompt-media';
 export { promptMediaAccept } from '../shared/prompt-media';
+export { AgentMessageAttachments } from './AgentMessageAttachments';
 
 type PendingMedia = { id: string; name: string; kind: Asset['kind']; url: string; thumbnail?: string };
 
@@ -165,13 +166,4 @@ export function AgentPromptMedia({ assets, pending, disabled, onRemove }: {
       </li>;
     })}
   </ul>;
-}
-
-export function AgentMessageAttachments({ message }: { message: AgentMessage }) {
-  return agentMessageAttachments(message).map((attachment, index) => <figure className={`iua-message-attachment is-${attachment.kind}`} key={attachment.id}>
-    {attachment.kind === 'image' ? <img className="iua-reference" src={attachment.url} alt={attachment.name} />
-      : attachment.kind === 'audio' ? <audio src={attachment.url} controls preload="metadata" aria-label={attachment.name} style={{ maxWidth: '100%' }} />
-      : <video className="iua-reference iua-reference-video" src={attachment.url} poster={attachment.thumbnail} controls playsInline preload="metadata" aria-label={attachment.name} />}
-    <figcaption>{agentAttachmentLabel(index, attachment.kind)}</figcaption>
-  </figure>);
 }

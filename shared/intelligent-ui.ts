@@ -28,6 +28,12 @@ export type AgentState = {
   experiment?: ExperimentGraph;
 };
 
+export const AGENT_FAILURE_MESSAGE = '处理失败，请稍后重试。';
+
+export function publicAgentState(state: AgentState): AgentState {
+  return state.error ? { ...state, error: AGENT_FAILURE_MESSAGE } : state;
+}
+
 // Recognise the opening statement before the program is complete. The renderer
 // accepts partial programs; validating the whole answer here would block streaming.
 export function intelligentUIResponse(text: string): string | null {
