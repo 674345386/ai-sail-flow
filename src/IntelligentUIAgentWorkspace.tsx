@@ -40,6 +40,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './intelligent-ui/components/theme.css';
 import './intelligent-ui/components/components.css';
 import './intelligent-ui/components/map/map.css';
+import './component-comparison/shadcn.css';
 import './intelligent-ui-agent.css';
 import ExperimentWorkbench from './ExperimentWorkbench';
 import AgentCanvasUI from './AgentCanvasUI';

@@ -16,6 +16,7 @@ import {
   type ComparisonStyle,
 } from './preferences';
 import '@openuidev/react-ui/components.css';
+import './shadcn.css';
 import './comparison.css';
 
 const emptySelection: ComparisonSelection = { version: 1, defaultCatalog: 'intelligent', selections: {} };

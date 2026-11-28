@@ -1,11 +1,10 @@
-import { createLibrary, defineComponent } from '@openuidev/react-lang';
+import { createLibrary, type LibraryDefinition } from '@openuidev/react-lang';
 import { actions } from '../intelligent-ui/actions';
 import { functions } from '../intelligent-ui/functions';
 import { baseComponentGroups, baseComponents } from '../intelligent-ui/library';
 import { creativePreviewComponents } from './creative-components';
-import './shadcn.css';
 
-type AnyComponent = (typeof baseComponents)[number];
+type LibraryComponent = LibraryDefinition['components'][number];
 
 // Primitives that must render directly inside SVG, Map, UL, or Portal trees
 // without an intervening HTML wrapper element.
@@ -29,13 +28,11 @@ const UNWRAPPED_COMPONENT_NAMES = new Set([
  * `data-ui-kit="shadcn"` styling scope without leaking into nested child
  * components that may be overridden to another kit.
  */
-export function wrapWithUiKit<T extends AnyComponent>(source: T, kit: 'intelligent' | 'shadcn'): T {
+export function wrapWithUiKit(source: LibraryComponent, kit: 'intelligent' | 'shadcn'): LibraryComponent {
   if (UNWRAPPED_COMPONENT_NAMES.has(source.name)) return source;
   const Inner = source.component;
-  return defineComponent({
-    name: source.name,
-    props: source.props,
-    description: source.description,
+  return {
+    ...source,
     component: function ScopedKitComponent(ctx) {
       return (
         <div className="iui-kit-slot" data-ui-kit={kit}>
@@ -43,13 +40,11 @@ export function wrapWithUiKit<T extends AnyComponent>(source: T, kit: 'intellige
         </div>
       );
     },
-  }) as unknown as T;
+  };
 }
 
 export const shadcnBaseComponents = baseComponents.map(component => wrapWithUiKit(component, 'shadcn'));
-export const shadcnCreativeComponents = creativePreviewComponents.map(component =>
-  wrapWithUiKit(component as unknown as AnyComponent, 'shadcn'),
-);
+export const shadcnCreativeComponents = creativePreviewComponents.map(component => wrapWithUiKit(component, 'shadcn'));
 
 export const shadcnRuntimeLibrary = createLibrary({
   root: 'Col',
