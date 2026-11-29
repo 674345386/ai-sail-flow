@@ -3,6 +3,7 @@ import { actions } from '../intelligent-ui/actions';
 import { functions } from '../intelligent-ui/functions';
 import { baseComponentGroups, baseComponents } from '../intelligent-ui/library';
 import { creativePreviewComponents } from './creative-components';
+import { officialShadcnBaseOverrides, officialShadcnCreativeComponents } from './shadcn-adapters';
 
 type LibraryComponent = LibraryDefinition['components'][number];
 
@@ -43,8 +44,13 @@ export function wrapWithUiKit(source: LibraryComponent, kit: 'intelligent' | 'sh
   };
 }
 
-export const shadcnBaseComponents = baseComponents.map(component => wrapWithUiKit(component, 'shadcn'));
-export const shadcnCreativeComponents = creativePreviewComponents.map(component => wrapWithUiKit(component, 'shadcn'));
+export const shadcnBaseComponents = baseComponents.map(component => {
+  const official = officialShadcnBaseOverrides.get(component.name) as LibraryComponent | undefined;
+  return wrapWithUiKit(official ?? component, 'shadcn');
+});
+export const shadcnCreativeComponents = officialShadcnCreativeComponents.map(component =>
+  wrapWithUiKit(component as unknown as LibraryComponent, 'shadcn'),
+);
 
 export const shadcnRuntimeLibrary = createLibrary({
   root: 'Col',

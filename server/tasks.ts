@@ -11,6 +11,7 @@ import { generateOmniVideo, omniConfigured, omniRequestBody, saveOmniVideo, wait
 import { getProject, saveProject } from './store';
 import { generateStoryboardGrids } from './storyboard-grid';
 import { workspaceUploadPath } from './workspace-storage';
+import { generationConcurrencyConfig } from './generation-concurrency';
 
 type FullReferenceAnalysis = {
   result: Analysis;
@@ -34,11 +35,25 @@ type TaskSpec =
   | { kind: 'recover'; videoId: string }
   | { kind: 'compose'; production: { clips: ProductionClip[]; width: number; height: number } };
 
-const activeProjects = new Set<string>();
+const exclusiveProjects = new Set<string>();
+const activeVideoTasks = new Map<string, { projectId: string; job: Job }>();
 let occupied = 0;
 const queue: (() => void)[] = [];
+export function omniVideoActive(videoId: string) { return activeVideoTasks.has(videoId); }
+export function activeOmniJob(videoId: string) { return activeVideoTasks.get(videoId)?.job; }
+function activeVideoCountForProject(projectId: string) {
+  let count = 0;
+  for (const entry of activeVideoTasks.values()) if (entry.projectId === projectId) count++;
+  return count;
+}
+function nextRunningOmniJob(projectId: string, excludeVideoId?: string) {
+  for (const [id, entry] of activeVideoTasks.entries()) {
+    if (entry.projectId === projectId && id !== excludeVideoId && entry.job.status === 'running') return entry.job;
+  }
+  return undefined;
+}
 async function acquire() {
-  if (occupied < 2) { occupied++; return; }
+  if (occupied < generationConcurrencyConfig().globalVideoConcurrency) { occupied++; return; }
   await new Promise<void>(resolve => queue.push(resolve));
 }
 function release() { const next = queue.shift(); if (next) next(); else occupied--; }
@@ -144,9 +159,15 @@ async function submitOmniTask(projectId: string, video: GeneratedVideo, input: O
 export function launchTask(id: string, spec: TaskSpec): Promise<void> {
   const project = getProject(id);
   if (!project) throw new TaskError(404, '找不到这个创意。');
-  if (activeProjects.has(id) || project.job?.status === 'running') throw new TaskError(409, '当前任务正在处理，请等待完成。');
+  const isVideoGeneration = spec.kind === 'generation' || spec.kind === 'recover';
+  if (exclusiveProjects.has(id)) throw new TaskError(409, '当前任务正在处理，请等待完成。');
+  if (!isVideoGeneration && project.job?.status === 'running') throw new TaskError(409, '当前任务正在处理，请等待完成。');
+  const { projectVideoConcurrency, globalVideoConcurrency } = generationConcurrencyConfig();
+  if (isVideoGeneration && activeVideoCountForProject(id) >= projectVideoConcurrency) {
+    throw new TaskError(409, `当前创意已有 ${projectVideoConcurrency} 个视频正在并行生成，请等待部分完成后继续。`);
+  }
   if (spec.kind === 'analysis' && !project.assets.some(asset => asset.kind === 'video')) throw new TaskError(400, '请先上传参考视频。');
-  if ((spec.kind === 'generation' || spec.kind === 'recover') && !omniConfigured()) throw new TaskError(503, '请先连接 Omni 视频服务。');
+  if (isVideoGeneration && !omniConfigured()) throw new TaskError(503, '请先连接 Omni 视频服务。');
 
   const now = new Date().toISOString();
   let video: GeneratedVideo | undefined;
@@ -154,19 +175,28 @@ export function launchTask(id: string, spec: TaskSpec): Promise<void> {
   if (spec.kind === 'recover') {
     video = project.generatedVideos.find(item => item.id === spec.videoId && item.provider === 'omni-flash');
     if (!video?.requestId || video.status !== 'failed' || video.stale) throw new TaskError(409, '没有可恢复的 Omni 视频任务。');
+    if (activeVideoTasks.has(video.id)) throw new TaskError(409, '该视频任务已在恢复中。');
   }
-  const job: Job = {
+  let taskJob: Job = {
     id: randomUUID(), kind: spec.kind === 'recover' ? 'generation' : spec.kind === 'compose' ? 'composition' : spec.kind,
     status: 'running', progress: 2, startedAt: now, videoId: video?.id, unitId: video?.unitId,
-    message: occupied >= 2 ? '排队中，正在等待空闲处理资源…' : '正在准备任务…',
+    message: occupied >= globalVideoConcurrency ? '排队中，正在等待空闲处理资源…' : '正在准备任务…',
   };
   const generatedVideos = spec.kind === 'generation' ? [...project.generatedVideos, video!]
     : spec.kind === 'recover' ? project.generatedVideos.map(item => item.id === video!.id ? { ...item, status: 'running' as const, error: undefined, finishedAt: undefined } : item)
     : project.generatedVideos;
-  const saved = saveProject({ ...project, job, generatedVideos });
-  activeProjects.add(id);
+  const saved = saveProject({ ...project, job: taskJob, generatedVideos });
+  if (isVideoGeneration && video) activeVideoTasks.set(video.id, { projectId: id, job: taskJob });
+  else exclusiveProjects.add(id);
 
-  const progress = (n: number, message: string) => update(id, current => ({ ...current, job: { ...current.job!, progress: n, message } }));
+  const progress = (n: number, message: string) => {
+    taskJob = { ...taskJob, progress: n, message };
+    if (isVideoGeneration && video) {
+      const entry = activeVideoTasks.get(video.id);
+      if (entry) entry.job = taskJob;
+    }
+    update(id, current => ({ ...current, job: current.job?.id === taskJob.id ? taskJob : current.job }));
+  };
   return (async () => {
     await acquire();
     try {
@@ -188,19 +218,27 @@ export function launchTask(id: string, spec: TaskSpec): Promise<void> {
         updateVideo(id, target.id, { ...local, status: 'completed', finishedAt: new Date().toISOString(), stale: false });
         message = 'Omni Flash 视频片段已保存到本机';
       }
+      const completed: Job = { ...taskJob, status: 'completed', progress: 100, message, finishedAt: new Date().toISOString() };
+      taskJob = completed;
       update(id, current => {
-        const completed: Job = { ...current.job!, status: 'completed', progress: 100, message, finishedAt: new Date().toISOString() };
-        return { ...current, job: completed, jobHistory: [...(current.jobHistory || []), completed].slice(-200) };
+        const nextJob = current.job?.id === completed.id ? (nextRunningOmniJob(id, video?.id) || completed) : current.job;
+        return { ...current, job: nextJob, jobHistory: [...(current.jobHistory || []), completed].slice(-200) };
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : '任务未完成，请重试。';
+      const failed: Job = { ...taskJob, status: 'failed', message, finishedAt: new Date().toISOString() };
+      taskJob = failed;
       update(id, current => {
-        const failed: Job = { ...current.job!, status: 'failed', message, finishedAt: new Date().toISOString() };
+        const nextJob = current.job?.id === failed.id ? (nextRunningOmniJob(id, video?.id) || failed) : current.job;
         const videos = current.generatedVideos.map(item => item.id === video?.id && item.status !== 'completed'
           ? { ...item, status: 'failed' as const, error: message, finishedAt: failed.finishedAt } : item);
-        return { ...current, job: failed, generatedVideos: videos, jobHistory: [...(current.jobHistory || []), failed].slice(-200) };
+        return { ...current, job: nextJob, generatedVideos: videos, jobHistory: [...(current.jobHistory || []), failed].slice(-200) };
       });
       throw error;
-    } finally { activeProjects.delete(id); release(); }
+    } finally {
+      if (isVideoGeneration && video) activeVideoTasks.delete(video.id);
+      else exclusiveProjects.delete(id);
+      release();
+    }
   })();
 }

@@ -1,11 +1,18 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { Check, ChevronLeft, ChevronRight, Film, GitBranch, Image, Maximize2, Play, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
-import type { Project } from '../shared/domain';
+import { useMemo, type CSSProperties } from 'react';
+import { Check, ChevronLeft, FileText, Film, GitBranch, Image, Maximize2, Play, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
-import { activeExperimentProposal } from '../shared/experiment-planning';
 import type { WorkbenchSource } from './ExperimentPlans';
 import { classifyStepCraft, CRAFT_STYLES, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
 import './experiment-dual-views.css';
+
+export type DualStepInput = {
+  id: string;
+  title: string;
+  url?: string;
+  mediaType?: 'image' | 'video' | 'text';
+  inputKind: 'reference' | 'upstream';
+  originLabel: string;
+};
 
 export type DualStepSummary = {
   step: ExperimentNode;
@@ -16,8 +23,75 @@ export type DualStepSummary = {
   soft: string;
   modelLabel: string;
   artifacts: ExperimentNode[];
-  inputs: { id: string; title: string; url?: string; mediaType?: 'image' | 'video' | 'text' }[];
+  inputs: DualStepInput[];
 };
+
+function resolveInputOriginLabel(
+  node: ExperimentNode | undefined,
+  title: string,
+  inputKind: 'reference' | 'upstream',
+  graph: ExperimentGraph,
+): string {
+  if (node?.runId) {
+    const producerModel = graph.runs?.find(run => run.id === node.runId)?.method.title;
+    if (producerModel) return `来自 ${producerModel}`;
+  }
+  if (inputKind === 'reference') {
+    return /\d+\.\d+\s*秒/.test(title) ? '原片抽帧参考图' : '参考素材';
+  }
+  return '上游输入';
+}
+
+function collectMethodInputs(
+  referenceIds: string[],
+  inputNodeIds: string[],
+  graph: ExperimentGraph,
+  sources: WorkbenchSource[],
+): DualStepInput[] {
+  const result: DualStepInput[] = [];
+  const seen = new Set<string>();
+  const add = (entry: DualStepInput, dedupKey: string) => {
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+    result.push(entry);
+  };
+
+  for (const sourceId of referenceIds) {
+    const node = graph.nodes.find(item => item.sourceId === sourceId);
+    const source = sources.find(item => item.id === sourceId);
+    const title = node?.title || source?.title || '参考素材不可用';
+    const id = node?.id || sourceId;
+    add({
+      id,
+      title,
+      url: node?.url || source?.url,
+      mediaType: node?.mediaType || source?.mediaType,
+      inputKind: 'reference',
+      originLabel: resolveInputOriginLabel(node, title, 'reference', graph),
+    }, node?.sourceId || sourceId);
+  }
+
+  for (const nodeId of inputNodeIds) {
+    const node = graph.nodes.find(item => item.id === nodeId);
+    if (!node) continue;
+    const isMedia = node.mediaType === 'image' || node.mediaType === 'video';
+    // Match turn-canvas rule: if explicit referenceIds exist, skip non-referenced media nodes to avoid noise;
+    // when referenceIds is empty (e.g. compose/animatic/programmatic steps), keep upstream media inputs visible.
+    if (isMedia && referenceIds.length > 0) continue;
+    const source = node.sourceId ? sources.find(item => item.id === node.sourceId) : undefined;
+    const title = node.title || source?.title || nodeId.slice(0, 12);
+    add({
+      id: node.id,
+      title,
+      url: node.url || source?.url,
+      mediaType: node.mediaType || source?.mediaType,
+      inputKind: 'upstream',
+      originLabel: resolveInputOriginLabel(node, title, 'upstream', graph),
+    }, node.sourceId || node.id);
+  }
+
+  return result;
+}
 
 export function summarizeExperimentSteps(graph: ExperimentGraph, sources: WorkbenchSource[]): DualStepSummary[] {
   const steps = graph.nodes.filter(node => node.kind === 'step');
@@ -31,17 +105,8 @@ export function summarizeExperimentSteps(graph: ExperimentGraph, sources: Workbe
       title: step.title,
       method: method?.title || step.method,
     });
-    const inputIds = [...new Set([...(method?.referenceIds || []), ...step.inputs])];
-    const inputs = inputIds.map(id => {
-      const source = sources.find(item => item.id === id);
-      const node = graph.nodes.find(item => item.id === id || item.sourceId === id);
-      return {
-        id: node?.id || id,
-        title: source?.title || node?.title || id.slice(0, 12),
-        url: source?.url || node?.url,
-        mediaType: source?.mediaType || node?.mediaType,
-      };
-    });
+    const inputNodeIds = method?.inputs.length ? method.inputs : step.inputs;
+    const inputs = collectMethodInputs(method?.referenceIds || [], inputNodeIds, graph, sources);
     return {
       step,
       index,
@@ -56,231 +121,48 @@ export function summarizeExperimentSteps(graph: ExperimentGraph, sources: Workbe
   });
 }
 
-/* ==================== Scheme 1: Vertical Craft Tree + Focused Single-Step Canvas ==================== */
-export function ExperimentFocusView({
-  graph,
-  project,
-  sources,
-  selectedId,
-  busy,
-  onSelectStep,
-  onExecuteStep,
-  onBranchMethod,
-  onAdoptArtifact,
-  onOpenEditor,
-  onOpenRoutes,
+function SplitInputList({
+  inputs,
   onPreview,
+  onOpenEditor,
+  emptyText,
 }: {
-  graph: ExperimentGraph;
-  project: Project;
-  sources: WorkbenchSource[];
-  selectedId?: string;
-  busy: boolean;
-  onSelectStep: (stepId: string) => void;
-  onExecuteStep: (stepId: string) => void;
-  onBranchMethod: (stepId: string) => void;
-  onAdoptArtifact: (planId: string, artifactId: string) => void;
-  onOpenEditor: (nodeId: string) => void;
-  onOpenRoutes: () => void;
+  inputs: DualStepInput[];
   onPreview: (nodeId: string) => void;
+  onOpenEditor: (nodeId: string) => void;
+  emptyText: string;
 }) {
-  const summaries = useMemo(() => summarizeExperimentSteps(graph, sources), [graph, sources]);
-  const [treeCollapsed, setTreeCollapsed] = useState(false);
-  const [focusedStepId, setFocusedStepId] = useState<string>('');
-  const proposal = activeExperimentProposal(graph);
-  const selectedRoute = proposal?.routes.find(r => proposal.selectedRouteIds.includes(r.id)) || proposal?.routes[0];
-
-  useEffect(() => {
-    if (selectedId) {
-      const matched = summaries.find(item => item.step.id === selectedId || item.artifacts.some(a => a.id === selectedId));
-      if (matched) { setFocusedStepId(matched.step.id); return; }
-    }
-    if (!summaries.some(item => item.step.id === focusedStepId) && summaries[0]) {
-      setFocusedStepId(summaries[0].step.id);
-    }
-  }, [selectedId, summaries, focusedStepId]);
-
-  const current = summaries.find(item => item.step.id === focusedStepId) || summaries[0];
-  const completedCount = summaries.filter(item => item.step.status === 'completed' || item.artifacts.some(a => a.status === 'completed')).length;
-  const planAdoptedId = current?.step.planId ? graph.plans?.find(p => p.id === current.step.planId)?.selectedArtifactId : undefined;
-  const currentMethod = current ? activeExperimentMethod(current.step) : undefined;
-
+  if (!inputs.length) {
+    return <div className="lab-focus-empty-slot" style={{ padding: '12px 10px' }}>{emptyText}</div>;
+  }
   return (
-    <div className="lab-dual-shell">
-      <aside className={`lab-dual-tree${treeCollapsed ? ' is-collapsed' : ''}`} aria-label="纵向工艺演进树">
-        <div className="lab-dual-tree-head">
-          <span>演进树大纲</span>
-          <small>{summaries.length} 步 · {completedCount} 已完成</small>
-          <button type="button" className="lab-dual-btn" style={{ padding: '2px 6px' }} title="收起演进树" onClick={() => setTreeCollapsed(true)}>
-            <ChevronLeft size={13} />
-          </button>
-        </div>
-        <div className="lab-dual-tree-scroll">
-          <button type="button" className="lab-dual-root-card" onClick={onOpenRoutes} title="查看路线提案">
-            <small>01 USER PROMPT</small>
-            <strong>{proposal?.brief.goal || proposal?.brief.originalPrompt || graph.title || project.title}</strong>
-          </button>
-          {selectedRoute && (
-            <button type="button" className="lab-dual-route-card" onClick={onOpenRoutes}>
-              <small>02 ROUTE · {selectedRoute.recommended ? '推荐' : '已选'}</small>
-              <strong>{selectedRoute.title}</strong>
-            </button>
-          )}
-          {summaries.map(item => {
-            const active = current?.step.id === item.step.id;
-            const style = { '--dual-accent': item.accent, '--dual-soft': item.soft } as CSSProperties;
-            return (
-              <button
-                type="button"
-                key={item.step.id}
-                className={`lab-dual-step-item${active ? ' is-active' : ''}`}
-                style={style}
-                onClick={() => { setFocusedStepId(item.step.id); onSelectStep(item.step.id); }}
-              >
-                <div className="lab-dual-step-top">
-                  <span className="lab-dual-step-code">STEP {String(item.index + 1).padStart(2, '0')}</span>
-                  <span className="lab-dual-craft-pill">{item.craftLabel}</span>
-                </div>
-                <div className="lab-dual-step-title" title={item.step.title}>{item.step.title}</div>
-                <div className="lab-dual-step-sub">
-                  <span>{item.modelLabel}</span>
-                  <span>{experimentStatusLabels[item.step.status]}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </aside>
-
-      <section className="lab-focus-pane" aria-label="单步聚焦画布">
-        <div className="lab-focus-bar">
-          <div className="lab-focus-bar-left">
-            {treeCollapsed && (
-              <button type="button" className="lab-dual-btn" onClick={() => setTreeCollapsed(false)}>
-                <ChevronRight size={13} />演进树
-              </button>
-            )}
-            {current && (
-              <>
-                <span className="lab-dual-craft-pill" style={{ '--dual-accent': current.accent, '--dual-soft': current.soft } as CSSProperties}>
-                  STEP {String(current.index + 1).padStart(2, '0')} · {current.craftLabel}
-                </span>
-                <strong title={current.step.title}>{current.step.title}</strong>
-                <span className={`lab-status lab-status-${current.step.status}`}>{experimentStatusLabels[current.step.status]}</span>
-              </>
-            )}
-          </div>
-          {current && (
-            <div className="lab-focus-bar-actions">
-              <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onOpenEditor(current.step.id)}>
-                <SlidersHorizontal size={13} />编辑参数
-              </button>
-              <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onBranchMethod(current.step.id)}>
-                <GitBranch size={13} />备选方法
-              </button>
-              <button type="button" className="lab-dual-btn is-primary" disabled={busy || current.step.status === 'running'} onClick={() => onExecuteStep(current.step.id)}>
-                <Play size={12} fill="currentColor" />执行当前步骤
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="lab-focus-stage">
-          {current ? (
-            <div className="lab-focus-flow">
-              <div className="lab-focus-card">
-                <div className="lab-focus-card-label"><span>上游输入</span><span>{current.inputs.length}</span></div>
-                {current.inputs.length ? current.inputs.map(inp => (
-                  <button
-                    type="button"
-                    key={inp.id}
-                    className="lab-focus-input-row"
-                    onClick={() => inp.url ? onPreview(inp.id) : onOpenEditor(inp.id)}
-                  >
-                    {inp.url && inp.mediaType === 'image' ? (
-                      <img src={inp.url} alt="" className="lab-focus-input-thumb" />
-                    ) : (
-                      <span className="lab-focus-input-thumb">{inp.mediaType === 'video' ? <Film size={13} /> : <Image size={13} />}</span>
-                    )}
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inp.title}</span>
-                  </button>
-                )) : <div className="lab-focus-empty-slot">流程起点，无上游依赖</div>}
-              </div>
-
-              <div className="lab-focus-wire" aria-hidden="true">→</div>
-
-              <div className="lab-focus-card is-center" style={{ '--dual-accent': current.accent, '--dual-soft': current.soft } as CSSProperties}>
-                <div className="lab-focus-card-label">
-                  <span className="lab-dual-craft-pill">{current.craftLabel}</span>
-                  <span>{current.modelLabel}</span>
-                </div>
-                <strong style={{ fontSize: '13.5px' }}>{current.step.title}</strong>
-                <div className="lab-focus-prompt">
-                  {currentMethod?.prompt || current.step.prompt || current.step.description || '点击右上角「编辑参数」完善该步骤 Prompt 与模型参数。'}
-                </div>
-              </div>
-
-              <div className="lab-focus-wire" aria-hidden="true">→</div>
-
-              <div className="lab-focus-card">
-                <div className="lab-focus-card-label"><span>产出版本</span><span>{current.artifacts.length}</span></div>
-                {current.artifacts.length ? current.artifacts.map((art, idx) => {
-                  const adopted = planAdoptedId === art.id;
-                  const hasMedia = !!art.url && (art.mediaType === 'image' || art.mediaType === 'video');
-                  return (
-                    <div key={art.id} className={`lab-focus-output-card${adopted ? ' is-adopted' : ''}`}>
-                      {hasMedia ? (
-                        <button type="button" className="lab-focus-media" onClick={() => onPreview(art.id)} title="放大预览">
-                          {art.mediaType === 'video' ? <video src={art.url} muted preload="metadata" /> : <img src={art.url} alt={art.title} />}
-                        </button>
-                      ) : (
-                        <div className="lab-focus-empty-slot" style={{ padding: '14px 8px' }}>
-                          {experimentStatusLabels[art.status]}
-                        </div>
-                      )}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                        <strong style={{ fontSize: '11.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          V{art.revision || idx + 1} · {art.title}
-                        </strong>
-                        {art.qualityCheck && <small style={{ color: 'var(--lab-muted)' }}>{Math.round(art.qualityCheck.score)}分</small>}
-                      </div>
-                      <div style={{ display: 'flex', gap: '5px' }}>
-                        {hasMedia && (
-                          <button type="button" className="lab-dual-btn" style={{ flex: 1, justifyContent: 'center', padding: '3px 6px' }} onClick={() => onPreview(art.id)}>
-                            <Maximize2 size={11} />预览
-                          </button>
-                        )}
-                        {art.status === 'completed' && current.step.planId && (
-                          <button
-                            type="button"
-                            className="lab-dual-btn"
-                            disabled={busy || adopted}
-                            style={{ flex: 1, justifyContent: 'center', padding: '3px 6px' }}
-                            onClick={() => onAdoptArtifact(current.step.planId!, art.id)}
-                          >
-                            <Check size={11} />{adopted ? '已采用' : '采用'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                }) : (
-                  <div className="lab-focus-empty-slot">
-                    待产出<br />执行当前步骤后结果会出现在这里
-                  </div>
-                )}
-              </div>
-            </div>
+    <div className="lab-split-input-list">
+      {inputs.map(inp => (
+        <button
+          type="button"
+          key={`${inp.inputKind}:${inp.id}`}
+          className="lab-split-input-row"
+          title={`${inp.title} · ${inp.originLabel}`}
+          onClick={() => inp.url ? onPreview(inp.id) : onOpenEditor(inp.id)}
+        >
+          {inp.url && inp.mediaType === 'image' ? (
+            <img src={inp.url} alt="" className="lab-split-input-thumb" />
           ) : (
-            <div className="lab-focus-empty-slot">当前还没有执行步骤，可先在对话中让 Agent 规划路线。</div>
+            <span className="lab-split-input-thumb">
+              {inp.mediaType === 'video' ? <Film size={13} /> : inp.mediaType === 'image' ? <Image size={13} /> : <FileText size={13} />}
+            </span>
           )}
-        </div>
-      </section>
+          <span className="lab-split-input-meta">
+            <strong>{inp.title}</strong>
+            <small>{inp.originLabel}</small>
+          </span>
+        </button>
+      ))}
     </div>
   );
 }
 
-/* ==================== Scheme 2 Right Dynamic Workbench ==================== */
+/* ==================== Split Right Dynamic Workbench ==================== */
 export function ExperimentSplitWorkbench({
   graph,
   sources,
@@ -317,7 +199,11 @@ export function ExperimentSplitWorkbench({
     const artifact = graph.nodes.find(n => n.id === selection.canonicalNodeId && n.kind === 'artifact');
     const ownerStep = summaries.find(s => s.step.id === selection.stepId);
     const hasMedia = !!artifact?.url && (artifact.mediaType === 'image' || artifact.mediaType === 'video');
-    const adopted = !!(artifact?.planId && graph.plans?.find(p => p.id === artifact.planId)?.selectedArtifactId === artifact.id);
+    const adopted = !!(artifact && graph.plans?.some(p => p.adopted && p.selectedArtifactId === artifact.id));
+    const sourceRun = artifact?.runId ? graph.runs?.find(r => r.id === artifact.runId) : undefined;
+    const artifactInputs = sourceRun
+      ? collectMethodInputs(sourceRun.method.referenceIds, sourceRun.method.inputs, graph, sources)
+      : ownerStep?.inputs || [];
 
     return (
       <section className="lab-split-workbench" aria-label="产物审片台">
@@ -350,6 +236,24 @@ export function ExperimentSplitWorkbench({
                     <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onProposeFromNode(artifact.id)}><Sparkles size={12} />延续提案</button>
                   </>
                 )}
+              </div>
+              {sourceRun?.method.model && (
+                <div className="lab-focus-card-label">
+                  <span>产出模型</span>
+                  <span>{sourceRun.method.model}</span>
+                </div>
+              )}
+              <div className="lab-focus-card">
+                <div className="lab-focus-card-label">
+                  <span>本产物使用的输入</span>
+                  <span>{artifactInputs.length}</span>
+                </div>
+                <SplitInputList
+                  inputs={artifactInputs}
+                  onPreview={onPreview}
+                  onOpenEditor={onOpenEditor}
+                  emptyText="本次执行无外部参考素材（纯文本生成）"
+                />
               </div>
               {artifact.qualityCheck && (
                 <div className="lab-focus-card">
@@ -408,6 +312,19 @@ export function ExperimentSplitWorkbench({
               </div>
             </div>
 
+            <div className="lab-focus-card">
+              <div className="lab-focus-card-label">
+                <span>本步输入（参考素材 / 上游）</span>
+                <span>{stepSummary.inputs.length}</span>
+              </div>
+              <SplitInputList
+                inputs={stepSummary.inputs}
+                onPreview={onPreview}
+                onOpenEditor={onOpenEditor}
+                emptyText="流程起点或纯文本生成，无上游参考素材"
+              />
+            </div>
+
             <div className="lab-focus-card-label"><span>该步骤产物 ({stepSummary.artifacts.length})</span></div>
             <div className="lab-split-grid">
               {stepSummary.artifacts.length ? stepSummary.artifacts.map((art, idx) => (
@@ -425,7 +342,7 @@ export function ExperimentSplitWorkbench({
                   ) : (
                     <div className="lab-focus-empty-slot" style={{ padding: '12px 6px' }}>{experimentStatusLabels[art.status]}</div>
                   )}
-                  <strong style={{ fontSize: '11.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>V{art.revision || idx + 1} · {art.title}</strong>
+                  <strong style={{ fontSize: '11.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>V{idx + 1} · {art.title}</strong>
                 </button>
               )) : <div className="lab-focus-empty-slot" style={{ gridColumn: '1 / -1' }}>暂无产出，点击上方执行按钮生成。</div>}
             </div>
@@ -475,7 +392,7 @@ export function ExperimentSplitWorkbench({
   );
 }
 
-/* ==================== Scheme 3 Left Collapsible Tree Filter Drawer ==================== */
+/* ==================== Left Collapsible Tree Filter Drawer ==================== */
 export function ExperimentTreeFilterDrawer({
   graph,
   sources,

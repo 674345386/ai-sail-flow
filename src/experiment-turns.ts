@@ -81,11 +81,13 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
       if (existing) addInput(existing, 'reference', existing.id);
       else addInput({ id: sourceId, sourceId, kind: 'asset', title: source?.title || '参考素材不可用', url: source?.url, mediaType: source?.mediaType, status: source ? 'completed' : 'stale', content: '', prompt: '', method: '', description: '', inputs: [], position: { x: 0, y: 0 }, revision: 1, inputRevisions: {} }, 'reference');
     }
-    for (const id of method.inputs) {
+    const upstreamIds = method.inputs.length ? method.inputs : step.inputs;
+    for (const id of upstreamIds) {
       const input = byId.get(id);
       if (!input) continue;
-      // Only show media nodes in turn view when they are actual model references (referenceIds).
-      if (input.mediaType === 'image' || input.mediaType === 'video') continue;
+      // When explicit model references exist, keep turn inputs focused on those references + non-media upstream context;
+      // for steps without referenceIds (e.g. compose/animatic/programmatic), keep upstream media inputs visible.
+      if ((input.mediaType === 'image' || input.mediaType === 'video') && method.referenceIds.length > 0) continue;
       addInput(input, 'upstream', id);
     }
     const add = (item: ExperimentNode, role: TurnCanvasItem['role'], id: string, x: number, top: number, canonicalId?: string, inputKind?: 'reference' | 'upstream') => {
@@ -125,12 +127,12 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
     const inputEntries: { id: string; inputKind: 'reference' | 'upstream' }[] = [];
     inputs.forEach((input, index) => {
       const column = index % inputColumns;
-      const added = add(input.item, 'input', `${turnId}:input:${input.item.sourceId || input.item.id}`, column * 300, inputBottoms[column], input.canonicalId, input.inputKind);
-      inputEntries.push({ id: added.entry.id, inputKind: input.inputKind }); inputBottoms[column] += added.height + 30; inputBottom = Math.max(...inputBottoms);
+      const added = add(input.item, 'input', `${turnId}:input:${input.item.sourceId || input.item.id}`, column * 340, inputBottoms[column], input.canonicalId, input.inputKind);
+      inputEntries.push({ id: added.entry.id, inputKind: input.inputKind }); inputBottoms[column] += added.height + 44; inputBottom = Math.max(...inputBottoms);
     });
     const outputs = attempt.outputs.length ? attempt.outputs : [{ ...step, kind: 'artifact' as const, status: run?.status || step.status, title: `输出 · ${step.title}`, content: '', prompt: '', method: '', mediaType: canvasOutputKind(graph, step), inputs: [step.id], sourceId: undefined, url: undefined, runId: undefined }];
     // Outputs use a compact grid; source nodes never have to connect across turns.
-    const outputStartX = inputs.length === 0 ? 0 : inputColumns === 2 ? 720 : 420;
+    const outputStartX = inputs.length === 0 ? 0 : inputColumns === 2 ? 780 : 440;
     const columnBottoms = [y, y, y];
     outputs.forEach((output, index) => {
       const column = index % 3;

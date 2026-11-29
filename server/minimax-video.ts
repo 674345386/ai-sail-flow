@@ -7,9 +7,23 @@ import { MinimaxError, MinimaxTaskError, MinimaxH3Client, minimaxStatus, type Mi
 import { getProject, listProjects, saveProject } from './store';
 import { accountWorkspacesEnabled, withWorkspaceAccount, workspaceAccounts, workspaceUploadPath } from './workspace-storage';
 import { inspectMedia } from './media';
+import { generationConcurrencyConfig } from './generation-concurrency';
 type ImageReference = { id: string; filename?: string; mime?: string; name?: string };
-const active = new Map<string, Promise<void>>();
+const active = new Map<string, { projectId: string; promise: Promise<void>; job: Job }>();
 let onVideoStatusChange: ((projectId: string) => void) | undefined;
+export function minimaxVideoActive(videoId: string) { return active.has(videoId); }
+export function activeMinimaxJob(videoId: string) { return active.get(videoId)?.job; }
+function activeCountForProject(projectId: string) {
+  let count = 0;
+  for (const entry of active.values()) if (entry.projectId === projectId) count++;
+  return count;
+}
+function nextRunningProjectJob(projectId: string, excludeVideoId?: string) {
+  for (const [id, entry] of active.entries()) {
+    if (entry.projectId === projectId && id !== excludeVideoId && entry.job.status === 'running') return entry.job;
+  }
+  return undefined;
+}
 function notifyStatusChange(projectId: string) {
   queueMicrotask(() => {
     try { onVideoStatusChange?.(projectId); }
@@ -41,18 +55,30 @@ export function minimaxVideoStatus() {
 function available(project: Project, recoveringVideoId?: string) {
   if (project.archivedAt) throw new MinimaxError(409, '请先恢复已归档创意。');
   if (!minimaxStatus().configured) throw new MinimaxError(503, '请配置服务端 SOP_MINIMAX_API_KEY。');
-  if (active.has(project.id) || project.job?.status === 'running' && (!recoveringVideoId || project.job.videoId !== recoveringVideoId)) throw new MinimaxError(409, '当前任务正在处理，请等待完成。');
+  if (recoveringVideoId && active.has(recoveringVideoId)) return;
+  const { projectVideoConcurrency, globalVideoConcurrency } = generationConcurrencyConfig();
+  if (activeCountForProject(project.id) >= projectVideoConcurrency) throw new MinimaxError(409, `当前创意已有 ${projectVideoConcurrency} 个视频正在并行生成，请等待部分完成后继续。`);
+  if (active.size >= globalVideoConcurrency) throw new MinimaxError(409, `全局并发视频任务已达上限（${globalVideoConcurrency}），请稍候重试。`);
+  if (project.job?.status === 'running' && project.job.kind === 'analysis') throw new MinimaxError(409, '参考视频正在分析中，请等待分析完成后再生成。');
 }
 function updateVideo(projectId: string, videoId: string, patch: Partial<GeneratedVideo>, jobPatch?: Partial<Job>) {
   const current = getProject(projectId);
   if (!current) throw new MinimaxError(404, '找不到这个创意。');
-  const job = current.job?.videoId === videoId && jobPatch ? { ...current.job, ...jobPatch } : current.job;
-  const updated = saveProject({ ...current, generatedVideos: current.generatedVideos.map(video => video.id === videoId ? { ...video, ...patch } : video), job,
-    ...(job && job !== current.job && job.status !== 'running' ? { jobHistory: [...(current.jobHistory || []), job].slice(-200) } : {}) });
+  const entry = active.get(videoId);
+  if (entry && jobPatch) entry.job = { ...entry.job, ...jobPatch };
+  const finishedJob = jobPatch?.status && jobPatch.status !== 'running'
+    ? (entry ? entry.job : current.job?.videoId === videoId ? { ...current.job, ...jobPatch } : undefined)
+    : undefined;
+  let nextJob = current.job;
+  if (current.job?.videoId === videoId && jobPatch) {
+    nextJob = finishedJob ? (nextRunningProjectJob(projectId, videoId) || finishedJob) : { ...current.job, ...jobPatch };
+  }
+  const updated = saveProject({ ...current, generatedVideos: current.generatedVideos.map(video => video.id === videoId ? { ...video, ...patch } : video), job: nextJob,
+    ...(finishedJob ? { jobHistory: [...(current.jobHistory || []), finishedJob].slice(-200) } : {}) });
   if (patch.status) notifyStatusChange(projectId);
   return updated;
 }
-function run(projectId: string, video: GeneratedVideo, references: { filename: string; mime: string; role: MinimaxAssetInput['role'] }[] = [], input?: MinimaxVideoInput) {
+function run(projectId: string, video: GeneratedVideo, job: Job, references: { filename: string; mime: string; role: MinimaxAssetInput['role'] }[] = [], input?: MinimaxVideoInput) {
   const completion = Promise.resolve().then(async () => {
     const progress = (value: number, message: string, task?: MinimaxTask) => {
       if (task) video = { ...video, minimax: { ...video.minimax!, upstreamStatus: task.status, details: minimaxTaskDetails(task), credits: task.credits || video.minimax?.credits } };
@@ -109,12 +135,12 @@ function run(projectId: string, video: GeneratedVideo, references: { filename: s
         minimax: { ...video.minimax!, ...(terminal ? { upstreamStatus: error.taskStatus } : {}), recoveryPending: retryQuery, nextRecoveryAt: retryQuery ? new Date(Date.now() + 60_000).toISOString() : undefined },
       }, { status: 'failed', message, finishedAt });
     }
-  }).finally(() => active.delete(projectId));
-  active.set(projectId, completion);
+  }).finally(() => active.delete(video.id));
+  active.set(video.id, { projectId, promise: completion, job });
   void completion.catch(() => console.warn('MiniMax video task could not save its state.'));
 }
 export async function waitForMinimaxVideo(projectId: string, videoId: string) {
-  await active.get(projectId);
+  await active.get(videoId)?.promise;
   const video = getProject(projectId)?.generatedVideos.find(item => item.id === videoId);
   if (video?.status !== 'completed' || !video.filename) throw new MinimaxError(502, video?.error || 'MiniMax 视频未保存完成。');
 }
@@ -138,7 +164,7 @@ export function startMinimaxVideo(project: Project, body: unknown, extraImages: 
   const existing = project.generatedVideos.find(video => video.provider === 'minimax-h3' && video.minimax?.requestKey === requestKey);
   if (existing) {
     if (existing.minimax?.requestFingerprint !== requestFingerprint) throw new MinimaxError(409, '同一生成请求键不能使用不同参数；如需新版本，请使用新的 requestKey。');
-    const job = project.job?.videoId === existing.id ? project.job : project.jobHistory?.find(item => item.videoId === existing.id);
+    const job = active.get(existing.id)?.job || (project.job?.videoId === existing.id ? project.job : project.jobHistory?.find(item => item.videoId === existing.id));
     return { videoId: existing.id, jobId: job?.id, status: existing.status, reused: true };
   }
   available(project);
@@ -169,14 +195,14 @@ export function startMinimaxVideo(project: Project, body: unknown, extraImages: 
     status: 'running', startedAt: now, minimax: { idempotencyKey: id, requestKey, requestFingerprint, generateAudio: input.generateAudio, optimizePrompt: input.optimizePrompt } };
   const job: Job = { id: randomUUID(), kind: 'generation', videoId: id, unitId: video.unitId, status: 'running', progress: 0, message: '正在准备 MiniMax H3 视频…', startedAt: now };
   saveProject({ ...project, generatedVideos: [...project.generatedVideos, video], job });
-  run(project.id, video, references, input);
+  run(project.id, video, job, references, input);
   return { videoId: id, jobId: job.id, status: 'running' };
 }
 export function recoverMinimaxVideo(project: Project, videoId: string) {
   project = getProject(project.id) || project;
   const video = project.generatedVideos.find(video => video.id === videoId && video.provider === 'minimax-h3');
   if (!video) throw new MinimaxError(404, '找不到这个 MiniMax 视频。');
-  if (video.status === 'completed' || active.has(project.id) && project.job?.videoId === videoId) return { videoId, jobId: project.job?.videoId === videoId ? project.job.id : undefined, status: video.status, reused: true };
+  if (video.status === 'completed' || active.has(videoId)) return { videoId, jobId: active.get(videoId)?.job.id ?? (project.job?.videoId === videoId ? project.job.id : undefined), status: video.status, reused: true };
   if (['failed', 'cancelled'].includes(video.minimax?.upstreamStatus || '')) throw new MinimaxError(409, '上游已明确失败或取消，不能将它恢复为进行中。');
   available(project, videoId);
   if (!video.minimax || !video.requestId && !video.minimax.request) throw new MinimaxError(409, '尚未保存上游请求，无法恢复；请核对任务后再决定是否生成。');
@@ -184,30 +210,34 @@ export function recoverMinimaxVideo(project: Project, videoId: string) {
   const resumed: GeneratedVideo = { ...video, status: 'running', error: undefined, finishedAt: undefined, minimax: { ...video.minimax, recoveryPending: false, nextRecoveryAt: undefined } };
   saveProject({ ...project, generatedVideos: project.generatedVideos.map(item => item.id === videoId ? resumed : item), job });
   notifyStatusChange(project.id);
-  run(project.id, resumed);
+  run(project.id, resumed, job);
   return { videoId, jobId: job.id, status: 'running' };
 }
 
 /** Resume known upstream IDs after a restart or temporary polling/download failure. */
 export function resumePendingMinimaxVideos() {
   if (!minimaxStatus().configured) return;
+  const { projectVideoConcurrency, globalVideoConcurrency } = generationConcurrencyConfig();
   for (const entry of listProjects()) {
-    if (active.size >= 3) break;
+    if (active.size >= globalVideoConcurrency) break;
     const project = getProject(entry.id);
-    if (!project || project.archivedAt || active.has(project.id)) continue;
-    const video = project.generatedVideos.find(item => minimaxVideoNeedsReconciliation(item));
-    if (!video || project.job?.status === 'running' && project.job.videoId !== video.id) continue;
-    try { recoverMinimaxVideo(project, video.id); }
-    catch (error) { if (!(error instanceof MinimaxError && error.status === 409)) console.warn(`MiniMax recovery: ${error instanceof Error ? error.message : 'query unavailable'}`); }
+    if (!project || project.archivedAt) continue;
+    for (const video of project.generatedVideos) {
+      if (active.size >= globalVideoConcurrency || activeCountForProject(project.id) >= projectVideoConcurrency) break;
+      if (!minimaxVideoNeedsReconciliation(video) || active.has(video.id)) continue;
+      try { recoverMinimaxVideo(project, video.id); }
+      catch (error) { if (!(error instanceof MinimaxError && error.status === 409)) console.warn(`MiniMax recovery: ${error instanceof Error ? error.message : 'query unavailable'}`); }
+    }
   }
 }
 
 export function startMinimaxReconciler(onStatusChange?: (projectId: string) => void) {
   onVideoStatusChange = onStatusChange;
   const reconcile = () => {
+    const { globalVideoConcurrency } = generationConcurrencyConfig();
     if (!accountWorkspacesEnabled) return resumePendingMinimaxVideos();
     for (const id of workspaceAccounts()) {
-      if (active.size >= 3) break;
+      if (active.size >= globalVideoConcurrency) break;
       withWorkspaceAccount(id, resumePendingMinimaxVideos);
     }
   };

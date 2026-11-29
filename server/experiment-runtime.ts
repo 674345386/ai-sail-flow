@@ -11,11 +11,10 @@ import type { Project } from '../shared/domain';
 import { assertExperimentRouteExecution } from '../shared/experiment-planning';
 
 // Directory separation keeps creative files organised; it is not an OS sandbox.
-// Hosted code execution defaults to off when SOP_REQUIRE_AUTH=true, unless
-// explicitly opted in via SOP_AGENT_PROGRAMMATIC_ENABLED=true.
+// Code execution and programmatic publishing default to enabled unless
+// explicitly disabled via SOP_AGENT_PROGRAMMATIC_ENABLED=false.
 export const programmaticEnabled = () =>
-  process.env.SOP_AGENT_PROGRAMMATIC_ENABLED === 'true'
-  || (process.env.SOP_REQUIRE_AUTH !== 'true' && process.env.SOP_AGENT_PROGRAMMATIC_ENABLED !== 'false');
+  process.env.SOP_AGENT_PROGRAMMATIC_ENABLED !== 'false';
 export const experimentWorkspace = (id: string) => workspacePath('agent-workspace', id);
 export const publishExperimentFileInput = z.object({ stepId: z.string().regex(/^[\w-]{1,100}$/), path: z.string().min(1).max(2000), title: z.string().trim().min(1).max(120).optional(),
   runId: z.string().regex(/^[\w-]{1,100}$/).optional(),

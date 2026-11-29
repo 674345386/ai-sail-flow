@@ -50,6 +50,7 @@ const { workspaceUploader } = await import('./workspace-upload');
 const { generateLlm, llmStatus } = await import('./llm');
 const { GptError } = await import('./gpt');
 const { imageGenerationStatus, configureImageGeneration, generateImage, IMAGE_MODELS } = await import('./image-generation');
+const { generationConcurrencyConfig, configureGenerationConcurrency } = await import('./generation-concurrency');
 const { generationTasks, generationTaskList } = await import('./generation-tasks');
 const { configureOmniKey, omniConfigured } = await import('./omni');
 const { minimaxVideoStatus, startMinimaxVideo, recoverMinimaxVideo, getMinimaxVideoDetails, startMinimaxReconciler } = await import('./minimax-video');
@@ -392,7 +393,8 @@ function startAgentImage(req: Request, res: Response) {
   if (!req.path.includes('/production/') || req.body?.stepId) checkGenerationExperiment(req, p, 'generate_image');
   if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
   if (!imageGenerationStatus().configured) throw new HttpError(503, '请先连接图片生成服务。');
-  if (p.agentImages?.some(image => image.status === 'running')) throw new HttpError(409, '已有图片正在生成，请等待完成。');
+  const maxProjectImages = generationConcurrencyConfig().projectImageConcurrency;
+  if ((p.agentImages?.filter(image => image.status === 'running').length || 0) >= maxProjectImages) throw new HttpError(409, `当前创意已有 ${maxProjectImages} 张图片正在并行生成，请等待部分完成后继续。`);
   if ((p.agentImages?.length || 0) >= 50) throw new HttpError(409, '当前创意已达到 50 张图片上限。');
   const sceneIndex = z.number().int().min(1).max(120).optional().parse(req.body?.sceneIndex);
   const { prompt, aspectRatio, size: requestedSize, quality, referenceIds } = z.object({
@@ -670,7 +672,7 @@ app.get('/api/langfuse/dashboard', (_req, res) => {
   const allProjects = listProjects().filter(p => !officialJobFor(p.id)).map(p => getProject(p.id)).filter((p): p is Project => Boolean(p));
   res.json(buildLangfuseDevDashboard(allProjects, getAgentState));
 });
-app.get('/api/status', (_req, res) => res.json({ model: agentProvider.model, configured: agentEnabled, llm: llmStatus(), imageGeneration: imageGenerationStatus(), local: !publicAuthEnabled, maxVideoMB: 250, maxImageMB: 10, videoAnalysis: { provider: agentProvider.id, defaultModel: agentProvider.model, transport: 'agent-frames', enabled: agentEnabled }, minimaxVideoGeneration: minimaxVideoStatus(), keyframeStorage: keyframeStorageStatus(), videoGeneration: { provider: OMNI_FLASH_12, configured: omniConfigured(), resolution: '720p', durations: OMNI_FLASH_12_SECONDS } }));
+app.get('/api/status', (_req, res) => res.json({ model: agentProvider.model, configured: agentEnabled, llm: llmStatus(), imageGeneration: imageGenerationStatus(), concurrency: generationConcurrencyConfig(), local: !publicAuthEnabled, maxVideoMB: 250, maxImageMB: 10, videoAnalysis: { provider: agentProvider.id, defaultModel: agentProvider.model, transport: 'agent-frames', enabled: agentEnabled }, minimaxVideoGeneration: minimaxVideoStatus(), keyframeStorage: keyframeStorageStatus(), videoGeneration: { provider: OMNI_FLASH_12, configured: omniConfigured(), resolution: '720p', durations: OMNI_FLASH_12_SECONDS } }));
 app.post('/api/auth/session', async (req, res) => {
   if (!publicAuthEnabled) return res.sendStatus(204);
   const token = bearerToken(req);
@@ -934,6 +936,14 @@ app.post('/api/settings/minimax', (req, res) => {
   const { apiKey, baseUrl } = z.object({ apiKey: z.string().trim().min(16).max(300).optional(), baseUrl: z.url().max(300).optional() }).parse(req.body);
   configureMinimax({ apiKey, baseUrl });
   res.json(minimaxVideoStatus());
+});
+app.post('/api/settings/concurrency', (req, res) => {
+  const input = z.object({
+    projectImageConcurrency: z.coerce.number().int().min(1).max(20).optional(),
+    projectVideoConcurrency: z.coerce.number().int().min(1).max(20).optional(),
+    globalVideoConcurrency: z.coerce.number().int().min(1).max(20).optional(),
+  }).parse(req.body || {});
+  res.json(configureGenerationConcurrency(input));
 });
 app.post('/api/settings/keyframe-storage', (req, res) => {
   const { url, apiKey, bucket } = z.object({ url: z.url().max(500), apiKey: z.string().trim().min(16).max(2000),

@@ -179,12 +179,13 @@ function resolveAvatars(ids: string[], sources: WorkbenchSource[], nodes: Experi
   const seen = new Set<string>();
   const list: BracketAvatar[] = [];
   for (const id of ids) {
-    if (seen.has(id)) continue;
-    seen.add(id);
     const source = sources.find(item => item.id === id);
     const node = nodes.find(item => item.id === id || item.sourceId === id);
     const url = source?.url || node?.url;
     const mediaType = source?.mediaType || node?.mediaType;
+    const key = url || node?.sourceId || id;
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (url && (mediaType === 'image' || mediaType === 'video')) {
       list.push({ url, title: source?.title || node?.title, mediaType });
     }
@@ -248,7 +249,7 @@ function buildStepTree(
             stage: 'output',
             craft: craft.style.kind,
             craftLabel: craft.label,
-            kicker: isAdopted ? 'FINAL · ADOPTED' : `OUTPUT · V${artifact.revision || idx + 1}`,
+            kicker: isAdopted ? 'FINAL · ADOPTED' : `OUTPUT · V${idx + 1}`,
             title: shortText(artifact.title, 28) || '阶段产物',
             subtitle: subtitleParts.join(' · ') || '待产出',
             palette: isTbd ? craft.style.outputPending : craft.style.solid,

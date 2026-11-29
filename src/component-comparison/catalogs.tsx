@@ -90,12 +90,18 @@ export const comparisonCatalogs: readonly ComparisonCatalog[] = [
   {
     id: 'shadcn',
     label: 'shadcn/ui',
-    packageLabel: 'shadcn/ui Zinc 视觉套系',
+    packageLabel: 'ui.shadcn.com · base-nova (63 官方组件)',
     library: shadcnPreviewLibrary,
     examples: intelligentExamples,
     groups: intelligentGroups,
     Surface: ({ children, style = 'original' }) => (
-      <div className="lab-compare-shadcn intelligent-ui-surface" data-ui-kit="shadcn" data-theme={style === 'original' ? 'light' : style}>{children}</div>
+      <div
+        className={`lab-compare-shadcn intelligent-ui-surface${style === 'dark' ? ' dark' : ''}`}
+        data-ui-kit="shadcn"
+        data-theme={style === 'original' ? 'light' : style}
+      >
+        {children}
+      </div>
     ),
   },
   {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, GitBranch, Image, Link2, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowRight, Check, Film, GitBranch, Image, Link2, Plus, Save, Trash2 } from 'lucide-react';
 import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation, type ExperimentPlan, type ExperimentRun } from '../shared/experiment';
 import { experimentLevel } from '../shared/experiment-planning';
 import { experimentNodePresentation } from './experiment-status';
@@ -17,7 +17,8 @@ export function ExperimentMedia({ node }: { node: ExperimentNode }) {
 export function ExperimentReferences({ ids, sources }: { ids: string[]; sources: WorkbenchSource[] }) {
   return <div className="lab-reference-list">{ids.map((id, index) => {
     const source = sources.find(item => item.id === id);
-    return <div key={id}>{source?.url && source.mediaType === 'image' ? <a href={source.url} target="_blank" rel="noreferrer" aria-label={`查看参考图 ${index + 1}`}><img src={source.url} alt={source.title} loading="lazy" /></a> : <Image size={18} />}<span title={source?.title || id}>参考 {index + 1} · {source?.title || id}</span></div>;
+    const isVideo = source?.mediaType === 'video';
+    return <div key={id}>{source?.url && source.mediaType === 'image' ? <a href={source.url} target="_blank" rel="noreferrer" aria-label={`查看参考图 ${index + 1}`}><img src={source.url} alt={source.title} loading="lazy" /></a> : source?.url && isVideo ? <a href={source.url} target="_blank" rel="noreferrer" aria-label={`查看参考视频 ${index + 1}`}><Film size={18} /></a> : isVideo ? <Film size={18} /> : <Image size={18} />}<span title={source?.title || id}>{isVideo ? '参考视频' : '参考图'} {index + 1} · {source?.title || id}</span></div>;
   })}</div>;
 }
 
@@ -53,8 +54,8 @@ export function ExperimentMethodEditor({ node, graph, sources, busy, mutate, onD
       <label>方法名称<input value={draft.title} maxLength={120} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
       <label>做法说明<textarea rows={2} maxLength={2000} value={draft.description} placeholder="这个方法如何完成当前步骤。" onChange={event => setDraft({ ...draft, description: event.target.value })} /></label>
       <label>提示词<textarea rows={7} maxLength={16000} value={draft.prompt} placeholder="保存完整提示词。执行时与下面的参考图一起使用。" onChange={event => setDraft({ ...draft, prompt: event.target.value })} /></label>
-      <div className="lab-field-label">输入参考图片 <span>{draft.referenceIds.length} 张</span></div>
-      <div className="lab-reference-picker">{sources.filter(source => (source.mediaType === 'image' && source.referenceAvailable !== false) || draft.referenceIds.includes(source.id)).map(source => <label key={source.id} title={source.title}><input type="checkbox" checked={draft.referenceIds.includes(source.id)} onChange={event => setDraft({ ...draft, referenceIds: event.target.checked ? [...draft.referenceIds, source.id] : draft.referenceIds.filter(id => id !== source.id) })} />{source.url && source.mediaType === 'image' ? <img src={source.url} alt="" loading="lazy" /> : <Image size={18} />}<span>{source.title}</span></label>)}</div>
+      <div className="lab-field-label">输入参考素材 <span>{draft.referenceIds.length} 份</span></div>
+      <div className="lab-reference-picker">{sources.filter(source => ((source.mediaType === 'image' || source.mediaType === 'video') && source.referenceAvailable !== false) || draft.referenceIds.includes(source.id)).map(source => <label key={source.id} title={source.title}><input type="checkbox" checked={draft.referenceIds.includes(source.id)} onChange={event => setDraft({ ...draft, referenceIds: event.target.checked ? [...draft.referenceIds, source.id] : draft.referenceIds.filter(id => id !== source.id) })} />{source.url && source.mediaType === 'image' ? <img src={source.url} alt="" loading="lazy" /> : source.mediaType === 'video' ? <Film size={18} /> : <Image size={18} />}<span>{source.title}</span></label>)}</div>
       {!sources.some(source => source.mediaType === 'image') && <p className="lab-help">上传或提取的参考图会出现在这里。</p>}
       {draft.referenceIds.some(id => !sources.some(source => source.id === id)) && <ExperimentReferences ids={draft.referenceIds.filter(id => !sources.some(source => source.id === id))} sources={sources} />}
       <details className="lab-method-options"><summary>上游节点、模型与参数</summary>
@@ -108,16 +109,16 @@ export function ExperimentPlanEditor({ plan, graph, busy, mutate, onSelect, onAd
 export function ExperimentComparisons({ graph, plan, step, busy, mutate, onSelect }: { graph: ExperimentGraph; plan?: ExperimentPlan; step?: ExperimentNode; busy: boolean; mutate: Mutate; onSelect: (id: string) => void }) {
   const plans = (graph.plans || []).filter(item => !plan || item.goalId === plan.goalId);
   const methods = step ? [...step.methods!, ...(graph.runs || []).filter(run => run.stepId === step.id && !step.methods!.some(method => method.id === run.method.id)).map(run => run.method)].filter((method, index, all) => all.findIndex(item => item.id === method.id) === index) : [];
-  const groups = step ? methods.map(method => ({ id: method.id, title: method.title, plan: graph.plans!.find(item => item.id === step.planId)!, outputs: graph.nodes.filter(node => node.kind === 'artifact' && graph.runs?.some(run => run.stepId === step.id && run.method.id === method.id && run.artifactIds.includes(node.id))), runs: (graph.runs || []).filter(run => run.stepId === step.id && run.method.id === method.id) }))
+  const groups = step ? methods.map(method => ({ id: method.id, title: method.title, plan: graph.plans?.find(item => item.id === step.planId), outputs: graph.nodes.filter(node => node.kind === 'artifact' && graph.runs?.some(run => run.stepId === step.id && run.method.id === method.id && run.artifactIds.includes(node.id))), runs: (graph.runs || []).filter(run => run.stepId === step.id && run.method.id === method.id) }))
     : plans.map(item => ({ id: item.id, title: item.title, plan: item, outputs: graph.nodes.filter(node => node.kind === 'artifact' && node.planId === item.id), runs: (graph.runs || []).filter(run => run.planId === item.id) }));
   return <div className="lab-comparison-grid">{groups.map(group => <section key={group.id}>
-    <div className="lab-section-title"><h3>{group.title}</h3>{group.plan.adopted && <span className="lab-adopted"><Check size={12} />已采用</span>}</div>
-    {!step && <p>{group.plan.goal}</p>}
+    <div className="lab-section-title"><h3>{group.title}</h3>{group.plan?.adopted && <span className="lab-adopted"><Check size={12} />已采用</span>}</div>
+    {!step && group.plan?.goal && <p>{group.plan.goal}</p>}
     <p className="lab-help">{group.runs.length} 次执行 · {group.outputs.filter(output => output.status === 'completed').length} 份已完成产物</p>
-    {group.outputs.map(output => { const run = graph.runs?.find(item => item.id === output.runId); const adopted = group.plan.adopted && group.plan.selectedArtifactId === output.id; return <div className="lab-compare-output" key={output.id}>
+    {group.outputs.map(output => { const run = graph.runs?.find(item => item.id === output.runId); const adopted = !!(group.plan?.adopted && group.plan.selectedArtifactId === output.id); return <div className="lab-compare-output" key={output.id}>
       <button type="button" className="lab-link-button" onClick={() => onSelect(output.id)}>{output.title}<ArrowRight size={13} /></button>
       <ExperimentMedia node={output} /><p className="lab-help">{run?.method.title || '尚未执行'} · {experimentNodePresentation(output, graph).label}{run ? ` · ${new Date(run.startedAt).toLocaleString('zh-CN')}` : ''}</p>
-      <button type="button" disabled={busy || adopted || output.status !== 'completed' || (!output.sourceId && !output.content.trim())} onClick={() => void mutate({ op: 'adopt-artifact', planId: group.plan.id, artifactId: output.id })}><Check size={13} />{adopted ? '已采用此产物' : '采用此产物'}</button>
+      {group.plan && <button type="button" disabled={busy || adopted || output.status !== 'completed' || (!output.sourceId && !output.content.trim())} onClick={() => void mutate({ op: 'adopt-artifact', planId: group.plan!.id, artifactId: output.id })}><Check size={13} />{adopted ? '已采用此产物' : '采用此产物'}</button>}
     </div>; })}
     {!group.outputs.length && <p className="lab-help">执行后，独立产物会出现在这里，原有结果会保留。</p>}
     {group.runs.filter(run => !run.artifactIds.length).map(run => <p key={run.id} className={`lab-status lab-status-${run.status}`}>{run.method.title} · {experimentStatusLabels[run.status]}{run.error ? ` · ${run.error}` : ''}</p>)}

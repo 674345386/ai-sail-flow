@@ -15,8 +15,11 @@ const exec = promisify(execFile);
 const require = createRequire(import.meta.url);
 const scriptDirectory = path.join(path.dirname(require.resolve('ffmpeg-skill/package.json')), 'scripts');
 const timeoutSeconds = 180;
-let available: boolean | undefined;
+type ResolvedToolchain = { python: string; ffmpeg: string; ffprobe: string; binDirs: string[] };
+let cachedToolchain: ResolvedToolchain | null | undefined;
 type MediaSource = { filename: string; kind: 'video' | 'audio' };
+
+const EXTRA_BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 function versionAtLeast(command: string, args: string[], pattern: RegExp, major: number, minor: number) {
   const result = spawnSync(command, args, { encoding: 'utf8', timeout: 2500 });
@@ -24,9 +27,34 @@ function versionAtLeast(command: string, args: string[], pattern: RegExp, major:
   return result.status === 0 && !!version && (Number(version[1]) > major || Number(version[1]) === major && Number(version[2]) >= minor);
 }
 
+function resolveBinary(names: string[], args: string[], pattern: RegExp, major: number, minor: number): string | null {
+  const candidates: string[] = [];
+  for (const dir of EXTRA_BIN_DIRS) {
+    for (const name of names) candidates.push(path.join(dir, name));
+  }
+  for (const name of names) candidates.push(name);
+  for (const candidate of candidates) {
+    if (versionAtLeast(candidate, args, pattern, major, minor)) return candidate;
+  }
+  return null;
+}
+
+function resolveToolchain(): ResolvedToolchain | null {
+  if (cachedToolchain !== undefined) return cachedToolchain;
+  const python = resolveBinary(['python3', 'python3.15', 'python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3.10'], ['--version'], /Python (\d+)\.(\d+)/, 3, 10);
+  const ffmpeg = resolveBinary(['ffmpeg'], ['-version'], /version n?(\d+)\.(\d+)/, 6, 1);
+  const ffprobe = resolveBinary(['ffprobe'], ['-version'], /version n?(\d+)\.(\d+)/, 6, 1);
+  if (!python || !ffmpeg || !ffprobe) {
+    cachedToolchain = null;
+    return null;
+  }
+  const binDirs = [...new Set([...[python, ffmpeg, ffprobe].filter(bin => path.isAbsolute(bin)).map(bin => path.dirname(bin)), ...EXTRA_BIN_DIRS])];
+  cachedToolchain = { python, ffmpeg, ffprobe, binDirs };
+  return cachedToolchain;
+}
+
 export function ffmpegSkillAvailable() {
-  return available ??= versionAtLeast('python3', ['--version'], /Python (\d+)\.(\d+)/, 3, 10)
-    && ['ffmpeg', 'ffprobe'].every(command => versionAtLeast(command, ['-version'], /version n?(\d+)\.(\d+)/, 6, 1));
+  return resolveToolchain() !== null;
 }
 
 export function ffmpegSkillSource(project: Project, files: ExperimentFile[], id: string, kind: 'video' | 'audio'): MediaSource {
@@ -40,10 +68,13 @@ export function ffmpegSkillSource(project: Project, files: ExperimentFile[], id:
 }
 
 async function runSkill(script: 'cut' | 'audio' | 'export', args: string[], cwd: string) {
+  const toolchain = resolveToolchain();
+  if (!toolchain) throw new TaskError(503, 'FFmpeg Skill 需要 Python 3.10+ 和 FFmpeg / ffprobe 6.1+。');
+  const envPath = [...toolchain.binDirs, ...(process.env.PATH ? [process.env.PATH] : [])].join(path.delimiter);
   try {
-    await exec('python3', [path.join(scriptDirectory, `${script}.py`), ...args, '--json', '--timeout', String(timeoutSeconds)], {
+    await exec(toolchain.python, [path.join(scriptDirectory, `${script}.py`), ...args, '--json', '--timeout', String(timeoutSeconds)], {
       cwd, timeout: (timeoutSeconds + 15) * 1000, maxBuffer: 1024 * 1024,
-      env: { PATH: process.env.PATH, LANG: 'C.UTF-8', TMPDIR: cwd, PYTHONDONTWRITEBYTECODE: '1' },
+      env: { PATH: envPath, LANG: 'C.UTF-8', TMPDIR: cwd, PYTHONDONTWRITEBYTECODE: '1' },
     });
   } catch (error) {
     const failure = error as { stdout?: string; killed?: boolean };

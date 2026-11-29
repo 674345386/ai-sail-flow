@@ -126,12 +126,13 @@ export function catalogModelsForProvider(provider: AgentProviderConfig): Catalog
   }
 }
 
-export const agentSandbox = accountWorkspacesEnabled ? 'read-only' : 'danger-full-access';
-export const agentSandboxPolicy = accountWorkspacesEnabled ? { type: 'readOnly', networkAccess: false } : { type: 'dangerFullAccess' };
+const codeWorkspaceEnabled = process.env.SOP_AGENT_PROGRAMMATIC_ENABLED !== 'false';
+export const agentSandbox = codeWorkspaceEnabled ? 'danger-full-access' : 'read-only';
+export const agentSandboxPolicy = codeWorkspaceEnabled ? { type: 'dangerFullAccess' } : { type: 'readOnly', networkAccess: false };
 // The embedded agents have no approval UI. Their first-party MCP servers enforce workspace access.
 export const agentApprovalPolicy = 'never';
 export const agentMcpApprovalMode = 'approve';
-export const creativeAgentEnabled = !accountWorkspacesEnabled || process.env.SOP_AGENT_ENABLED === 'true' && !!process.env.SOP_AGENT_CODEX_HOME;
+export const creativeAgentEnabled = process.env.SOP_AGENT_ENABLED !== 'false';
 
 export function agentCodexHome(dataDirectory: string) {
   const serviceHome = process.env.SOP_AGENT_CODEX_HOME || path.join(dataDirectory, 'agent-codex');
@@ -166,7 +167,7 @@ export function agentProviderArgs(provider: AgentProviderConfig = agentProvider,
   }
   if (provider.catalog) config.model_catalog_json = provider.catalog;
   // Passed directly to spawn, never through a shell; credentials stay in env.
-  if (accountWorkspacesEnabled) {
+  if (!codeWorkspaceEnabled) {
     for (const feature of ['shell_tool', 'unified_exec', 'code_mode', 'apply_patch_freeform', 'skill_mcp_dependency_install']) config[`features.${feature}`] = false;
     config['features.skip_host_skill_discovery'] = true;
   }

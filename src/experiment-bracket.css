@@ -250,13 +250,15 @@
   line-height: 1.5;
 }
 
-.brk-preview-btn {
+.brk-preview-btn,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .brk-preview-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
   width: 20px;
   height: 20px;
+  min-width: 20px;
   min-height: 20px;
   padding: 0;
   border: 0;
@@ -268,7 +270,10 @@
   transition: opacity .15s ease, transform .15s ease;
 }
 
-.brk-preview-btn:hover {
+.brk-preview-btn:hover,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .brk-preview-btn:hover:not(:disabled) {
+  background: var(--brk-pill-bg);
+  color: var(--brk-ink);
   opacity: 1;
   transform: scale(1.08);
 }

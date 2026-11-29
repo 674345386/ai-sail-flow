@@ -3,6 +3,8 @@ import { generationTaskActive, type GenerationTask, type GenerationTaskList, typ
 import { minimaxVideoRecoverable, VIDEO_GENERATION_FAILED, VIDEO_STATUS_UNCONFIRMED } from '../shared/minimax-video';
 import { getProject, getWorkspaceProject, listProjects } from './store';
 import { imageAttemptActive, imageGenerationStatus, listImageAttempts } from './image-generation';
+import { activeMinimaxJob, minimaxVideoActive } from './minimax-video';
+import { activeOmniJob, omniVideoActive } from './tasks';
 
 const imageLabels: Record<string, string> = {
   'agent-image': 'Agent 图片', recreation: '复刻关键帧', 'remix-character': '人物参考图',
@@ -126,8 +128,10 @@ export function generationTasks(): GenerationTask[] {
     const groupedVideos = new Map<string, GenerationTask>();
     for (const video of [...project.generatedVideos, ...(project.remix?.videos || [])]) {
       const generated = 'provider' in video ? video : undefined;
-      const job = [...jobs].reverse().find(item => item.videoId === video.id || !!generated?.tierGroupId && item.unitId === generated.unitId);
-      const interrupted = video.status === 'running' && (!job || job.status !== 'running');
+      const liveJob = activeMinimaxJob(video.id) || activeOmniJob(video.id);
+      const job = liveJob || [...jobs].reverse().find(item => item.videoId === video.id || !!generated?.tierGroupId && item.unitId === generated.unitId);
+      const isRunningLive = minimaxVideoActive(video.id) || omniVideoActive(video.id);
+      const interrupted = video.status === 'running' && !isRunningLive && (!job || job.status !== 'running');
       const recoverable = generated && minimaxVideoRecoverable(generated);
       const stage = video.status === 'completed' || generated?.minimax?.upstreamStatus === 'succeeded' ? 'save' : videoStage(job);
       const status: GenerationTaskStatus = interrupted ? 'needs-attention' : video.status === 'running' ? runningStatus(stage, job?.message || '')

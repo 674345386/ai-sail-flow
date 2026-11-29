@@ -37,6 +37,8 @@ import { hasAgentMediaTask } from './intelligent-ui/media-task';
 import { recreateVideoDraft } from './intelligent-ui/video-artifact';
 import 'katex/dist/katex.min.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import './shadcn.css';
+import './component-comparison/shadcn.css';
 import './intelligent-ui/components/theme.css';
 import './intelligent-ui/components/components.css';
 import './intelligent-ui/components/map/map.css';

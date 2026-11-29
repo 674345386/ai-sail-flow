@@ -45,6 +45,7 @@ const LangfuseDevConsole = lazy(() => import('./LangfuseDevConsole'));
 
 type Status = {
   imageGeneration?: { configured: boolean; baseUrl: string; model: string; models: string[] };
+  concurrency?: { projectImageConcurrency: number; projectVideoConcurrency: number; globalVideoConcurrency: number };
   keyframeStorage?: { configured: boolean; url: string; bucket: string };
   videoGeneration: { configured: boolean };
   minimaxVideoGeneration?: { configured: boolean; endpoint?: string };
@@ -116,6 +117,9 @@ export default function App() {
   const [storageUrl, setStorageUrl] = useState('');
   const [storageKey, setStorageKey] = useState('');
   const [storageBucket, setStorageBucket] = useState('');
+  const [projectImageConcurrency, setProjectImageConcurrency] = useState(5);
+  const [projectVideoConcurrency, setProjectVideoConcurrency] = useState(5);
+  const [globalVideoConcurrency, setGlobalVideoConcurrency] = useState(8);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -180,7 +184,12 @@ export default function App() {
     setBusy(label); setError('');
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : '操作未完成'); } finally { setBusy(''); }
   };
-  const openConfiguration = () => setModal('config');
+  const openConfiguration = () => {
+    setProjectImageConcurrency(status.concurrency?.projectImageConcurrency ?? 5);
+    setProjectVideoConcurrency(status.concurrency?.projectVideoConcurrency ?? 5);
+    setGlobalVideoConcurrency(status.concurrency?.globalVideoConcurrency ?? 8);
+    setModal('config');
+  };
   useEffect(() => {
     if (!publicAuthRequired) return;
     current.current = null;
@@ -652,6 +661,22 @@ export default function App() {
       <section className="configuration-analysis" aria-labelledby="configuration-analysis-title">
         <div className="configuration-analysis-heading"><strong id="configuration-analysis-title">视频拆解模型</strong><small>跟随当前创意的 Agent</small></div>
         <p>从 Agent 对话的模型菜单切换。参考视频在本地抽帧，再由所选模型分析。</p>
+      </section>
+      <section className="configuration-analysis" aria-labelledby="configuration-concurrency-title">
+        <div className="configuration-analysis-heading"><strong id="configuration-concurrency-title">并行生成配置</strong><small>立即生效 · 持久化保存</small></div>
+        <p>控制同一创意下同时生成图片、视频片段的并发上限（1–20）。</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, marginTop: 10 }}>
+          <Field label="生图并行数"><Input type="number" min={1} max={20} value={projectImageConcurrency} onChange={e => setProjectImageConcurrency(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} /></Field>
+          <Field label="视频并行数"><Input type="number" min={1} max={20} value={projectVideoConcurrency} onChange={e => { const next = Math.max(1, Math.min(20, Number(e.target.value) || 1)); setProjectVideoConcurrency(next); if (globalVideoConcurrency < next) setGlobalVideoConcurrency(next); }} /></Field>
+          <Field label="全局视频上限"><Input type="number" min={projectVideoConcurrency} max={20} value={globalVideoConcurrency} onChange={e => setGlobalVideoConcurrency(Math.max(projectVideoConcurrency, Math.min(20, Number(e.target.value) || projectVideoConcurrency)))} /></Field>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+          <button type="button" className="btn primary" disabled={!!busy} onClick={() => perform('正在保存并行配置', async () => {
+            await api('/api/settings/concurrency', { method: 'POST', body: JSON.stringify({ projectImageConcurrency, projectVideoConcurrency, globalVideoConcurrency }) });
+            setStatus(await api<Status>('/api/status'));
+            setNotice('并行生成配置已保存，立即生效');
+          })}>保存并行配置</button>
+        </div>
       </section>
       <div className="configuration-options">
         <button className="configuration-option" onClick={() => setModal('settings')}><Sparkles size={18} /><span><strong>模型与图片生成</strong><small>{status.imageGeneration?.configured ? '模型已配置' : '配置模型连接'}</small></span><ChevronRight size={16} /></button>

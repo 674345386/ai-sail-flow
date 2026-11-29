@@ -242,7 +242,10 @@ class AppServerClient {
   private failure: Error | undefined;
   constructor(private projectId: string, readonly provider: AgentProviderConfig, private onEvent: (message: Wire) => void) {
     const cmd = process.env.SOP_AGENT_CODEX_BIN || 'codex';
-    const env = { ...process.env, CODEX_HOME: agentCodexHome(dataDir) };
+    const extraBins = ['/opt/homebrew/bin', '/usr/local/bin'].filter(dir => fs.existsSync(dir));
+    const currentPath = process.env.PATH || '';
+    const mergedPath = [...new Set([...extraBins, ...currentPath.split(path.delimiter).filter(Boolean)])].join(path.delimiter);
+    const env = { ...process.env, PATH: mergedPath, CODEX_HOME: agentCodexHome(dataDir) };
     const cwd = experimentWorkspace(projectId); fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     this.proc = spawn(cmd, ['app-server', '--stdio', ...agentProviderArgs(provider)], { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     const lines = createInterface({ input: this.proc.stdout, crlfDelay: Infinity });

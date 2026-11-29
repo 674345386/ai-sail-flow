@@ -344,35 +344,39 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
       )}
 
       <div className="lab-composer-reference-toolbar"><button type="button" disabled={busy} onClick={() => { setPicker(value => !value); setQuery(''); }}><ImagePlus size={13} />引用素材<span>@</span></button>{onUpload && <button type="button" disabled={busy} onClick={() => file.current?.click()}><ImagePlus size={13} />上传</button>}<small>从画布拖入图片，或输入 @ 选择</small></div>
-      {(!!draft.referenceIds.length || !!upstreamInputs.length) && <div className="lab-composer-references">
-        {draft.referenceIds.map(id => {
+      {!!draft.referenceIds.length && <div className="lab-composer-references" aria-label="本次生成的输入参考素材">
+        {draft.referenceIds.map((id, index) => {
           const source = availableSources.find(item => item.id === id);
           const url = source?.url;
           const isVideo = source?.mediaType === 'video' || /\.(?:mp4|mov|webm)(?:$|\?)/i.test(url || '');
           const title = source?.title || '素材不可用';
           const updateInfo = upstreamUpdates.get(id);
-          return <div key={`ref:${id}`} className={updateInfo ? 'has-upstream-update' : undefined} title={updateInfo ? `上游「${updateInfo.stepTitle}」已有新版 v${updateInfo.version}，点击同步` : `${isVideo ? '参考视频' : '参考图'} · ${source?.title || '参考素材不可用'}`}>
-            {url ? <button type="button" className="lab-composer-reference-preview" title={`放大查看 ${title}`} aria-label={`放大查看 ${title}`} aria-haspopup="dialog"
+          const slotLabel = isVideo ? `视频 ${index + 1}` : `图 ${index + 1}`;
+          return <div key={`ref:${id}`} className={updateInfo ? 'has-upstream-update' : undefined} title={updateInfo ? `${slotLabel} · 上游「${updateInfo.stepTitle}」已有新版 v${updateInfo.version}，点击同步` : `输入参考 · ${slotLabel} · ${title}`}>
+            {url ? <button type="button" className="lab-composer-reference-preview" title={`放大查看 ${slotLabel} · ${title}`} aria-label={`放大查看 ${slotLabel} · ${title}`} aria-haspopup="dialog"
               onClick={() => onPreviewReference({ kind: isVideo ? 'video' : 'image', url, title })}>
               {isVideo ? <video src={url} poster={`${url}.jpg`} muted playsInline preload="metadata" /> : <img src={url} alt="" draggable={false} />}
             </button> : isVideo ? <Film size={19} /> : <Image size={19} />}
-            {updateInfo && (
+            {updateInfo ? (
               <button type="button" className="lab-ref-sync-badge" disabled={busy} title={`同步为上游新版 v${updateInfo.version}`} onClick={() => syncUpstreamReference(id)}>
                 <RefreshCw size={9} />v{updateInfo.version}
               </button>
+            ) : (
+              <em className="lab-composer-ref-index">{slotLabel}</em>
             )}
             <span>{title}</span>
-            <button type="button" disabled={busy} aria-label={`移除 ${source?.title || id}`} onClick={() => update({ ...draft, referenceIds: draft.referenceIds.filter(value => value !== id) })}><X size={10} /></button>
+            <button type="button" disabled={busy} aria-label={`移除 ${slotLabel} ${source?.title || id}`} onClick={() => update({ ...draft, referenceIds: draft.referenceIds.filter(value => value !== id) })}><X size={10} /></button>
           </div>;
         })}
+      </div>}
+      {!!upstreamInputs.length && <div className="lab-composer-upstream-strip" aria-label="画布上游文本依赖（不作为参考图发送）">
+        <span className="lab-composer-upstream-label">上游节点（非参考图）：</span>
         {upstreamInputs.map(node => {
           const promotable = canvasReference(graph, node.id, availableSources);
-          return <div key={`up:${node.id}`} className="is-upstream" title={promotable ? `上游输入 · 点击 + 加入参考图：${node.title}` : `上游输入：${node.title}`}>
-            {node.url && node.mediaType === 'image' ? <img src={node.url} alt={node.title} /> : node.mediaType === 'video' ? <Film size={19} /> : <Image size={19} />}
-            <em className="lab-composer-upstream-tag">上游</em>
+          return <span key={`up:${node.id}`} className="lab-composer-upstream-pill" title={`画布上游依赖：${node.title}（不会作为参考图发送给生图模型）`}>
             <span>{node.title}</span>
-            {promotable && <button type="button" className="is-promote" disabled={busy} title="加入为本次生成的参考图" aria-label={`将 ${node.title} 加入参考图`} onClick={() => addReference(promotable.source, promotable.node)}><Plus size={10} /></button>}
-          </div>;
+            {promotable && <button type="button" disabled={busy} title="加入为本次生成的参考图" aria-label={`将 ${node.title} 加入参考图`} onClick={() => addReference(promotable.source, promotable.node)}><Plus size={10} /></button>}
+          </span>;
         })}
       </div>}
 

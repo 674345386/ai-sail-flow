@@ -1,4 +1,4 @@
-/* Dual-space views: Scheme 1 (Focus Canvas), Scheme 2 (Split Bracket + Workbench), Scheme 3 (Tree Filter Drawer + Turns) */
+/* Dual-space views: Split Bracket + Workbench & Tree Filter Drawer + Turns */
 
 .lab-dual-shell {
   display: flex;
@@ -27,6 +27,14 @@
   min-height: 0;
 }
 
+.lab-turns-right .lab-canvas-hint {
+  max-width: calc(100% - 280px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .lab-turns-overlay-bar {
   position: absolute;
   top: 12px;
@@ -52,9 +60,9 @@
   font-size: 13px;
 }
 
-/* Shared left tree rail (Scheme 1 & Scheme 3) */
+/* Left collapsible tree filter rail */
 .lab-dual-tree {
-  width: 284px;
+  width: 288px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -96,70 +104,21 @@
   padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   scrollbar-width: thin;
   scrollbar-color: var(--lab-line) transparent;
 }
 
-.lab-dual-root-card {
+/* Higher specificity so .experiment-workbench button / theme rules don't collapse or override flex-column cards */
+.experiment-workbench.lab-media-canvas .lab-dual-step-item,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item {
+  width: 100%;
+  flex: none;
+  flex-shrink: 0;
+  min-height: auto;
+  height: auto;
+  margin-left: 0;
   padding: 9px 11px;
-  border-radius: 10px;
-  border: 0;
-  background: linear-gradient(135deg, #2B77F5, #1e5fd4);
-  color: #fff;
-  text-align: left;
-  cursor: pointer;
-}
-
-.lab-dual-root-card small {
-  display: block;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: .06em;
-  opacity: .84;
-}
-
-.lab-dual-root-card strong {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lab-dual-route-card {
-  margin-left: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 0;
-  border-left: 3px solid rgb(0 0 0 / 20%);
-  background: #B98C45;
-  color: #16130e;
-  text-align: left;
-  cursor: pointer;
-}
-
-.lab-dual-route-card small {
-  display: block;
-  font-size: 9.5px;
-  font-weight: 700;
-  opacity: .76;
-}
-
-.lab-dual-route-card strong {
-  display: block;
-  margin-top: 2px;
-  font-size: 11.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lab-dual-step-item {
-  margin-left: 10px;
-  padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--lab-line);
   border-left: 4px solid var(--dual-accent, #64748b);
@@ -169,22 +128,35 @@
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  transition: background .14s ease, border-color .14s ease, box-shadow .14s ease;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 5px;
+  transition: background .14s ease, border-color .14s ease, box-shadow .14s ease, opacity .14s ease;
 }
 
-.lab-dual-step-item:hover {
+.experiment-workbench.lab-media-canvas .lab-dual-step-item:hover,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item:hover {
   background: var(--iui-hover, rgb(0 0 0 / 4%));
+  border-color: var(--lab-line);
+  border-left-color: var(--dual-accent, #64748b);
 }
 
-.lab-dual-step-item.is-active {
+.experiment-workbench.lab-media-canvas .lab-dual-step-item.is-active,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item.is-active {
   border-color: var(--dual-accent, #2B77F5);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dual-accent, #2B77F5) 20%, transparent);
+  border-left-color: var(--dual-accent, #2B77F5);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dual-accent, #2B77F5) 18%, transparent);
   background: color-mix(in srgb, var(--dual-accent, #2B77F5) 7%, var(--lab-paper));
 }
 
-.lab-dual-step-item.is-dimmed {
-  opacity: .38;
+.experiment-workbench.lab-media-canvas .lab-dual-step-item.is-dimmed,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item.is-dimmed {
+  opacity: .56;
+}
+
+.experiment-workbench.lab-media-canvas .lab-dual-step-item.is-dimmed:hover,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item.is-dimmed:hover {
+  opacity: .92;
 }
 
 .lab-dual-step-top {
@@ -192,24 +164,28 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  width: 100%;
   font-size: 10px;
+  line-height: 1.3;
 }
 
 .lab-dual-step-code {
   font-weight: 700;
   color: var(--lab-muted);
   letter-spacing: .04em;
+  white-space: nowrap;
 }
 
 .lab-dual-craft-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   background: var(--dual-soft, var(--iui-surface));
   color: var(--dual-accent, var(--lab-ink));
   font-size: 10px;
   font-weight: 600;
+  line-height: 1.5;
   white-space: nowrap;
 }
 
@@ -219,8 +195,10 @@
 }
 
 .lab-dual-step-title {
+  width: 100%;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.4;
   color: var(--lab-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -231,94 +209,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
+  width: 100%;
   font-size: 10.5px;
+  line-height: 1.35;
   color: var(--lab-muted);
 }
 
-/* Scheme 1 right focused canvas */
-.lab-focus-pane {
-  flex: 1;
+.lab-dual-step-sub > span:first-child {
   min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background-color: var(--lab-bg);
-  background-image: radial-gradient(var(--lab-dot) 1px, transparent 1px);
-  background-size: 20px 20px;
-}
-
-.lab-focus-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--lab-line);
-  background: var(--lab-paper);
-  flex: none;
-  flex-wrap: wrap;
-}
-
-.lab-focus-bar-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.lab-focus-bar-left strong {
-  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.lab-focus-bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+.lab-dual-step-sub > span:last-child {
+  flex: none;
+  white-space: nowrap;
 }
 
-.lab-focus-stage {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.lab-focus-flow {
-  display: grid;
-  grid-template-columns: minmax(190px, 230px) 28px minmax(260px, 340px) 28px minmax(220px, 280px);
-  align-items: start;
-  width: 100%;
-  max-width: 920px;
-}
-
-@container (max-width: 820px) {
-  .lab-focus-flow {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-  .lab-focus-wire {
-    transform: rotate(90deg);
-  }
-}
-
-.lab-focus-wire {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  color: var(--lab-wire);
-  font-size: 16px;
-  font-weight: 700;
-}
-
+/* Shared cards inside Split Workbench */
 .lab-focus-card {
   background: var(--lab-paper);
   border: 1px solid var(--lab-line);
@@ -346,36 +256,6 @@
   justify-content: space-between;
 }
 
-.lab-focus-input-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--lab-line);
-  background: var(--lab-bg);
-  color: var(--lab-ink);
-  font-size: 11.5px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.lab-focus-input-row:hover {
-  border-color: var(--lab-accent);
-}
-
-.lab-focus-input-thumb {
-  width: 36px;
-  height: 24px;
-  border-radius: 5px;
-  object-fit: cover;
-  flex: none;
-  background: var(--iui-surface);
-  display: grid;
-  place-items: center;
-  color: var(--lab-muted);
-}
-
 .lab-focus-prompt {
   padding: 10px;
   border-radius: 9px;
@@ -387,21 +267,6 @@
   white-space: pre-wrap;
   max-height: 180px;
   overflow: auto;
-}
-
-.lab-focus-output-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border-radius: 10px;
-  border: 1px solid var(--lab-line);
-  background: var(--lab-bg);
-}
-
-.lab-focus-output-card.is-adopted {
-  border-color: #15803D;
-  box-shadow: 0 0 0 1.5px rgb(21 128 61 / 22%);
 }
 
 .lab-focus-media {
@@ -436,7 +301,7 @@
   font-size: 12px;
 }
 
-/* Scheme 2 split divider + right dynamic workbench */
+/* Split divider + right dynamic workbench */
 .lab-split-resizer {
   width: 6px;
   flex: none;
@@ -475,9 +340,13 @@
   gap: 10px;
 }
 
-.lab-split-mini-card {
+.experiment-workbench.lab-media-canvas .lab-split-mini-card,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-split-mini-card {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: auto;
   gap: 6px;
   padding: 9px;
   border-radius: 10px;
@@ -489,8 +358,10 @@
   cursor: pointer;
 }
 
-.lab-split-mini-card:hover {
+.experiment-workbench.lab-media-canvas .lab-split-mini-card:hover,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-split-mini-card:hover {
   border-color: var(--dual-accent, var(--lab-accent));
+  border-top-color: var(--dual-accent, var(--lab-accent));
 }
 
 .lab-split-preview-box {
@@ -509,7 +380,73 @@
   object-fit: contain;
 }
 
-/* Scheme 3 craft filter chips */
+.lab-split-input-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.experiment-workbench.lab-media-canvas .lab-split-input-row,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-split-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--lab-line);
+  background: var(--lab-bg);
+  color: var(--lab-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.experiment-workbench.lab-media-canvas .lab-split-input-row:hover,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-split-input-row:hover {
+  border-color: var(--lab-accent);
+}
+
+.lab-split-input-thumb {
+  width: 44px;
+  height: 28px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex: none;
+  background: var(--iui-surface);
+  display: grid;
+  place-items: center;
+  color: var(--lab-muted);
+}
+
+.lab-split-input-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.lab-split-input-meta strong {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lab-split-input-meta small {
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--lab-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Craft filter chips */
 .lab-filter-chips {
   display: flex;
   flex-wrap: wrap;
@@ -519,11 +456,13 @@
   flex: none;
 }
 
-.lab-filter-chip {
+.experiment-workbench.lab-media-canvas .lab-filter-chip,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-filter-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  min-height: 26px;
+  padding: 3px 9px;
   border: 1px solid var(--lab-line);
   border-radius: 999px;
   background: var(--lab-paper);
@@ -532,7 +471,8 @@
   cursor: pointer;
 }
 
-.lab-filter-chip[aria-pressed="true"] {
+.experiment-workbench.lab-media-canvas .lab-filter-chip[aria-pressed="true"],
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-filter-chip[aria-pressed="true"] {
   background: var(--lab-ink);
   color: var(--lab-paper);
   border-color: var(--lab-ink);
@@ -544,10 +484,12 @@
   border-radius: 50%;
 }
 
-.lab-dual-btn {
+.experiment-workbench.lab-media-canvas .lab-dual-btn,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 28px;
   padding: 5px 10px;
   border-radius: 8px;
   border: 1px solid var(--lab-line);
@@ -558,11 +500,13 @@
   cursor: pointer;
 }
 
-.lab-dual-btn:hover:not(:disabled) {
+.experiment-workbench.lab-media-canvas .lab-dual-btn:hover:not(:disabled),
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-btn:hover:not(:disabled) {
   background: var(--iui-hover, rgb(0 0 0 / 5%));
 }
 
-.lab-dual-btn.is-primary {
+.experiment-workbench.lab-media-canvas .lab-dual-btn.is-primary,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-btn.is-primary {
   border-color: transparent;
   background: var(--lab-ink);
   color: var(--lab-paper);

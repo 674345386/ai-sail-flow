@@ -124,7 +124,12 @@
 .lab-composer-references > div { position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 61px; height: 61px; overflow: hidden; border-radius: 7px; background: #171717; }
 .lab-composer-references > div.is-upstream { outline: 1px dashed var(--iui-border-strong, #666); outline-offset: -1px; opacity: .82; }
 .lab-composer-references > div.is-upstream:hover { opacity: 1; }
-.lab-composer-references .lab-composer-upstream-tag { position: absolute; top: 2px; left: 2px; padding: 1px 4px; border-radius: 4px; background: rgb(20 20 20 / 78%); color: #d8d8d8; font-style: normal; font-size: 8px; line-height: 1.3; }
+.lab-composer-references .lab-composer-upstream-tag,
+.lab-composer-references .lab-composer-ref-index { position: absolute; top: 2px; left: 2px; padding: 1px 4px; border-radius: 4px; background: rgb(20 20 20 / 82%); color: #fff; font-style: normal; font-size: 9px; font-weight: 600; line-height: 1.3; pointer-events: none; z-index: 2; }
+.lab-composer-upstream-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0 13px 6px; font-size: 11px; color: var(--iui-muted, #666); }
+.lab-composer-upstream-label { flex: none; opacity: .85; }
+.lab-composer-upstream-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border: 1px dashed var(--iui-border-strong, #bbb); border-radius: 999px; background: var(--iui-surface, #f5f5f5); color: var(--iui-ink, #222); font-size: 11px; }
+.lab-composer-upstream-pill button { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; padding: 0; border: 0; border-radius: 999px; background: var(--iui-ink, #222); color: var(--iui-on-ink, #fff); cursor: pointer; }
 .lab-composer-references :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .lab-composer-references > div > span { position: absolute; right: 0; bottom: 0; left: 0; padding: 3px 4px; overflow: hidden; background: #171717d4; color: #e3e3e3; font-size: 8px; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
 .lab-media-canvas .lab-composer-references > div > button { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; min-height: 16px; padding: 0; border: 0; border-radius: 4px; background: #171717d4; color: #eee; }

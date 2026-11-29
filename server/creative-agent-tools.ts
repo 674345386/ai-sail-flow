@@ -130,7 +130,14 @@ export async function call(name: string, args: Record<string, unknown>) {
       const plan = state.videoProductionPlan;
       const scene = plan?.scenes[args.sceneIndex - 1];
       if (!scene?.keyframePrompt) throw new Error('请先保存此场景的关键帧 Prompt。');
-      args = { ...args, prompt: scene.keyframePrompt, referenceIds: [...new Set([...(levelInfo(plan.level).frameUse !== 'none' ? scene.sourceFrameIds : []), ...scene.referenceIds])] };
+      const defaultRefs = levelInfo(plan.level).frameUse !== 'none'
+        ? [...new Set([...scene.sourceFrameIds, ...scene.referenceIds])]
+        : [...new Set(scene.referenceIds)];
+      args = {
+        ...args,
+        prompt: typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt : scene.keyframePrompt,
+        referenceIds: Array.isArray(args.referenceIds) ? args.referenceIds : defaultRefs,
+      };
     }
     const videoIds = new Set([args.sourceVideoId, ...(Array.isArray(args.referenceVideoIds) ? args.referenceVideoIds : [])].filter(Boolean));
     if (args.referenceIds === undefined && ['generate_video', 'generate_image', 'generate_minimax_video'].includes(name) && !args.firstFrameId && !args.lastFrameId && method?.referenceIds.length) args = { ...args, referenceIds: method.referenceIds.filter(id => !videoIds.has(id)) };
