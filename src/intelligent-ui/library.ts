@@ -81,10 +81,37 @@ export const componentOnlyLibrary = createLibrary({
   componentGroups: baseComponentGroups.map(group => ({ ...group, components: group.components.filter(name => name !== 'HtmlView') })),
 });
 
+// The OpenUI lexer accepts localized object keys as strings, but drops their
+// non-ASCII characters in bare identifiers. Keep strings and comments intact,
+// including unfinished strings in a streaming response.
+const sourceTokens = /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|(?:\/\/|#)[^\n]*|([_\p{ID_Start}]\p{ID_Continue}*)|\S/gu;
+
+export function quoteOpenUIObjectKeys(source: string): string {
+  let afterSeparator = false;
+  let pendingKey: RegExpExecArray | undefined;
+  let copied = 0;
+  let result = '';
+  for (const token of source.matchAll(sourceTokens)) {
+    const [text, identifier] = token;
+    if (text.startsWith('//') || text.startsWith('#')) continue;
+    if (text === ':' && pendingKey) {
+      result += source.slice(copied, pendingKey.index) + '"' + pendingKey[0] + '"';
+      copied = pendingKey.index + pendingKey[0].length;
+    }
+    pendingKey = afterSeparator && identifier && /\W/u.test(identifier) ? token : undefined;
+    afterSeparator = text === '{' || text === ',';
+  }
+  return result + source.slice(copied);
+}
+
 const parser = createParser(library.toJSONSchema());
+export function parseIntelligentUIProgram(source: string) {
+  return parser.parse(quoteOpenUIObjectKeys(source));
+}
+
 export function isValidIntelligentUIProgram(source: string) {
   try {
-    const parsed = parser.parse(source);
+    const parsed = parseIntelligentUIProgram(source);
     return Boolean(parsed.root && !parsed.meta.incomplete && parsed.meta.errors.length === 0);
   } catch { return false; }
 }

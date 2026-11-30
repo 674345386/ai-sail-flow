@@ -1,7 +1,5 @@
-import { createParser } from '@openuidev/react-lang';
-import { library } from './library';
+import { parseIntelligentUIProgram } from './library';
 
-const parser = createParser(library.toJSONSchema());
 type Element = { type: 'element'; typeName: string; props: Record<string, unknown> };
 const element = (value: unknown): value is Element => !!value && typeof value === 'object' && (value as Element).type === 'element';
 const inline = (value: unknown): string => {
@@ -41,6 +39,6 @@ export function intelligentUIConversationText(source: string): string {
       // the transcript. Only follow visible child components in containers.
       return blocks(props.children);
     };
-    return blocks(parser.parse(source).root).join('\n\n');
+    return blocks(parseIntelligentUIProgram(source).root).join('\n\n');
   } catch { return ''; }
 }

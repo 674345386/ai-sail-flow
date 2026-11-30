@@ -400,6 +400,14 @@
   box-shadow: var(--iui-shadow);
 }
 
+[data-ui-kit="shadcn"] > .iui-chart .iui-chart-tooltip :is(strong, span, b) {
+  color: var(--sh-primary-fg);
+}
+
+[data-ui-kit="shadcn"] > .iui-chart .iui-chart-tooltip i {
+  outline: 1px solid var(--sh-primary-fg);
+}
+
 /* Code & Quote */
 [data-ui-kit="shadcn"] > .iui-codeblock {
   border: 1px solid var(--sh-border);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Check, Code2, Cpu, ExternalLink, Maximize2, RefreshCw, Save, ShieldCheck, Sliders, Sparkles, Terminal, Wrench, X } from 'lucide-react';
 import type { LangfuseSpan, LangfuseSwimlaneLane, ProjectLangfuseSnapshot, VideoSkillItem } from '../shared/langfuse';
 import { api } from './api';
@@ -142,30 +142,49 @@ export default function LangfuseUserPanel({
   const [skillDraft, setSkillDraft] = useState<string>('');
   const [notice, setNotice] = useState<string>('');
 
+  const inFlightRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+
   const load = useCallback(async (silent = false) => {
     if (!projectId) return;
+    if (silent && inFlightRef.current) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    inFlightRef.current = true;
     if (!silent) setLoading(true);
     try {
-      const data = await api<ProjectLangfuseSnapshot>(`/api/projects/${projectId}/langfuse`);
+      const data = await api<ProjectLangfuseSnapshot>(`/api/projects/${projectId}/langfuse`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setSnapshot(data);
       setError('');
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : '加载 Langfuse 透视数据失败');
     } finally {
-      if (!silent) setLoading(false);
+      if (abortRef.current === controller) {
+        inFlightRef.current = false;
+        abortRef.current = null;
+      }
+      if (!silent && !controller.signal.aborted) setLoading(false);
     }
   }, [projectId]);
 
   useEffect(() => {
     setSelectedSpanId('');
     void load(false);
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      inFlightRef.current = false;
+    };
   }, [load]);
 
   useEffect(() => {
     if (!agentRunning && !expanded) return;
     const timer = window.setInterval(() => {
       void load(true);
-    }, agentRunning ? 2500 : 8000);
+    }, agentRunning ? 3000 : 8000);
     return () => window.clearInterval(timer);
   }, [agentRunning, expanded, load]);
 

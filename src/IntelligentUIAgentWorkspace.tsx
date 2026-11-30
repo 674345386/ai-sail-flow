@@ -19,7 +19,7 @@ import { api } from './api';
 import { AgentMessageAttachments, AgentPromptMedia, promptMediaAccept, useAgentPromptMedia } from './AgentPromptMedia';
 import { clipboardMediaFiles } from '../shared/prompt-media';
 import { groupAgentDeliverables, UNASSIGNED_MEDIA, type MessageDeliverableGroup } from './agentMediaTimeline';
-import { library as defaultIntelligentLibrary } from './intelligent-ui/library';
+import { library as defaultIntelligentLibrary, quoteOpenUIObjectKeys } from './intelligent-ui/library';
 import { runLibraryAction } from './intelligent-ui/actions';
 import { buildMixedRuntimeLibrary } from './component-comparison/shadcn-kit';
 import { comparisonChangeEvent, comparisonStorageKey, type ComparisonSelection } from './component-comparison/preferences';
@@ -45,10 +45,14 @@ import './intelligent-ui/components/map/map.css';
 import './component-comparison/shadcn.css';
 import './intelligent-ui-agent.css';
 import ExperimentWorkbench from './ExperimentWorkbench';
+import type { CanvasStatus } from './experiment-canvas-model';
 import AgentCanvasUI from './AgentCanvasUI';
 import SkillAssetCenter from './SkillAssetCenter';
 import AgentQueuedMessages from './AgentQueuedMessages';
 import LangfuseUserPanel from './LangfuseUserPanel';
+
+type AgentModelOption = { model: string; displayName?: string; provider?: string; supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[] };
+let cachedAgentModels: AgentModelOption[] | null = null;
 
 const workspaceTabs = [
   { id: 'lab', title: '创作实验台', icon: FlaskConical },
@@ -65,21 +69,27 @@ class PanelBoundary extends Component<{ children: ReactNode }, { failed: boolean
   render() { return this.state.failed ? <p role="alert">界面未能显示，请让 Agent 修正这次界面。</p> : this.props.children; }
 }
 
-export default function IntelligentUIAgentWorkspace({ theme, workspaceBackgroundAvailable = false, project, disabled, steerDisabled = disabled, onProjectUpdate, onActivity, liveAgent, connected, historyError, taskAssetsOpen: taskAssetsRequested, onOpenTaskAssets, onCloseTaskAssets, onTaskAssetCountChange, entryDraft, onEntryDraftConsumed, bloubConfig, onOpenLangfuseDev }: {
+export default function IntelligentUIAgentWorkspace({ theme, workspaceBackgroundAvailable = false, project, disabled, steerDisabled = disabled, onProjectUpdate, onActivity, liveAgent, cachedAgent, canvasStatus, connected, historyError, taskAssetsOpen: taskAssetsRequested, onOpenTaskAssets, onCloseTaskAssets, onTaskAssetCountChange, entryDraft, onEntryDraftConsumed, bloubConfig, onOpenLangfuseDev }: {
   theme: AgentThemeController;
   workspaceBackgroundAvailable?: boolean;
   project: Project; disabled: boolean; steerDisabled?: boolean;
   onProjectUpdate: (project: Project) => void;
   onActivity?: (id: string, activity: AgentActivity) => void;
-  liveAgent?: AgentState; connected?: boolean; historyError?: string;
+  liveAgent?: AgentState; cachedAgent?: AgentState; canvasStatus?: CanvasStatus; connected?: boolean; historyError?: string;
   taskAssetsOpen: boolean; onOpenTaskAssets: () => void; onCloseTaskAssets: () => void;
   onTaskAssetCountChange: (projectId: string, count: number | null) => void;
   entryDraft?: { id: string; text: string } | null; onEntryDraftConsumed?: () => void;
   bloubConfig?: BloubAvatarConfig | null;
   onOpenLangfuseDev?: () => void;
 }) {
-  const [agent, setAgent] = useState<AgentState>(() => liveAgent || { status: 'idle', messages: [] });
-  const [historyLoaded, setHistoryLoaded] = useState(!!liveAgent);
+  const [agent, setAgent] = useState<AgentState>(() => liveAgent || cachedAgent || { status: 'idle', messages: [] });
+  const [historyLoaded, setHistoryLoaded] = useState(!!(liveAgent || cachedAgent));
+  const [showReconnecting, setShowReconnecting] = useState(false);
+  useEffect(() => {
+    if (connected) { setShowReconnecting(false); return; }
+    const timer = window.setTimeout(() => setShowReconnecting(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [connected]);
   const [uiKitSelection, setUiKitSelection] = useState<ComparisonSelection>(() => {
     try {
       const raw = localStorage.getItem(comparisonStorageKey);
@@ -137,6 +147,11 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     setAgent(liveAgent);
     setHistoryLoaded(true);
   }, [liveAgent]);
+  useEffect(() => {
+    if (liveAgent || !cachedAgent) return;
+    setAgent(cachedAgent);
+    setHistoryLoaded(true);
+  }, [liveAgent, cachedAgent]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [queueSaving, setQueueSaving] = useState(false);
@@ -168,7 +183,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const bloubToggle = useRef<HTMLButtonElement>(null);
   const bloubPanel = useRef<HTMLDivElement>(null);
   const preferenceSavingRef = useRef(false);
-  const [models, setModels] = useState<{ model: string; displayName?: string; provider?: string; supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[] }[]>([]);
+  const [models, setModels] = useState<AgentModelOption[]>(() => cachedAgentModels || []);
   const [selectedTab, setSelectedTab] = useState('lab');
   const [openArtifactTabs, setOpenArtifactTabs] = useState<string[]>([]);
   const [previewTabId, setPreviewTabId] = useState<string | null>(null);
@@ -362,7 +377,13 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
 
   useEffect(() => { setModelDraft(agent.model || DEFAULT_AGENT_MODEL); }, [agent.model]);
   useEffect(() => {
-    void api<{ model: string; displayName?: string; provider?: string; supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[] }[]>(`/api/projects/${project.id}/agent/models`).then(setModels).catch(() => {});
+    if (!modelMenu || cachedAgentModels?.length) return;
+    let alive = true;
+    void api<AgentModelOption[]>(`/api/projects/${project.id}/agent/models`).then(list => {
+      cachedAgentModels = list;
+      if (alive) setModels(list);
+    }).catch(() => {});
+    return () => { alive = false; };
   }, [project.id, modelMenu]);
   useEffect(() => {
     if (scroll.current && nearBottom.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -400,15 +421,21 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       const request = steering ? { prompt, expectedTurnId: agent.turnId } : {
         prompt, imageIds: images.map(image => image.id), videoIds: videos.map(video => video.id), audioIds: audios.map(audio => audio.id), attachmentOrder, referencePlanVideoId,
       };
-      await api<AgentState>(`/api/projects/${project.id}/agent/${steering ? 'steer' : 'turns'}`, { method: 'POST', body: JSON.stringify(request) });
+      const accepted = await api<AgentState>(`/api/projects/${project.id}/agent/${steering ? 'steer' : 'turns'}`, { method: 'POST', body: JSON.stringify(request) });
       media.markSent(attachmentOrder);
       setDraft(current => current === text ? '' : current);
-      // Refresh from the source instead of applying the POST snapshot, which may
-      // arrive after newer SSE deltas. On reconnect the same GET recovers history.
-      try {
-        setAgent(await api<AgentState>(`/api/projects/${project.id}/agent`));
+      if (connected) {
+        setAgent(current => accepted.messages.length >= current.messages.length ? accepted : current);
         setPendingUser(null);
-      } catch { /* Already accepted: SSE will recover history without resending attachments. */ }
+      } else {
+        try {
+          setAgent(await api<AgentState>(`/api/projects/${project.id}/agent`));
+          setPendingUser(null);
+        } catch {
+          setAgent(current => accepted.messages.length >= current.messages.length ? accepted : current);
+          setPendingUser(null);
+        }
+      }
     } catch (failure) { setPendingUser(null); setError(failure instanceof Error ? failure.message : '发送失败，请重试。'); }
     finally { sendingRef.current = false; setSending(false); }
   };
@@ -672,7 +699,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             <div className="iua-composer-actions">
               <button type="button" className="iua-attach-button" aria-label={media.working ? '正在处理附件' : '添加视频、图片或音频'} title="添加视频、图片或音频，也可拖入或粘贴" disabled={mediaDisabled} onClick={() => mediaInput.current?.click()}>{media.working ? <LoaderCircle size={18} className="spin" /> : <Plus size={20} />}</button>
               <button type="button" className="iua-preferences-toggle" ref={preferencesToggle} aria-label={`回答设置，${preferencesTitle}`} title={preferencesTitle} aria-expanded={preferencesOpen} aria-controls={preferencesId} onClick={() => { setPreferencesOpen(open => !open); setModelMenu(false); }}><SlidersHorizontal size={16} aria-hidden="true" /><span>回答设置</span></button>
-              {!connected && <span role="status">正在重新连接…</span>}
+              {showReconnecting && <span role="status">正在重新连接…</span>}
               <div className="iua-model-picker" ref={modelPicker}><button type="button" ref={modelToggle} disabled={disabled || running || adaptationSaving || presentationSaving || modelSaving} title={`${currentModel} · ${currentEffort}`} aria-label="选择 Agent 模型" aria-expanded={modelMenu} aria-controls={modelMenuId} aria-haspopup="dialog" onClick={() => { setModelMenu(open => !open); setPreferencesOpen(false); }}><span>{currentModelLabel}</span><small>{currentEffort}</small>{modelSaving ? <LoaderCircle size={13} className="spin" /> : <ChevronDown size={13} />}</button>
                 {modelMenu && <div className="iua-menu iua-model-menu" id={modelMenuId} role="dialog" aria-label="选择 Agent 模型" aria-busy={modelSaving}>
                   <header><span>选择模型</span><small>{currentEffort}</small></header>
@@ -730,9 +757,9 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
         <div className="iua-output-body" hidden={taskAssetsOpen}>
           {summaryOpen && <AgentArtifacts artifacts={artifacts} activeId={rightView} onOpen={openArtifact} onClose={closeSummary} />}
           <div className="iua-panels">
-            <div className="iua-experiment-tab" hidden={rightView !== 'lab'}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} /></div>
+            <div className="iua-experiment-tab" hidden={rightView !== 'lab'}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} canvasStatus={canvasStatus} /></div>
             {mediaTask && <div className="iua-skill-assets-tab" hidden={rightView !== 'assets'}><SkillAssetCenter key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onContinue={() => { activate('lab'); composerText.current?.focus({ preventScroll: true }); }} disabled={disabled || running || !historyLoaded} active={rightView === 'assets' && !taskAssetsOpen} /></div>}
-            <div className="iua-langfuse-tab" hidden={rightView !== 'langfuse'}><LangfuseUserPanel key={project.id} projectId={project.id} agentRunning={running} onOpenDevConsole={() => onOpenLangfuseDev?.()} inline /></div>
+            {rightView === 'langfuse' && <div className="iua-langfuse-tab"><LangfuseUserPanel key={project.id} projectId={project.id} agentRunning={running} onOpenDevConsole={() => onOpenLangfuseDev?.()} inline /></div>}
             <div className="iua-generated" hidden={rightView !== 'ui' && activeArtifact?.kind !== 'ui'} onClick={event => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-iui-media]');
@@ -745,7 +772,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                   {panel.format === 'html' ? panel.complete
                     ? <SandboxedHtml html={panel.source} title={htmlPageTitle(panel.source)} streaming={streaming} />
                     : <p className="iua-message-note" role="status">{streaming ? '正在生成 HTML 页面…' : 'HTML 页面尚未生成完整，请让 Agent 继续完成。'}</p>
-                    : <Renderer response={panel.source} library={activeUiKit.library} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
+                    : <Renderer response={quoteOpenUIObjectKeys(panel.source)} library={activeUiKit.library} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
                 </PanelBoundary></section>;
               }) : <p className="iua-empty">{running ? '正在准备回答，生成结果会显示在这里。' : '组件界面、HTML 页面和混合结果会显示在这里。'}</p>}
             </div>

@@ -20,8 +20,9 @@ import GenerationTasks from './GenerationTasks';
 import type { LibraryMedia } from '../shared/media-library';
 import { libraryFile, mediaChanged } from './mediaLibrary';
 import ProjectNavigation from './ProjectNavigation';
+import type { AgentState } from '../shared/intelligent-ui';
 import { useAgentActivity } from './useAgentActivity';
-import { useWorkspaceUpdates } from './useWorkspaceUpdates';
+import { useSidebarActivityStream, useWorkspaceUpdates } from './useWorkspaceUpdates';
 import WorkspaceSearchPalette from './WorkspaceSearchPalette';
 import AnimatedBrandMark from './AnimatedBrandMark';
 import LandingHero from './LandingHero';
@@ -167,11 +168,24 @@ export default function App() {
   const agentActivity = useAgentActivity(agentConversationVisible ? project?.id : undefined, auth.user?.id);
   const [routeReady, setRouteReady] = useState(false);
   const current = useRef<Project | null>(null);
-  const adopt = useCallback((p: Project) => {
+  const sessionCacheRef = useRef(new Map<string, { project: Project; agent?: AgentState }>());
+  const switchAbortRef = useRef<AbortController | null>(null);
+  const putSessionCache = useCallback((p: Project, agent?: AgentState) => {
+    const cache = sessionCacheRef.current;
+    const existing = cache.get(p.id);
+    cache.delete(p.id);
+    cache.set(p.id, { project: p, agent: agent ?? existing?.agent });
+    if (cache.size > 20) {
+      const oldest = cache.keys().next().value;
+      if (oldest) cache.delete(oldest);
+    }
+  }, []);
+  const adopt = useCallback((p: Project, agent?: AgentState) => {
     if (current.current?.id === p.id && current.current.revision > p.revision) return;
+    putSessionCache(p, agent);
     current.current = p;
     setProject(p);
-  }, []);
+  }, [putSessionCache]);
   const adoptAgentUpdate = useCallback((next: Project) => {
     if (current.current?.id === next.id) adopt(next);
   }, [adopt]);
@@ -192,6 +206,8 @@ export default function App() {
   };
   useEffect(() => {
     if (!publicAuthRequired) return;
+    switchAbortRef.current?.abort();
+    sessionCacheRef.current.clear();
     current.current = null;
     setProject(null); setProjects([]); setProjectGroups([]);
     setLoadedAccount(''); setRouteReady(false);
@@ -213,10 +229,11 @@ export default function App() {
         if (wanted && !missing) preferred = wanted;
         const activeProjects = list.filter(p => !p.archivedAt);
         const id = (wanted && !missing ? wanted : '') || activeProjects.find(p => p.id === preferred)?.id || activeProjects[0]?.id || list.find(p => p.id === preferred)?.id || list[0]?.id;
-        const p = id ? await api<Project>(`/api/projects/${id}`) : await api<Project>('/api/projects', { method: 'POST', body: '{}' });
+        const bundle = id ? await api<{ project: Project; agent?: AgentState }>(`/api/projects/${id}/bundle`) : { project: await api<Project>('/api/projects', { method: 'POST', body: '{}' }), agent: undefined };
+        const p = bundle.project;
         const latestList = id ? list : await api<ProjectSummary[]>('/api/projects');
         if (!cancelled) {
-          replaceNextUrl(); setStatus(modelStatus); adopt(p); setShowArchived(Boolean(p.archivedAt));
+          replaceNextUrl(); setStatus(modelStatus); adopt(p, bundle.agent); setShowArchived(Boolean(p.archivedAt));
           if (route && route.kind !== 'landing') {
             setShowLanding(false);
             setShowMediaLibrary(route.kind === 'library');
@@ -350,10 +367,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', shortcut);
   }, [showLanding]);
   const running = project?.job?.status === 'running';
+  useSidebarActivityStream(
+    workspaceVisible && !showLanding,
+    workspaceAccount,
+    agentActivity.receiveActivities,
+    agentActivity.receiveActivityUpdate,
+  );
   const updates = useWorkspaceUpdates(
     workspaceVisible && !showLanding ? project?.id : undefined,
     workspaceAccount,
-    agentConversationVisible ? 'workspace' : 'sidebar',
+    agentConversationVisible ? 'conversation' : '',
     update => {
       if (update.type === 'activities') { agentActivity.receiveActivities(update.entries); return; }
       if (update.type === 'activity') { agentActivity.receiveActivityUpdate(update.id, update.activity); return; }
@@ -368,15 +391,60 @@ export default function App() {
       }
     },
   );
+  useEffect(() => {
+    if (project?.id && updates?.agent) putSessionCache(project, updates.agent);
+  }, [project, updates?.agent, putSessionCache]);
   useEffect(() => { if (notice) { const t = setTimeout(() => setNotice(''), 3600); return () => clearTimeout(t); } }, [notice]);
-  const switchProject = (id: string) => perform('正在打开创意', async () => {
-    const next = await api<Project>(`/api/projects/${id}`);
-    adopt(next);
+  const switchProject = async (id: string) => {
+    setError('');
     setShowLanding(false);
     setShowMediaLibrary(false);
     setShowGenerationTasks(false);
     setShowLangfuseDev(false);
     setSidebarOpen(false);
+    if (current.current?.id === id) return;
+    switchAbortRef.current?.abort();
+    const controller = new AbortController();
+    switchAbortRef.current = controller;
+    const cached = sessionCacheRef.current.get(id);
+    if (cached) adopt(cached.project, cached.agent);
+    try {
+      const bundle = await api<{ project: Project; agent?: AgentState }>(`/api/projects/${id}/bundle`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      adopt(bundle.project, bundle.agent);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setError(e instanceof Error ? e.message : '无法打开这个创意，请重试。');
+    } finally {
+      if (switchAbortRef.current === controller) switchAbortRef.current = null;
+    }
+  };
+  const prependCreatedSummary = (next: Project) => {
+    const summary: ProjectSummary = {
+      id: next.id,
+      parentProjectId: next.parentProjectId,
+      title: next.title,
+      createdAt: next.createdAt,
+      updatedAt: next.updatedAt,
+      archivedAt: next.archivedAt,
+      isDemo: next.isDemo,
+      stage: 0,
+      inProgressCount: 0,
+    };
+    setProjects(prev => [summary, ...prev.filter(item => item.id !== next.id)]);
+  };
+  const quickNewSession = () => perform('正在新建会话', async () => {
+    const parentId = current.current?.parentProjectId || projectGroups[0]?.id;
+    const title = getLang() === 'en' ? 'New creative' : '新的创意';
+    const next = await api<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ ...(parentId ? { parentProjectId: parentId } : {}), title }) });
+    adopt(next, { status: 'idle', messages: [] });
+    prependCreatedSummary(next);
+    setShowMediaLibrary(false);
+    setShowGenerationTasks(false);
+    setShowLangfuseDev(false);
+    setShowArchived(false);
+    setSidebarOpen(false);
+    void refreshList().catch(() => {});
   });
   const openNewCreative = (fixedParentId?: string) => {
     setError('');
@@ -409,12 +477,16 @@ export default function App() {
       await refreshList();
     } else {
       const next = await api<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ parentProjectId: parentId, title, skills }) });
-      adopt(next);
+      adopt(next, { status: 'idle', messages: [] });
+      prependCreatedSummary(next);
       setShowMediaLibrary(false);
       setShowGenerationTasks(false);
+      setShowLangfuseDev(false);
       setShowArchived(false);
       setSidebarOpen(false);
-      await refreshList();
+      setOrganizationDialog(null);
+      void refreshList().catch(() => {});
+      return;
     }
     setOrganizationDialog(null);
   });
@@ -622,7 +694,7 @@ export default function App() {
         setShowLanding(true);
         window.scrollTo(0, 0);
       }}><img className="brand-compact" src={LANDING_BRAND_MARK} alt="" width={28} height={28} /><div className="brand-icon"><img src="/assets/brand/sail-mark-dark.svg" alt="" width={40} height={40} /></div><div><strong>AI Creative Lab</strong><span>跨境内容工作台</span></div><Badge>V1</Badge></a><button className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button></div>
-      <button type="button" className="sidebar-new-session" aria-label="新建会话" title="新建会话" disabled={!!busy} onClick={() => openNewCreative()}><SquarePen size={18} strokeWidth={1.7} aria-hidden="true" /><span>New Session</span></button>
+      <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => void quickNewSession()}><SquarePen size={18} strokeWidth={1.7} aria-hidden="true" /><span>New Session</span></button>
       <div className="workspace-picker" title={defaultWorkspace.title}><span className="workspace-avatar workspace-brand-avatar"><AnimatedBrandMark /></span><span>{defaultWorkspace.title}<small>工作空间与创意</small></span></div>
       <button type="button" className={`nav-item sidebar-media-button ${showMediaLibrary ? 'active' : ''}`} aria-label="所有媒体" title="所有媒体" aria-pressed={showMediaLibrary} disabled={!!busy} onClick={() => { setShowGenerationTasks(false); setShowLangfuseDev(false); setShowMediaLibrary(true); setSidebarOpen(false); }}><Images size={18} strokeWidth={1.7} aria-hidden="true" /><span>所有媒体</span></button>
       <button type="button" className={`nav-item sidebar-generation-button ${showGenerationTasks ? 'active' : ''}`} aria-label="任务进度" title="任务进度" aria-pressed={showGenerationTasks} onClick={openGenerationTasks}><ClipboardList size={18} strokeWidth={1.7} aria-hidden="true" /><span>任务进度</span></button>
@@ -649,7 +721,7 @@ export default function App() {
         {project.archivedAt && <div className="banner sample"><Archive size={16} /><span>此创意已归档，素材和制作结果仍保存在本机。</span><button disabled={!!busy || running} onClick={() => setProjectArchived(project.id, false)}>恢复到所属工作空间 <ArchiveRestore size={14} /></button></div>}
         {error && <div className="banner error" role="alert"><Info size={16} /><span>{error}</span><button aria-label="关闭错误提示" onClick={() => setError('')}><X size={16} /></button></div>}
         <div className="unified-workspace">
-          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={project.id} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} connected={updates?.connected} historyError={updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onOpenLangfuseDev={openLangfuseDev} /></Suspense></div>
+          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={project.id} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={updates?.connected} historyError={updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onOpenLangfuseDev={openLangfuseDev} /></Suspense></div>
         </div>
         </>}
       </main>

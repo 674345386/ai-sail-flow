@@ -12,7 +12,7 @@ import { AgentConversationText } from '../src/intelligent-ui/AgentConversationTe
 import { AgentMessageAttachments } from '../src/AgentMessageAttachments';
 import { MediaPreviewDialog } from '../src/MediaPreviewDialog';
 import { SandboxedHtml } from '../src/intelligent-ui/components/html-view';
-import { isValidIntelligentUIProgram } from '../src/intelligent-ui/library';
+import { isValidIntelligentUIProgram, parseIntelligentUIProgram, quoteOpenUIObjectKeys } from '../src/intelligent-ui/library';
 
 const ui = 'root = Col([Title("Repository")])';
 const html = '<!doctype html><html><head><title>项目说明</title></head><body><h1>完整结果</h1><script>window.ready = true;</script></body></html>';
@@ -20,6 +20,15 @@ assert.deepEqual(parseAgentAnswer('普通回答'), { conversation: '普通回答
 assert.equal(parseAgentAnswer(ui).panels[0].format, 'openui');
 assert(isValidIntelligentUIProgram('root = Col([Card([Text("模型", "xl"), Text("价格", "xl")])])'));
 assert(!isValidIntelligentUIProgram('root = Col([Text("模型", "unknown")])'));
+// The parser reports no errors even when it silently renames an unquoted key.
+const prefillChart = 'root = Chart("bar", prefillRows, "batch", ["单步"], "number")\n' +
+  'prefillRows = [{batch: "4K", 单步: 68}, {batch: "16K", 单步: 200}, {batch: "32K", 单步: 400}, {batch: "65K", 单步: 730}]';
+const chartProps = parseIntelligentUIProgram(prefillChart).root?.props;
+assert.deepEqual(chartProps?.series, ['单步']);
+assert.deepEqual(chartProps?.data, [{ batch: '4K', 单步: 68 }, { batch: '16K', 单步: 200 }, { batch: '32K', 单步: 400 }, { batch: '65K', 单步: 730 }]);
+const literal = 'root = Text("示例 {单步: 68}，下一段还在生成';
+assert.equal(quoteOpenUIObjectKeys(literal), literal);
+assert.equal(quoteOpenUIObjectKeys('{ // "单步"\n  单步: 68, "单位": "ms"}'), '{ // "单步"\n  "单步": 68, "单位": "ms"}');
 assert.equal(parseAgentAnswer(html).panels[0].source, html);
 assert.equal(parseAgentAnswer(html.slice(0, -7)).panels[0].complete, false);
 const mixed = `前面的说明\n\n\`\`\`openui\n${ui}\n\`\`\`\n\n中间的说明\n\n\`\`\`html\n${html}\n\`\`\`\n\n后面的说明`;

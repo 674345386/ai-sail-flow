@@ -61,9 +61,10 @@ function WorkbenchPopover({ label, summary, children, className, closeOnAction =
   </details>;
 }
 
-export default function ExperimentWorkbench({ project, graph: incoming, onGraph, onDraft, onExecute, onPlanReference, onProjectUpdate, disabled = false, active = true, theme, themeStyle, workflowControls, workflowRequest = 0 }: {
+export default function ExperimentWorkbench({ project, graph: incoming, onGraph, onDraft, onExecute, onPlanReference, onProjectUpdate, disabled = false, active = true, theme, themeStyle, workflowControls, workflowRequest = 0, canvasStatus }: {
   project: Project; graph?: ExperimentGraph; onGraph: (graph: ExperimentGraph) => void; onDraft: (text: string) => void; onExecute?: (text: string) => void; onProjectUpdate?: (project: Project) => void; disabled?: boolean; active?: boolean; theme: ResolvedTheme;
   themeStyle?: CSSProperties; workflowControls?: ReactNode; workflowRequest?: number;
+  canvasStatus?: CanvasStatus;
   onPlanReference: (videoId: string, prompt: string) => void;
 }) {
   const graph = useMemo(() => normalizeExperimentGraph(incoming || emptyExperiment()), [incoming]);
@@ -370,7 +371,15 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       dimmed: !!related && !related.has(item.id), related: !!related?.has(item.id), adopted: graph.plans?.some(value => value.adopted && value.selectedArtifactId === item.id) }, selected: item.id === selectedId };
     }));
   }, [graph.nodes, graph.plans, graph.runs, selectedId, related, naturalRatios, project.assets, project.agentImages, project.generatedVideos, turnMode, filteredTurnCanvas, bracketMode, bracketCanvas, splitSelection, proposal, selectedInstance]);
-  useEffect(() => { let live = true; void api<CanvasStatus>('/api/status').then(status => { if (live) setModels(canvasModels(status)); }).catch(() => {}); return () => { live = false; }; }, []);
+  useEffect(() => {
+    if (canvasStatus) {
+      setModels(canvasModels(canvasStatus));
+      return;
+    }
+    let live = true;
+    void api<CanvasStatus>('/api/status').then(status => { if (live) setModels(canvasModels(status)); }).catch(() => {});
+    return () => { live = false; };
+  }, [canvasStatus]);
   useEffect(() => {
     if (!nextMenu) return;
     const close = (event: PointerEvent) => { if (!(event.target instanceof Element) || !event.target.closest('.lab-next-menu,.lab-node-next')) setNextMenu(null); };

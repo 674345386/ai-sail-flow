@@ -1,9 +1,21 @@
 lululib.cn, www.lululib.cn, 47-254-32-230.sslip.io {
-	encode zstd gzip
 	handle /auth/v1/callback {
 		reverse_proxy 127.0.0.1:18000
 	}
+	# SSE streams must bypass response compression and flush immediately.
+	@sse {
+		path /api/workspace/events/* /api/workspace/activities/events /api/projects/*/agent/events
+	}
+	handle @sse {
+		reverse_proxy 127.0.0.1:4317 {
+			flush_interval -1
+			transport http {
+				keepalive 4s
+			}
+		}
+	}
 	handle {
+		encode zstd gzip
 		reverse_proxy 127.0.0.1:4317 {
 			transport http {
 				# Expire idle connections before Node's 5s keep-alive timeout.

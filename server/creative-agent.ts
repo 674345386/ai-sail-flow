@@ -561,6 +561,8 @@ async function clientFor(id: string, provider: AgentProviderConfig = agentProvid
   await client.ready;
   return client;
 }
+const cachedProviderModels = new Map<string, AgentModelInfo[]>();
+
 export async function listAgentModels(id: string, onLoading?: () => void): Promise<AgentModelInfo[]> {
   const providers = availableAgentProviders();
   const combined: AgentModelInfo[] = [];
@@ -577,9 +579,16 @@ export async function listAgentModels(id: string, onLoading?: () => void): Promi
       continue;
     }
     if (!provider.custom) {
+      const cached = cachedProviderModels.get(provider.key);
+      if (cached) {
+        for (const item of cached) add(item);
+        continue;
+      }
       const client = await clientFor(id, provider);
       const liveModels = await client.listModels(onLoading);
-      for (const item of liveModels) add({ ...item, provider: provider.id });
+      const normalized = liveModels.map(item => ({ ...item, provider: provider.id }));
+      cachedProviderModels.set(provider.key, normalized);
+      for (const item of normalized) add(item);
       continue;
     }
     add({

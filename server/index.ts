@@ -818,17 +818,8 @@ app.get('/api/projects/:id/agent/events', (req, res) => {
   const id = String(req.params.id);
   res.on('close', streamAgent(id, openEventStream(res)));
 });
-app.get('/api/workspace/events/:id', async (req, res) => {
-  const project = record(req);
-  const send: (update: WorkspaceUpdate) => void = openEventStream(res);
-  send({ type: 'project', project: publicProject(project) });
-  res.on('close', subscribeProject(project.id, current => send({ type: 'project', project: publicProject(current) })));
-  const mode = req.query.agent;
-  if (mode === 'conversation' || mode === 'workspace') {
-    if (agentEnabled) res.on('close', streamAgent(project.id, state => send({ type: 'agent', state })));
-    else send({ type: 'agent-unavailable' });
-  }
-  if (!agentEnabled || (mode !== 'workspace' && mode !== 'sidebar')) return;
+async function streamWorkspaceActivities(res: Response, send: (update: WorkspaceUpdate) => void) {
+  if (!agentEnabled) return;
   let initializing = true;
   const activities: AgentActivities = {};
   const stop = subscribeAgentActivity((id, state) => {
@@ -842,9 +833,27 @@ app.get('/api/workspace/events/:id', async (req, res) => {
   res.on('close', stop);
   const ids = [...listProjectIds()].filter(id => !officialJobFor(id));
   const entries = await Promise.all(ids.map(async id => [id, await getAgentActivity(id)] as const));
+  if (res.destroyed) return;
   send({ type: 'activities', entries: { ...Object.fromEntries(entries), ...activities } });
   for (const [id, activity] of entries) activities[id] ??= activity;
   initializing = false;
+}
+app.get('/api/workspace/activities/events', async (_req, res) => {
+  const send: (update: WorkspaceUpdate) => void = openEventStream(res);
+  await streamWorkspaceActivities(res, send);
+});
+app.get('/api/workspace/events/:id', async (req, res) => {
+  const project = record(req);
+  const send: (update: WorkspaceUpdate) => void = openEventStream(res);
+  send({ type: 'project', project: publicProject(project) });
+  res.on('close', subscribeProject(project.id, current => send({ type: 'project', project: publicProject(current) })));
+  const mode = req.query.agent;
+  if (mode === 'conversation' || mode === 'workspace') {
+    if (agentEnabled) res.on('close', streamAgent(project.id, state => send({ type: 'agent', state })));
+    else send({ type: 'agent-unavailable' });
+  }
+  if (!agentEnabled || (mode !== 'workspace' && mode !== 'sidebar')) return;
+  await streamWorkspaceActivities(res, send);
 });
 app.post('/api/projects/:id/agent/turns', async (req, res, next) => {
   try {
@@ -1035,6 +1044,13 @@ app.post('/api/projects', async (req, res) => {
   res.status(201).json(created);
 });
 app.get('/api/projects/:id', (req, res) => res.json(publicProject(record(req))));
+app.get('/api/projects/:id/bundle', (req, res) => {
+  const project = record(req);
+  res.json({
+    project: publicProject(project),
+    ...(agentEnabled ? { agent: publicAgentState(getAgentState(project.id)) } : {}),
+  });
+});
 app.post('/api/projects/:id/archive', (req, res) => {
   const project = record(req); editable(project);
   const { archived } = z.object({ archived: z.boolean() }).parse(req.body);

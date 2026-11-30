@@ -303,7 +303,7 @@ function toSpec(props: z.infer<typeof chartProps>): Spec | null {
 export const Chart = defineComponent({
   name: "Chart",
   props: chartProps,
-  description: 'Rows of data; x is the category key (a number key for scatter), series the value keys (default: every number key). percent values are like 45; currency is a code like "EUR".',
+  description: 'x is the category key (numeric for scatter). series lists the numeric value keys and defaults to all other numeric keys. Double-quote localized row keys and match them exactly in series, e.g. {batch: "4K", "耗时 (ms)": 68} with ["耗时 (ms)"]. Use 45 for 45% and a currency code like "EUR".',
   component: function ChartView({ props }) {
     const [ref, width] = useWidth();
     const spec = toSpec(props);
