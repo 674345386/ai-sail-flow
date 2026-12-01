@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Creative Lab · Level 4 启动台视觉预览</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #0b0c0f;
+      color: rgba(255, 255, 255, 0.92);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .shell {
+      display: flex;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    /* Sidebar */
+    .sidebar {
+      width: 248px;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 12px;
+      background: #141518;
+      border-right: 1px solid rgba(255, 255, 255, 0.07);
+      gap: 6px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px 10px;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .new-session-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .new-session-btn:hover { background: rgba(255, 255, 255, 0.1); }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 8px;
+      color: rgba(255, 255, 255, 0.65);
+      font-size: 13px;
+    }
+    .nav-section {
+      margin-top: 14px;
+      padding: 0 10px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.4);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .nav-item.active {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+    /* Main area */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      background: #0b0c0f;
+    }
+    .topbar {
+      height: 52px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      background: #0b0c0f;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.62);
+    }
+    .breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .breadcrumbs .current { color: rgba(255, 255, 255, 0.92); font-weight: 500; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+    .topbar-btn {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(255, 255, 255, 0.84);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    /* Launchpad Canvas */
+    .launchpad {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 24px 88px;
+      background:
+        radial-gradient(680px 440px at 52% 56%, rgba(44, 52, 168, 0.56) 0%, rgba(28, 34, 118, 0.32) 38%, rgba(16, 19, 54, 0.12) 66%, transparent 84%),
+        radial-gradient(460px 300px at 58% 48%, rgba(74, 68, 212, 0.24) 0%, transparent 72%),
+        #0b0c0f;
+      transition: background 280ms ease;
+    }
+    .launchpad[data-mode="chat"] {
+      background:
+        radial-gradient(680px 440px at 52% 56%, rgba(34, 52, 152, 0.54) 0%, rgba(22, 34, 104, 0.30) 38%, rgba(13, 19, 48, 0.12) 66%, transparent 84%),
+        radial-gradient(460px 300px at 58% 48%, rgba(56, 82, 204, 0.22) 0%, transparent 72%),
+        #0b0c0f;
+    }
+    .hero-title {
+      margin: 0 0 26px;
+      font-size: clamp(26px, 2.8vw, 32px);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      color: rgba(255, 255, 255, 0.94);
+    }
+    .composer-wrap {
+      position: relative;
+      width: min(740px, 100%);
+    }
+    .composer {
+      position: relative;
+      padding: 16px 18px 12px;
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(30, 32, 48, 0.58);
+      -webkit-backdrop-filter: blur(24px);
+      backdrop-filter: blur(24px);
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: border-color 180ms ease, background 180ms ease;
+    }
+    .composer:focus-within {
+      border-color: rgba(165, 180, 252, 0.34);
+      background: rgba(32, 35, 52, 0.72);
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .chips:empty { display: none; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      background: rgba(99, 102, 241, 0.16);
+      color: #c7d2fe;
+      font-size: 12px;
+    }
+    .chip button {
+      border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; font-size: 13px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 36px;
+      max-height: 180px;
+      border: 0;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.94);
+      caret-color: #818cf8;
+      font: 15px/1.5 inherit;
+      padding: 2px 4px 12px;
+    }
+    textarea::placeholder { color: rgba(255, 255, 255, 0.44); }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.84);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .tool-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+    .tool-btn.icon-only { width: 32px; padding: 0; justify-content: center; font-size: 18px; }
+    .spacer { flex: 1; }
+    .model-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .model-btn small { color: rgba(255, 255, 255, 0.52); font-size: 12px; font-weight: 400; }
+    .model-btn:hover { background: rgba(255, 255, 255, 0.08); }
+    .send-btn {
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-radius: 50%;
+      background: #4f5bd5;
+      color: #fff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      box-shadow: 0 2px 12px rgba(79, 91, 213, 0.42);
+    }
+    .send-btn:disabled {
+      background: rgba(79, 91, 213, 0.32);
+      color: rgba(255, 255, 255, 0.5);
+      box-shadow: none;
+      cursor: default;
+    }
+    /* @ Mention Popover */
+    .mention-pop {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 10px);
+      width: 360px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(20, 22, 34, 0.96);
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      padding: 6px;
+      display: none;
+    }
+    .mention-pop.open { display: block; }
+    .mention-head {
+      padding: 6px 10px 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.52);
+      margin-bottom: 4px;
+    }
+    .mention-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.9);
+      text-align: left;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .mention-item:hover { background: rgba(129, 140, 248, 0.16); }
+    .mention-item small { display: block; color: rgba(255, 255, 255, 0.48); font-size: 11px; }
+    /* Mode Toggle */
+    .mode-pill {
+      display: inline-flex;
+      gap: 2px;
+      margin-top: 16px;
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(12, 13, 22, 0.86);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+    }
+    .mode-pill button {
+      min-width: 58px;
+      height: 28px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.58);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .mode-pill button[aria-pressed="true"] {
+      background: rgba(54, 58, 76, 0.92);
+      color: #fff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+    /* Starters */
+    .starters {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: min(740px, 100%);
+      padding: 0 8px;
+      margin-top: 38px;
+    }
+    .starter {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: fit-content;
+      padding: 9px 12px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 14px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .starter:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+    .starter span.ico { opacity: 0.7; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">AI Creative Lab</div>
+      <button class="new-session-btn" type="button" onclick="resetDemo()">✎ New Session</button>
+      <div class="nav-item">所有媒体</div>
+      <div class="nav-item">任务进度</div>
+      <div class="nav-item">Langfuse 后台</div>
+      <div class="nav-item">Research</div>
+      <div class="nav-section">Workspaces</div>
+      <div class="nav-item active">新的创意</div>
+      <div class="nav-item">too sweet歌曲</div>
+      <div class="nav-item">Langfuse 和 trajectory…</div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="breadcrumbs">
+          <span>我的工作空间</span> › <span>默认项目</span> › <span class="current" id="crumbTitle">新的创意</span>
+        </div>
+        <div class="topbar-actions">
+          <button class="topbar-btn" type="button">素材库</button>
+        </div>
+      </header>
+
+      <main class="launchpad" id="launchpad" data-mode="task">
+        <h1 class="hero-title" id="heroTitle">今天想开启什么创作？</h1>
+
+        <div class="composer-wrap">
+          <div class="mention-pop" id="mentionPop">
+            <div class="mention-head">快捷挂载 · Skills 与素材（点击体验）</div>
+            <button class="mention-item" type="button" onclick="mountSkill('分镜节奏拆解 Skill')">
+              <span>✦</span><span><strong>分镜节奏拆解 Skill</strong><small>自动抽帧分析镜头语言与前 3 秒钩子</small></span>
+            </button>
+            <button class="mention-item" type="button" onclick="mountSkill('4K 电商主图构图 Skill')">
+              <span>✦</span><span><strong>4K 电商主图构图 Skill</strong><small>多光影场景主图生成与对比评估</small></span>
+            </button>
+            <button class="mention-item" type="button" onclick="mountSkill('Remotion 动效视频 Skill')">
+              <span>✦</span><span><strong>Remotion 动效视频 Skill</strong><small>代码驱动高精度转场与字幕渲染</small></span>
+            </button>
+          </div>
+
+          <div class="composer">
+            <div class="chips" id="chips"></div>
+            <textarea id="input" rows="1" placeholder="输入 @ 挂载 Skills、素材库，或直接描述创作目标…"></textarea>
+            <div class="actions">
+              <button class="tool-btn icon-only" type="button" title="上传附件">+</button>
+              <button class="tool-btn" id="skillsBtn" type="button" onclick="toggleMention()">⊞ Skills ▾</button>
+              <button class="tool-btn" type="button">▭ 素材库</button>
+              <div class="spacer"></div>
+              <button class="model-btn" type="button">Claude Sonnet <small>High</small></button>
+              <button class="send-btn" id="sendBtn" type="button" disabled title="发送">↑</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mode-pill" role="group" aria-label="会话模式">
+          <button type="button" id="chatBtn" aria-pressed="false" onclick="setMode('chat')">Chat</button>
+          <button type="button" id="taskBtn" aria-pressed="true" onclick="setMode('task')">Task</button>
+        </div>
+
+        <div class="starters" id="starters"></div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const STARTERS = {
+      task: [
+        { ico: '▤', text: '拆解一条参考视频的分镜、节奏与镜头语言' },
+        { ico: '▣', text: '为产品生成一组 4K 电商场景主图并对比构图' },
+        { ico: '✦', text: '基于素材库批量规划一组短视频分镜与提示词' },
+      ],
+      chat: [
+        { ico: '✦', text: '头脑风暴 5 个高完播率的短视频创意脚本' },
+        { ico: '▤', text: '帮我构思一条品牌短片的开场画面与叙事节奏' },
+        { ico: '↪', text: '聊聊工业风与极简玻璃态的视觉美学拆解' },
+      ],
+    };
+    const mounted = new Set();
+    let mode = 'task';
+    const input = document.getElementById('input');
+    const sendBtn = document.getElementById('sendBtn');
+    const mentionPop = document.getElementById('mentionPop');
+
+    function renderStarters() {
+      document.getElementById('starters').innerHTML = STARTERS[mode].map(s =>
+        `<button class="starter" type="button" onclick="fillStarter('${s.text}')"><span class="ico">${s.ico}</span><span>${s.text}</span></button>`
+      ).join('');
+    }
+    function setMode(next) {
+      mode = next;
+      document.getElementById('launchpad').dataset.mode = mode;
+      document.getElementById('chatBtn').setAttribute('aria-pressed', String(mode === 'chat'));
+      document.getElementById('taskBtn').setAttribute('aria-pressed', String(mode === 'task'));
+      document.getElementById('heroTitle').textContent = mode === 'chat' ? '今天想聊点什么？' : '今天想开启什么创作？';
+      input.placeholder = mode === 'chat' ? '随便问点什么，或输入 @ 挂载技能…' : '输入 @ 挂载 Skills、素材库，或直接描述创作目标…';
+      document.getElementById('skillsBtn').style.display = mode === 'task' ? 'inline-flex' : 'none';
+      renderStarters();
+    }
+    function fillStarter(text) {
+      input.value = text;
+      syncSend();
+      input.focus();
+    }
+    function toggleMention() { mentionPop.classList.toggle('open'); }
+    function mountSkill(name) {
+      mounted.add(name);
+      input.value = input.value.replace(/@[^\s@]*$/, '').trim();
+      mentionPop.classList.remove('open');
+      renderChips();
+      syncSend();
+      input.focus();
+    }
+    function removeSkill(name) { mounted.delete(name); renderChips(); syncSend(); }
+    function renderChips() {
+      document.getElementById('chips').innerHTML = [...mounted].map(name =>
+        `<span class="chip">✦ ${name} <button type="button" onclick="removeSkill('${name}')">×</button></span>`
+      ).join('');
+    }
+    function syncSend() { sendBtn.disabled = !input.value.trim() && mounted.size === 0; }
+    function resetDemo() { mounted.clear(); input.value = ''; renderChips(); syncSend(); setMode('task'); }
+
+    input.addEventListener('input', () => {
+      if (/(^|\s)@[^\s@]*$/.test(input.value)) mentionPop.classList.add('open');
+      else mentionPop.classList.remove('open');
+      syncSend();
+    });
+    renderStarters();
+  </script>
+</body>
+</html>

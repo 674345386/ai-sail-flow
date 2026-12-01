@@ -1260,6 +1260,7 @@ app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
   const safe = /^(请上传|单张|最多|第一版支持|未读取到|视频读取失败|视频压缩失败|产品参考图)/.test(message);
   res.status(safe ? 400 : 500).json({ error: safe ? message : '操作未完成，请稍后重试。' });
 });
+const httpServer = http.createServer(app);
 if (process.argv.includes('--production')) {
   const distRoot = path.join(root, 'dist');
   const distAssetsRoot = path.join(distRoot, 'assets');
@@ -1276,11 +1277,16 @@ if (process.argv.includes('--production')) {
   app.get('/{*path}', (_req, res) => res.sendFile(path.join(distRoot, 'index.html')));
 } else {
   const { createServer } = await import('vite');
-  const vite = await createServer({ root, server: { middlewareMode: true }, appType: 'spa' });
+  const vite = await createServer({ root, server: { middlewareMode: true, ws: { server: httpServer } }, appType: 'spa' });
   app.use(vite.middlewares);
 }
 const host = process.env.SOP_HOST || '127.0.0.1';
-app.listen(port, host, () => {
+httpServer.once('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EADDRINUSE') throw error;
+  console.error(`AI Creative Lab 启动失败，${host}:${port} 已被占用。`);
+  process.exit(1);
+});
+httpServer.listen(port, host, () => {
   console.log(`AI Creative Lab ready at http://${host}:${port} · ${agentProvider.model} · Agent ${agentEnabled ? 'enabled' : 'disabled'}`);
   startMinimaxReconciler(projectId => { getAgentState(projectId); });
 });

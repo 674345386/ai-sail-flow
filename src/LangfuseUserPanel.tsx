@@ -1,21 +1,59 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Check, Code2, Cpu, ExternalLink, Maximize2, RefreshCw, Save, ShieldCheck, Sliders, Sparkles, Terminal, Wrench, X } from 'lucide-react';
-import type { LangfuseSpan, LangfuseSwimlaneLane, ProjectLangfuseSnapshot, VideoSkillItem } from '../shared/langfuse';
+import {
+  Activity,
+  Check,
+  Clock,
+  Code2,
+  Copy,
+  Cpu,
+  ExternalLink,
+  LayoutGrid,
+  Maximize2,
+  RefreshCw,
+  Rows3,
+  Save,
+  Search,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Terminal,
+  Wrench,
+  X,
+} from 'lucide-react';
+import type {
+  ProjectLangfuseSnapshot,
+  TrajectoryEntry,
+  TrajectoryRole,
+  VideoSkillItem,
+} from '../shared/langfuse';
 import { api } from './api';
 import './langfuse.css';
 
-const LANE_META: { id: LangfuseSwimlaneLane; title: string; subtitle: string }[] = [
-  { id: 'input', title: '用户输入', subtitle: '指令与上下文' },
-  { id: 'skill', title: 'Skill 加载', subtitle: '热插拔策略' },
-  { id: 'tool', title: '工具调用', subtitle: 'MCP / 分析' },
-  { id: 'generation', title: '模型生成', subtitle: '图片 · H3 视频' },
-  { id: 'qc', title: '质检 & 合成', subtitle: 'VLM 质检 · 导出' },
-];
+type TimelineMode = 'duration' | 'turns' | 'calls';
+type InspectorTab = 'summary' | 'preview' | 'raw' | 'source';
+
+const ROLE_LABELS: Record<TrajectoryRole, string> = {
+  system: 'SYSTEM',
+  context: 'CONTEXT',
+  user: 'USER',
+  assistant: 'ASSISTANT',
+  tool: 'TOOL',
+};
 
 function formatDuration(ms?: number) {
-  if (ms === undefined || !Number.isFinite(ms)) return '—';
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
+  if (ms === undefined || !Number.isFinite(ms)) return '0 ms';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  const mins = Math.floor(ms / 60_000);
+  const secs = Math.round((ms % 60_000) / 1000);
+  return `${mins}m ${secs}s`;
+}
+
+function statusLabel(status: string) {
+  if (status === 'running') return 'Running';
+  if (status === 'failed') return 'Failed';
+  if (status === 'interrupted') return 'Interrupted';
+  return 'Completed';
 }
 
 function statusClass(status: string) {
@@ -25,98 +63,279 @@ function statusClass(status: string) {
   return 'is-ok';
 }
 
-function statusLabel(status: string) {
-  if (status === 'running') return '执行中';
-  if (status === 'failed') return '失败';
-  if (status === 'interrupted') return '已中断';
-  return '完成';
-}
-
-function SpanDetailView({ span }: { span?: LangfuseSpan }) {
-  if (!span) {
-    return <p className="lf-empty">点击左侧泳道中的任意步骤节点，查看该节点使用的 Skill、Tool、完整 Prompt、分辨率与参考图详情。</p>;
-  }
+function HighlightText({ text, query }: { text: string; query: string }) {
+  const q = query.trim();
+  if (!q) return <>{text}</>;
+  const lower = text.toLowerCase();
+  const target = q.toLowerCase();
+  const idx = lower.indexOf(target);
+  if (idx < 0) return <>{text}</>;
   return (
     <>
-      <div className="lf-user-head">
-        <strong style={{ fontSize: 13.5 }}>{span.name}</strong>
-        <span className={`lf-pill ${statusClass(span.status)}`}>{statusLabel(span.status)} · {formatDuration(span.durationMs)}</span>
-      </div>
-      <div className="lf-step-badges">
-        {span.skillId && <span className="lf-chip is-skill"><Sparkles size={10} />Skill: {span.skillTitle || span.skillId}</span>}
-        {span.toolName && <span className="lf-chip is-tool"><Wrench size={10} />Tool: {span.toolName}</span>}
-        {span.model && <span className="lf-chip is-model"><Cpu size={10} />{span.model}{span.mode ? ` · ${span.mode}` : ''}</span>}
-        {span.resolution && <span className="lf-chip">{span.resolution}</span>}
-        {span.aspectRatio && <span className="lf-chip">{span.aspectRatio}</span>}
-        {span.width && span.height && <span className="lf-chip">{span.width}×{span.height}</span>}
-      </div>
-
-      {span.prompt && (
-        <div className="lf-detail-block">
-          <h4>最终 Prompt</h4>
-          <pre className="lf-detail-pre">{span.prompt}</pre>
-        </div>
-      )}
-
-      {!!span.references?.length && (
-        <div className="lf-detail-block">
-          <h4>传入参考图（{span.references.length} 张）</h4>
-          <div className="lf-ref-grid">
-            {span.references.map((ref) => (
-              <div key={`${ref.id}:${ref.role || ''}`} className="lf-ref-thumb">
-                {ref.url && <img src={ref.url} alt={ref.name || ref.id} loading="lazy" />}
-                <span title={ref.name || ref.id}>{ref.role ? `[${ref.role}] ` : ''}{ref.name || ref.id}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {span.mediaUrl && (
-        <div className="lf-detail-block">
-          <h4>生成产物预览</h4>
-          {span.mediaType === 'video' ? (
-            <video src={span.mediaUrl} controls preload="metadata" style={{ width: '100%', borderRadius: 8, maxHeight: 200 }} />
-          ) : (
-            <img src={span.mediaUrl} alt={span.name} style={{ width: '100%', borderRadius: 8, maxHeight: 220, objectFit: 'contain' }} />
-          )}
-        </div>
-      )}
-
-      {span.qc && (
-        <div className="lf-detail-block">
-          <h4>VLM 质检结论</h4>
-          <div className="lf-step-badges">
-            <span className={`lf-pill ${span.qc.verdict === 'pass' ? 'is-ok' : span.qc.verdict === 'warn' ? 'is-warn' : 'is-err'}`}>
-              {span.qc.verdict.toUpperCase()}{span.qc.score !== undefined ? ` · ${span.qc.score}/100` : ''}
-            </span>
-          </div>
-          {!!span.qc.issues?.length && <pre className="lf-detail-pre">{span.qc.issues.join('\n')}</pre>}
-          {span.qc.suggestion && <p className="lf-skill-summary">修复建议：{span.qc.suggestion}</p>}
-        </div>
-      )}
-
-      {span.input !== undefined && !span.prompt && (
-        <div className="lf-detail-block">
-          <h4>节点输入</h4>
-          <pre className="lf-detail-pre">{typeof span.input === 'string' ? span.input : JSON.stringify(span.input, null, 2)}</pre>
-        </div>
-      )}
-
-      {span.output !== undefined && (
-        <div className="lf-detail-block">
-          <h4>节点输出</h4>
-          <pre className="lf-detail-pre">{typeof span.output === 'string' ? span.output : JSON.stringify(span.output, null, 2)}</pre>
-        </div>
-      )}
-
-      {span.error && (
-        <div className="lf-detail-block">
-          <h4>错误信息</h4>
-          <pre className="lf-detail-pre" style={{ color: '#f87171' }}>{span.error}</pre>
-        </div>
-      )}
+      {text.slice(0, idx)}
+      <mark className="tj-mark">{text.slice(idx, idx + q.length)}</mark>
+      {text.slice(idx + q.length)}
     </>
+  );
+}
+
+function formatJsonSafe(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value ?? '');
+  }
+}
+
+function TrajectoryInspector({
+  entry,
+  externalUrl,
+  onClose,
+}: {
+  entry: TrajectoryEntry;
+  externalUrl?: string;
+  onClose: () => void;
+}) {
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('summary');
+  const [copied, setCopied] = useState(false);
+
+  const rawPayload = useMemo(
+    () =>
+      formatJsonSafe(
+        entry.raw ?? {
+          id: entry.id,
+          turnIndex: entry.turnIndex,
+          role: entry.role,
+          source: entry.source,
+          status: entry.status,
+          durationMs: entry.durationMs,
+          toolName: entry.toolName,
+          skillId: entry.skillId,
+          model: entry.model,
+          input: entry.input,
+          output: entry.output,
+          error: entry.error,
+        },
+      ),
+    [entry],
+  );
+
+  const copyRaw = () => {
+    void navigator.clipboard?.writeText(rawPayload).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    });
+  };
+
+  const kindTag =
+    entry.role === 'tool'
+      ? 'Tool Call'
+      : entry.role === 'system'
+        ? 'System'
+        : 'Message';
+
+  return (
+    <aside className="tj-inspector" aria-label="轨迹节点详情检查器">
+      <header className="tj-inspector-head">
+        <div className="tj-inspector-title">
+          <span className={`tj-role-badge is-${entry.role}`}>{ROLE_LABELS[entry.role]}</span>
+          <span className="tj-inspector-meta">
+            {entry.turnIndex > 0 ? `Turn ${entry.turnIndex}` : 'Session'} · {kindTag}
+          </span>
+        </div>
+        <button type="button" className="tj-icon-close" aria-label="关闭详情" onClick={onClose}>
+          <X size={14} />
+        </button>
+      </header>
+
+      <nav className="tj-inspector-tabs" role="tablist" aria-label="详情视图">
+        {(['summary', 'preview', 'raw', 'source'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={inspectorTab === t}
+            className={inspectorTab === t ? 'is-active' : ''}
+            onClick={() => setInspectorTab(t)}
+          >
+            {t === 'summary' ? 'Summary' : t === 'preview' ? 'Preview' : t === 'raw' ? 'Raw' : 'Source'}
+          </button>
+        ))}
+      </nav>
+
+      <div className="tj-inspector-body">
+        {inspectorTab === 'summary' && (
+          <div className="tj-inspector-section">
+            <dl className="tj-kv-list">
+              <div>
+                <dt>Source</dt>
+                <dd>{entry.source}</dd>
+              </div>
+              <div>
+                <dt>Status</dt>
+                <dd>
+                  <span className={`lf-pill ${statusClass(entry.status)}`}>{statusLabel(entry.status)}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>Duration</dt>
+                <dd>{formatDuration(entry.durationMs)}</dd>
+              </div>
+              {entry.model && (
+                <div>
+                  <dt>Model</dt>
+                  <dd>{entry.model}</dd>
+                </div>
+              )}
+              {entry.toolName && (
+                <div>
+                  <dt>Tool</dt>
+                  <dd>{entry.toolName}</dd>
+                </div>
+              )}
+              {entry.skillId && (
+                <div>
+                  <dt>Skill</dt>
+                  <dd>{entry.skillTitle ? `${entry.skillTitle} (${entry.skillId})` : entry.skillId}</dd>
+                </div>
+              )}
+            </dl>
+
+            {(entry.skillId || entry.toolName || entry.model || entry.qc) && (
+              <div className="lf-step-badges">
+                {entry.skillId && <span className="lf-chip is-skill"><Sparkles size={10} />{entry.skillId}</span>}
+                {entry.toolName && <span className="lf-chip is-tool"><Wrench size={10} />{entry.toolName}</span>}
+                {entry.model && <span className="lf-chip is-model"><Cpu size={10} />{entry.model}</span>}
+                {entry.qc && (
+                  <span className="lf-chip">
+                    <ShieldCheck size={10} />
+                    {entry.qc.verdict.toUpperCase()}
+                    {entry.qc.score !== undefined ? ` · ${entry.qc.score}` : ''}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="tj-preview-block">
+              <div className="tj-block-label">Preview</div>
+              <p className="tj-preview-text">{entry.preview || entry.title}</p>
+            </div>
+
+            {entry.mediaUrl && (
+              <div className="tj-preview-block">
+                <div className="tj-block-label">Artifact</div>
+                {entry.mediaType === 'video' ? (
+                  <video src={entry.mediaUrl} controls preload="metadata" className="tj-media-preview" />
+                ) : (
+                  <img src={entry.mediaUrl} alt={entry.title} className="tj-media-preview" />
+                )}
+              </div>
+            )}
+
+            {entry.error && (
+              <div className="tj-preview-block">
+                <div className="tj-block-label">Error</div>
+                <pre className="lf-detail-pre" style={{ color: '#f87171' }}>{entry.error}</pre>
+              </div>
+            )}
+          </div>
+        )}
+
+        {inspectorTab === 'preview' && (
+          <div className="tj-inspector-section">
+            <div className="tj-preview-block">
+              <div className="tj-block-label">{entry.role === 'tool' ? 'Tool Input' : 'Content'}</div>
+              <pre className="lf-detail-pre">
+                {entry.preview || (entry.input !== undefined ? (typeof entry.input === 'string' ? entry.input : formatJsonSafe(entry.input)) : entry.title)}
+              </pre>
+            </div>
+            {entry.output !== undefined && (
+              <div className="tj-preview-block">
+                <div className="tj-block-label">Output</div>
+                <pre className="lf-detail-pre">
+                  {typeof entry.output === 'string' ? entry.output : formatJsonSafe(entry.output)}
+                </pre>
+              </div>
+            )}
+            {!!entry.references?.length && (
+              <div className="tj-preview-block">
+                <div className="tj-block-label">References ({entry.references.length})</div>
+                <div className="lf-ref-grid">
+                  {entry.references.map((ref) => (
+                    <div key={`${ref.id}:${ref.role || ''}`} className="lf-ref-thumb">
+                      {ref.url && <img src={ref.url} alt={ref.name || ref.id} loading="lazy" />}
+                      <span title={ref.name || ref.id}>{ref.role ? `[${ref.role}] ` : ''}{ref.name || ref.id}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {entry.mediaUrl && (
+              <div className="tj-preview-block">
+                <div className="tj-block-label">Generated Media</div>
+                {entry.mediaType === 'video' ? (
+                  <video src={entry.mediaUrl} controls preload="metadata" className="tj-media-preview" />
+                ) : (
+                  <img src={entry.mediaUrl} alt={entry.title} className="tj-media-preview" />
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {inspectorTab === 'raw' && (
+          <div className="tj-inspector-section">
+            <div className="tj-raw-toolbar">
+              <span className="tj-block-label">Raw JSON</span>
+              <button type="button" className="lf-icon-btn" onClick={copyRaw}>
+                {copied ? <Check size={11} /> : <Copy size={11} />}
+                <span>{copied ? '已复制' : '复制'}</span>
+              </button>
+            </div>
+            <pre className="lf-detail-pre tj-raw-pre">{rawPayload}</pre>
+          </div>
+        )}
+
+        {inspectorTab === 'source' && (
+          <div className="tj-inspector-section">
+            <dl className="tj-kv-list">
+              <div>
+                <dt>Origin</dt>
+                <dd>{entry.source}</dd>
+              </div>
+              <div>
+                <dt>Entry ID</dt>
+                <dd className="tj-mono">{entry.id}</dd>
+              </div>
+              <div>
+                <dt>Track</dt>
+                <dd>{entry.track}</dd>
+              </div>
+              <div>
+                <dt>Started</dt>
+                <dd className="tj-mono">{new Date(entry.startedAt).toLocaleString()}</dd>
+              </div>
+              {entry.endedAt && (
+                <div>
+                  <dt>Ended</dt>
+                  <dd className="tj-mono">{new Date(entry.endedAt).toLocaleString()}</dd>
+                </div>
+              )}
+              {externalUrl && (
+                <div>
+                  <dt>Langfuse</dt>
+                  <dd>
+                    <a href={externalUrl} target="_blank" rel="noreferrer" className="tj-ext-link">
+                      查看外部 Trace <ExternalLink size={11} />
+                    </a>
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        )}
+      </div>
+    </aside>
   );
 }
 
@@ -134,9 +353,12 @@ export default function LangfuseUserPanel({
   const [snapshot, setSnapshot] = useState<ProjectLangfuseSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'lanes' | 'skills'>('lanes');
+  const [tab, setTab] = useState<'trajectory' | 'skills'>('trajectory');
+  const [timelineMode, setTimelineMode] = useState<TimelineMode>('turns');
+  const [searchQuery, setSearchQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [selectedSpanId, setSelectedSpanId] = useState<string>('');
+  const [selectedEntryId, setSelectedEntryId] = useState<string>('');
+  const [collapsedTurns, setCollapsedTurns] = useState<Record<number, boolean>>({});
   const [busySkillId, setBusySkillId] = useState<string>('');
   const [editingSkillId, setEditingSkillId] = useState<string>('');
   const [skillDraft, setSkillDraft] = useState<string>('');
@@ -160,7 +382,7 @@ export default function LangfuseUserPanel({
       setError('');
     } catch (err) {
       if (controller.signal.aborted) return;
-      setError(err instanceof Error ? err.message : '加载 Langfuse 透视数据失败');
+      setError(err instanceof Error ? err.message : '加载 Trajectory 轨迹数据失败');
     } finally {
       if (abortRef.current === controller) {
         inFlightRef.current = false;
@@ -171,7 +393,8 @@ export default function LangfuseUserPanel({
   }, [projectId]);
 
   useEffect(() => {
-    setSelectedSpanId('');
+    setSelectedEntryId('');
+    setCollapsedTurns({});
     void load(false);
     return () => {
       abortRef.current?.abort();
@@ -188,25 +411,78 @@ export default function LangfuseUserPanel({
     return () => window.clearInterval(timer);
   }, [agentRunning, expanded, load]);
 
-  const activeTrace = snapshot?.traces[0];
-  const allSpans = activeTrace?.spans || [];
-  const selectedSpan = useMemo(
-    () => allSpans.find((s) => s.id === selectedSpanId) || allSpans.at(-1),
-    [allSpans, selectedSpanId],
+  const trajectory = snapshot?.trajectory;
+  const allEntries = trajectory?.entries || [];
+
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return allEntries;
+    return allEntries.filter((entry) => {
+      const haystack = `${entry.role} ${entry.title} ${entry.preview || ''} ${entry.source} ${entry.toolName || ''} ${entry.skillId || ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [allEntries, searchQuery]);
+
+  const selectedEntry = useMemo(
+    () => allEntries.find((entry) => entry.id === selectedEntryId),
+    [allEntries, selectedEntryId],
   );
 
-  const spansByLane = useMemo(() => {
-    const map = new Map<LangfuseSwimlaneLane, LangfuseSpan[]>();
-    for (const lane of LANE_META) map.set(lane.id, []);
-    for (const span of allSpans) {
-      const list = map.get(span.lane) || map.get('tool')!;
-      list.push(span);
+  const systemEntries = useMemo(
+    () => filteredEntries.filter((entry) => entry.turnIndex === 0),
+    [filteredEntries],
+  );
+
+  const turnGroups = useMemo(() => {
+    const map = new Map<number, TrajectoryEntry[]>();
+    for (const entry of filteredEntries) {
+      if (entry.turnIndex <= 0) continue;
+      const list = map.get(entry.turnIndex) || [];
+      list.push(entry);
+      map.set(entry.turnIndex, list);
     }
-    return map;
-  }, [allSpans]);
+    return [...map.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([turnIndex, entries]) => {
+        const anchor = entries.find((e) => e.role === 'user') || entries[0]!;
+        const rest = entries.filter((e) => e.id !== anchor.id);
+        const toolCount = entries.filter((e) => e.role === 'tool').length;
+        const stepCount = entries.filter((e) => e.role === 'assistant' || e.role === 'tool').length;
+        return { turnIndex, anchor, rest, entries, toolCount, stepCount };
+      });
+  }, [filteredEntries]);
+
+  const minimapBlocks = useMemo(() => {
+    if (!allEntries.length) return [];
+    const totalDur = Math.max(
+      1,
+      allEntries.reduce((sum, entry) => sum + Math.max(entry.durationMs || 0, 80), 0),
+    );
+    return allEntries.map((entry, index) => {
+      const weight =
+        timelineMode === 'duration'
+          ? Math.max(entry.durationMs || 0, 80) / totalDur
+          : 1 / allEntries.length;
+      const prevTurn = index > 0 ? allEntries[index - 1]!.turnIndex : entry.turnIndex;
+      const startsNewTurn = index > 0 && entry.turnIndex !== prevTurn && entry.turnIndex > 0;
+      return { entry, flexGrow: Math.max(weight * 100, timelineMode === 'duration' ? 0.6 : 1), startsNewTurn };
+    });
+  }, [allEntries, timelineMode]);
+
+  const selectEntry = (entry: TrajectoryEntry) => {
+    setSelectedEntryId(entry.id);
+    if (entry.turnIndex > 0) {
+      setCollapsedTurns((prev) => ({ ...prev, [entry.turnIndex]: false }));
+    }
+  };
+
+  const toggleTurn = (turnIndex: number) => {
+    setCollapsedTurns((prev) => ({ ...prev, [turnIndex]: !(prev[turnIndex] ?? false) }));
+  };
 
   const enabledCount = snapshot ? snapshot.skills.filter((s) => s.enabled).length : 0;
   const totalCount = snapshot ? snapshot.skills.length : 0;
+  const externalTraceUrl = snapshot?.traces.find((t) => t.externalUrl)?.externalUrl;
 
   const toggleSkill = async (skill: VideoSkillItem) => {
     setBusySkillId(skill.id);
@@ -320,79 +596,234 @@ export default function LangfuseUserPanel({
     </div>
   );
 
-  const renderWideSwimlanes = () => (
-    <div className="lf-modal-body">
-      <div className="lf-swimlane-board">
-        {!allSpans.length ? (
-          <p className="lf-empty">当前创意还没有执行轨迹。发送指令后，这里会按泳道实时展示每个节点用到的 Skill、Tool 与生成参数。</p>
-        ) : LANE_META.map((lane) => {
-          const items = spansByLane.get(lane.id) || [];
-          return (
-            <div key={lane.id} className="lf-swimlane-row">
-              <div className="lf-swimlane-label">
-                <strong><span className="lf-lane-dot" data-lane={lane.id} />{lane.title}</strong>
-                <small>{lane.subtitle} · {items.length}</small>
-              </div>
-              <div className="lf-swimlane-track">
-                {!items.length ? (
-                  <span style={{ fontSize: 11.5, opacity: 0.45, padding: '6px 2px' }}>本泳道暂无步骤</span>
-                ) : items.map((span) => (
-                  <button
-                    key={span.id}
-                    type="button"
-                    className={`lf-step-card${selectedSpan?.id === span.id ? ' is-selected' : ''}`}
-                    onClick={() => setSelectedSpanId(span.id)}
-                  >
-                    <div className="lf-step-top">
-                      <strong title={span.name}>{span.name}</strong>
-                      <span className={`lf-pill ${statusClass(span.status)}`}>{formatDuration(span.durationMs)}</span>
+  const renderTrajectoryWorkspace = () => {
+    if (!allEntries.length) {
+      return (
+        <p className="lf-empty">
+          当前创意还没有执行轨迹。发送指令后，这里会按 Turn 实时记录 SYSTEM / CONTEXT / USER / ASSISTANT / TOOL 完整轨迹。
+        </p>
+      );
+    }
+
+    return (
+      <div className="tj-shell">
+        <div className="tj-toolbar">
+          <div className="tj-mode-group" role="group" aria-label="轨迹时间轴模式">
+            <button
+              type="button"
+              className={timelineMode === 'duration' ? 'is-active' : ''}
+              aria-pressed={timelineMode === 'duration'}
+              onClick={() => setTimelineMode('duration')}
+            >
+              <Clock size={12} /><span>Duration</span>
+            </button>
+            <button
+              type="button"
+              className={timelineMode === 'turns' ? 'is-active' : ''}
+              aria-pressed={timelineMode === 'turns'}
+              onClick={() => setTimelineMode('turns')}
+            >
+              <Rows3 size={12} /><span>Turns</span>
+            </button>
+            <button
+              type="button"
+              className={timelineMode === 'calls' ? 'is-active' : ''}
+              aria-pressed={timelineMode === 'calls'}
+              onClick={() => setTimelineMode('calls')}
+            >
+              <LayoutGrid size={12} /><span>Calls</span>
+            </button>
+          </div>
+
+          <label className="tj-search-box">
+            <Search size={12} aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search trajectory…"
+              aria-label="搜索轨迹内容"
+            />
+            {searchQuery && (
+              <button type="button" className="tj-search-clear" aria-label="清除搜索" onClick={() => setSearchQuery('')}>
+                <X size={11} />
+              </button>
+            )}
+          </label>
+        </div>
+
+        <div className={`tj-minimap is-${timelineMode}`} aria-label="Input / Model / Tools 三轨轨迹微缩图">
+          {(['input', 'model', 'tools'] as const).map((track) => (
+            <div key={track} className="tj-minimap-row">
+              <span className="tj-minimap-label">
+                {track === 'input' ? 'Input' : track === 'model' ? 'Model' : 'Tools'}
+              </span>
+              <div className="tj-minimap-track">
+                {minimapBlocks.map(({ entry, flexGrow, startsNewTurn }) => {
+                  const activeInTrack = entry.track === track;
+                  const isSelected = selectedEntry?.id === entry.id;
+                  return (
+                    <div
+                      key={`${track}:${entry.id}`}
+                      className={`tj-minimap-slot${startsNewTurn && timelineMode === 'turns' ? ' has-turn-gap' : ''}`}
+                      style={{ flexGrow }}
+                    >
+                      {activeInTrack && (
+                        <button
+                          type="button"
+                          className={`tj-minimap-bar is-${entry.role}${isSelected ? ' is-selected' : ''}`}
+                          title={`${ROLE_LABELS[entry.role]} · ${entry.title} (${formatDuration(entry.durationMs)})`}
+                          onClick={() => selectEntry(entry)}
+                        />
+                      )}
                     </div>
-                    <div className="lf-step-badges">
-                      {span.skillId && <span className="lf-chip is-skill">Skill: {span.skillId}</span>}
-                      {span.toolName && <span className="lf-chip is-tool">Tool: {span.toolName}</span>}
-                      {span.model && <span className="lf-chip is-model">{span.model}</span>}
-                      {span.resolution && <span className="lf-chip">{span.resolution}</span>}
-                      {span.qc && <span className="lf-chip"><ShieldCheck size={9} />{span.qc.verdict}</span>}
-                    </div>
-                    {span.prompt && (
-                      <p className="lf-skill-summary" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                        {span.prompt}
-                      </p>
-                    )}
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
-          );
-        })}
+          ))}
+        </div>
+
+        <div className={`tj-split${selectedEntry ? ' has-inspector' : ''}`}>
+          <div className="tj-feed" role="list" aria-label="Trajectory 执行序列">
+            {systemEntries.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="listitem"
+                className={`tj-row${selectedEntry?.id === entry.id ? ' is-selected' : ''}`}
+                onClick={() => selectEntry(entry)}
+              >
+                <span className="tj-turn-gutter" />
+                <span className={`tj-role-badge is-${entry.role}`}>{ROLE_LABELS[entry.role]}</span>
+                <span className="tj-row-text">
+                  <HighlightText text={entry.title} query={searchQuery} />
+                </span>
+                <span className="tj-row-dur">{formatDuration(entry.durationMs)}</span>
+              </button>
+            ))}
+
+            {turnGroups.map((group, groupIndex) => {
+              const isLatestTurn = groupIndex === turnGroups.length - 1;
+              const isSearching = Boolean(searchQuery.trim());
+              const defaultCollapsed = !isLatestTurn && !isSearching && group.rest.length > 0;
+              const isCollapsed = isSearching ? false : (collapsedTurns[group.turnIndex] ?? defaultCollapsed);
+              const groupSelected = group.entries.some((e) => e.id === selectedEntry?.id);
+
+              return (
+                <div key={group.turnIndex} className={`tj-turn-group${groupSelected ? ' is-active-turn' : ''}`}>
+                  <button
+                    type="button"
+                    role="listitem"
+                    className={`tj-row is-turn-anchor${selectedEntry?.id === group.anchor.id ? ' is-selected' : ''}`}
+                    onClick={() => selectEntry(group.anchor)}
+                  >
+                    <span className="tj-turn-gutter">
+                      <span className="tj-turn-tag">Turn {group.turnIndex}</span>
+                    </span>
+                    <span className={`tj-role-badge is-${group.anchor.role}`}>{ROLE_LABELS[group.anchor.role]}</span>
+                    <span className="tj-row-text">
+                      <HighlightText text={group.anchor.title} query={searchQuery} />
+                    </span>
+                    <span className="tj-row-dur">{formatDuration(group.anchor.durationMs)}</span>
+                  </button>
+
+                  {group.rest.length > 0 && isCollapsed && (
+                    <button
+                      type="button"
+                      className="tj-turn-collapse-bar"
+                      onClick={() => toggleTurn(group.turnIndex)}
+                    >
+                      <span className="tj-turn-gutter" />
+                      <span className="tj-collapse-dots">…</span>
+                      <span>
+                        {group.stepCount || group.rest.length} steps
+                        {group.toolCount > 0 ? ` · ${group.toolCount} tool calls` : ''}
+                      </span>
+                    </button>
+                  )}
+
+                  {group.rest.length > 0 && !isCollapsed && (
+                    <>
+                      {group.rest.map((entry) => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          role="listitem"
+                          className={`tj-row${selectedEntry?.id === entry.id ? ' is-selected' : ''}${entry.status === 'failed' ? ' is-failed' : ''}`}
+                          onClick={() => selectEntry(entry)}
+                        >
+                          <span className="tj-turn-gutter">
+                            {entry.role === 'assistant' && <span className="tj-step-dot" aria-hidden="true" />}
+                          </span>
+                          <span className={`tj-role-badge is-${entry.role}`}>{ROLE_LABELS[entry.role]}</span>
+                          <span className={`tj-row-text${entry.role === 'tool' ? ' is-mono' : ''}`}>
+                            <HighlightText text={entry.title} query={searchQuery} />
+                          </span>
+                          <span className="tj-row-dur">{formatDuration(entry.durationMs)}</span>
+                        </button>
+                      ))}
+                      {!isSearching && (
+                        <button
+                          type="button"
+                          className="tj-turn-collapse-bar is-collapse"
+                          onClick={() => toggleTurn(group.turnIndex)}
+                        >
+                          <span className="tj-turn-gutter" />
+                          <span>收起 Turn {group.turnIndex}（{group.rest.length} 条记录）</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+
+            {!systemEntries.length && !turnGroups.length && (
+              <p className="lf-empty">没有匹配「{searchQuery}」的轨迹记录。</p>
+            )}
+          </div>
+
+          {selectedEntry && (
+            <TrajectoryInspector
+              entry={selectedEntry}
+              externalUrl={externalTraceUrl}
+              onClose={() => setSelectedEntryId('')}
+            />
+          )}
+        </div>
+
+        <footer className="tj-footer">
+          <span>{trajectory?.turnCount || 0} turns · {trajectory?.stepCount || 0} steps</span>
+          <span>{trajectory?.toolCallCount || 0} tool calls</span>
+          <span>Total {formatDuration(trajectory?.totalDurationMs)}</span>
+          {snapshot?.model && <span className="tj-footer-model">{snapshot.model}</span>}
+        </footer>
       </div>
-      <aside className="lf-detail-pane" aria-label="步骤节点详情">
-        <SpanDetailView span={selectedSpan} />
-      </aside>
-    </div>
-  );
+    );
+  };
 
   return (
-    <section className={`lf-user-panel${inline ? ' is-inline' : ''}`} aria-label="Langfuse 用户透视与 Skill 热插拔面板">
+    <section className={`lf-user-panel${inline ? ' is-inline' : ''}`} aria-label="Trajectory 轨迹与 Skill 热插拔面板">
       <header className="lf-user-head">
         <div className="lf-user-title">
           <Activity size={15} aria-hidden="true" />
-          <strong>Langfuse 透视与 Skill 热插拔</strong>
+          <strong>Trajectory</strong>
           {snapshot?.model && <span className="lf-pill">{snapshot.model}</span>}
           <span className={`lf-pill ${agentRunning ? 'is-run' : 'is-ok'}`}>
             已启用 {enabledCount}/{totalCount} Skill
           </span>
         </div>
         <div className="lf-head-actions">
-          <div className="lf-subtabs is-compact" role="tablist" aria-label="用户透视视图">
-            <button type="button" aria-pressed={tab === 'lanes'} onClick={() => setTab('lanes')}>
-              <Activity size={12} /><span>执行泳道 ({allSpans.length})</span>
+          <div className="lf-subtabs is-compact" role="tablist" aria-label="可观测面板视图">
+            <button type="button" aria-pressed={tab === 'trajectory'} onClick={() => setTab('trajectory')}>
+              <Activity size={12} /><span>Trajectory ({allEntries.length})</span>
             </button>
             <button type="button" aria-pressed={tab === 'skills'} onClick={() => setTab('skills')}>
               <Sliders size={12} /><span>Skill 开关</span>
             </button>
           </div>
-          <button type="button" className="lf-icon-btn" title="刷新透视" onClick={() => void load(false)}>
+          <button type="button" className="lf-icon-btn" title="刷新轨迹" onClick={() => void load(false)}>
             <RefreshCw size={12} />
           </button>
           <button type="button" className="lf-icon-btn" title="全屏放大查看" onClick={() => setExpanded(true)}>
@@ -415,72 +846,31 @@ export default function LangfuseUserPanel({
         </div>
       </header>
 
-      {error && <p className="lf-pill is-err">{error}</p>}
+      {error && <p className="lf-pill is-err" style={{ margin: '6px 14px 0', width: 'fit-content' }}>{error}</p>}
 
       {loading && !snapshot ? (
-        <p className="lf-empty">正在读取本轮透视与 Skill 状态…</p>
+        <p className="lf-empty">正在读取本轮 Trajectory 轨迹与 Skill 状态…</p>
       ) : tab === 'skills' ? (
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: inline ? '12px 16px' : 0 }}>
           {renderSkillCards(!inline)}
         </div>
-      ) : inline ? (
-        renderWideSwimlanes()
       ) : (
-        <div className="lf-scroll">
-          {!allSpans.length ? (
-            <p className="lf-empty">当前创意还没有执行轨迹。发送指令后，这里会按泳道实时展示每个节点用到的 Skill、Tool 与生成参数。</p>
-          ) : (
-            LANE_META.map((lane) => {
-              const items = spansByLane.get(lane.id) || [];
-              if (!items.length) return null;
-              return (
-                <div key={lane.id} className="lf-lane-group">
-                  <div className="lf-lane-header">
-                    <span><span className="lf-lane-dot" data-lane={lane.id} />{lane.title}</span>
-                    <span>{items.length}</span>
-                  </div>
-                  {items.map((span) => (
-                    <button
-                      key={span.id}
-                      type="button"
-                      className={`lf-step-card${selectedSpan?.id === span.id ? ' is-selected' : ''}`}
-                      onClick={() => {
-                        setSelectedSpanId(span.id);
-                        setExpanded(true);
-                      }}
-                    >
-                      <div className="lf-step-top">
-                        <strong title={span.name}>{span.name}</strong>
-                        <span className={`lf-pill ${statusClass(span.status)}`}>{formatDuration(span.durationMs)}</span>
-                      </div>
-                      <div className="lf-step-badges">
-                        {span.skillId && <span className="lf-chip is-skill">{span.skillId}</span>}
-                        {span.toolName && <span className="lf-chip is-tool">{span.toolName}</span>}
-                        {span.resolution && <span className="lf-chip is-model">{span.resolution}</span>}
-                        {span.qc && <span className="lf-chip"><ShieldCheck size={9} />{span.qc.verdict}</span>}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              );
-            })
-          )}
-        </div>
+        renderTrajectoryWorkspace()
       )}
 
       {expanded && (
-        <div className="lf-modal-backdrop" role="dialog" aria-modal="true" aria-label="Langfuse 用户透视放大视图" onClick={() => setExpanded(false)}>
+        <div className="lf-modal-backdrop" role="dialog" aria-modal="true" aria-label="Trajectory 全屏透视视图" onClick={() => setExpanded(false)}>
           <div className="lf-modal" onClick={(e) => e.stopPropagation()}>
             <header className="lf-modal-header">
               <div className="lf-user-title">
                 <Activity size={17} />
-                <strong style={{ fontSize: 15 }}>Langfuse 用户透视 · {snapshot?.projectTitle || '当前创意'}</strong>
+                <strong style={{ fontSize: 15 }}>Trajectory · {snapshot?.projectTitle || '当前创意'}</strong>
                 {snapshot?.model && <span className="lf-pill">{snapshot.model}</span>}
                 <span className="lf-pill is-ok">已启用 {enabledCount}/{totalCount} Skill</span>
               </div>
               <div className="lf-head-actions">
-                <button type="button" className="lf-icon-btn" onClick={() => setTab(tab === 'lanes' ? 'skills' : 'lanes')}>
-                  {tab === 'lanes' ? <><Sliders size={12} /><span>切换 Skill 热插拔</span></> : <><Activity size={12} /><span>切换执行泳道</span></>}
+                <button type="button" className="lf-icon-btn" onClick={() => setTab(tab === 'trajectory' ? 'skills' : 'trajectory')}>
+                  {tab === 'trajectory' ? <><Sliders size={12} /><span>切换 Skill 热插拔</span></> : <><Activity size={12} /><span>切换 Trajectory</span></>}
                 </button>
                 <button type="button" className="lf-icon-btn" onClick={() => { setExpanded(false); onOpenDevConsole(); }}>
                   <Terminal size={12} /><span>开发者后台</span>
@@ -496,52 +886,7 @@ export default function LangfuseUserPanel({
                 {renderSkillCards(false)}
               </div>
             ) : (
-              <div className="lf-modal-body">
-                <div className="lf-swimlane-board">
-                  {LANE_META.map((lane) => {
-                    const items = spansByLane.get(lane.id) || [];
-                    return (
-                      <div key={lane.id} className="lf-swimlane-row">
-                        <div className="lf-swimlane-label">
-                          <strong><span className="lf-lane-dot" data-lane={lane.id} />{lane.title}</strong>
-                          <small>{lane.subtitle} · {items.length}</small>
-                        </div>
-                        <div className="lf-swimlane-track">
-                          {!items.length ? (
-                            <span style={{ fontSize: 11.5, opacity: 0.45, padding: '6px 2px' }}>本泳道暂无步骤</span>
-                          ) : items.map((span) => (
-                            <button
-                              key={span.id}
-                              type="button"
-                              className={`lf-step-card${selectedSpan?.id === span.id ? ' is-selected' : ''}`}
-                              onClick={() => setSelectedSpanId(span.id)}
-                            >
-                              <div className="lf-step-top">
-                                <strong title={span.name}>{span.name}</strong>
-                                <span className={`lf-pill ${statusClass(span.status)}`}>{formatDuration(span.durationMs)}</span>
-                              </div>
-                              <div className="lf-step-badges">
-                                {span.skillId && <span className="lf-chip is-skill">Skill: {span.skillId}</span>}
-                                {span.toolName && <span className="lf-chip is-tool">Tool: {span.toolName}</span>}
-                                {span.model && <span className="lf-chip is-model">{span.model}</span>}
-                                {span.resolution && <span className="lf-chip">{span.resolution}</span>}
-                              </div>
-                              {span.prompt && (
-                                <p className="lf-skill-summary" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                                  {span.prompt}
-                                </p>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <aside className="lf-detail-pane" aria-label="步骤节点详情">
-                  <SpanDetailView span={selectedSpan} />
-                </aside>
-              </div>
+              renderTrajectoryWorkspace()
             )}
           </div>
         </div>

@@ -4,6 +4,10 @@ export type LangfuseSwimlaneLane = 'input' | 'skill' | 'tool' | 'generation' | '
 
 export type LangfuseSpanStatus = 'running' | 'completed' | 'failed' | 'interrupted';
 
+export type TrajectoryRole = 'system' | 'context' | 'user' | 'assistant' | 'tool';
+
+export type TrajectoryTrack = 'input' | 'model' | 'tools';
+
 export interface LangfuseReferenceItem {
   id: string;
   name?: string;
@@ -18,6 +22,40 @@ export interface LangfuseQcInfo {
   score?: number;
   issues?: string[];
   suggestion?: string;
+}
+
+export interface TrajectoryEntry {
+  id: string;
+  turnIndex: number;
+  role: TrajectoryRole;
+  track: TrajectoryTrack;
+  title: string;
+  preview?: string;
+  source: string;
+  status: LangfuseSpanStatus;
+  startedAt: string;
+  endedAt?: string;
+  durationMs: number;
+  toolName?: string;
+  skillId?: string;
+  skillTitle?: string;
+  model?: string;
+  input?: unknown;
+  output?: unknown;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video';
+  references?: LangfuseReferenceItem[];
+  qc?: LangfuseQcInfo;
+  raw?: unknown;
+  error?: string;
+}
+
+export interface ProjectTrajectory {
+  turnCount: number;
+  stepCount: number;
+  toolCallCount: number;
+  totalDurationMs: number;
+  entries: TrajectoryEntry[];
 }
 
 export interface LangfuseSpan {
@@ -71,6 +109,7 @@ export interface LangfuseTrace {
   input?: string;
   output?: string;
   spans: LangfuseSpan[];
+  trajectoryEntries?: TrajectoryEntry[];
   source: 'live' | 'synthesized';
   externalSynced?: boolean;
   externalUrl?: string;
@@ -119,6 +158,7 @@ export interface ProjectLangfuseSnapshot {
   skills: VideoSkillItem[];
   adoptedSkills: AdoptedExternalSkill[];
   traces: LangfuseTrace[];
+  trajectory?: ProjectTrajectory;
   langfuse: LangfuseConfigStatus;
 }
 

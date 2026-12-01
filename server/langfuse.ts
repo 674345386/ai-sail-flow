@@ -15,6 +15,8 @@ import type {
   LangfuseSwimlaneLane,
   LangfuseTrace,
   ProjectLangfuseSnapshot,
+  ProjectTrajectory,
+  TrajectoryEntry,
 } from '../shared/langfuse';
 import { listVideoSkillsWithState } from './video-skills';
 
@@ -130,6 +132,7 @@ export async function testLangfuseConnection(): Promise<{ ok: boolean; status?: 
 
 let cachedTraces: LangfuseTrace[] | null = null;
 const activeTracesByProject = new Map<string, LangfuseTrace>();
+const activeTurnIndexByProject = new Map<string, number>();
 
 function loadStoredTraces(): LangfuseTrace[] {
   if (cachedTraces) return cachedTraces;
@@ -261,6 +264,15 @@ function classifyTool(toolName?: string, detail?: string): { kind: LangfuseSpanK
   return { kind: 'tool', lane: 'tool' };
 }
 
+function compactOneLine(value: unknown, maxLen = 180): string {
+  if (value === undefined || value === null) return '';
+  const text = typeof value === 'string' ? value : (() => {
+    try { return JSON.stringify(value); } catch { return String(value); }
+  })();
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
+}
+
 export function startLangfuseTrace(params: {
   projectId: string;
   projectTitle: string;
@@ -269,9 +281,66 @@ export function startLangfuseTrace(params: {
   provider?: string;
   effort?: string;
   instructionsVersion?: string;
+  turnIndex?: number;
+  systemPrompt?: string;
+  contextSnippets?: { source: string; title: string; content: string }[];
 }): LangfuseTrace {
   const enabledSkills = listVideoSkillsWithState().filter((s) => s.enabled).map((s) => s.id);
   const now = new Date().toISOString();
+  const turnIndex = Math.max(1, params.turnIndex || 1);
+  activeTurnIndexByProject.set(params.projectId, turnIndex);
+
+  const trajectoryEntries: TrajectoryEntry[] = [];
+  if (turnIndex === 1 && params.systemPrompt) {
+    trajectoryEntries.push({
+      id: `sys-${randomUUID()}`,
+      turnIndex: 0,
+      role: 'system',
+      track: 'input',
+      title: 'Initial System Prompt',
+      preview: params.systemPrompt.slice(0, 6000),
+      source: `developer-instructions (${params.instructionsVersion || 'default'})`,
+      status: 'completed',
+      startedAt: now,
+      endedAt: now,
+      durationMs: 0,
+      model: params.model,
+      raw: { instructionsVersion: params.instructionsVersion, length: params.systemPrompt.length, content: params.systemPrompt.slice(0, 12000) },
+    });
+  }
+  for (const snippet of params.contextSnippets || []) {
+    if (!snippet.content.trim()) continue;
+    trajectoryEntries.push({
+      id: `ctx-${randomUUID()}`,
+      turnIndex,
+      role: 'context',
+      track: 'input',
+      title: snippet.title,
+      preview: snippet.content.slice(0, 4000),
+      source: snippet.source,
+      status: 'completed',
+      startedAt: now,
+      endedAt: now,
+      durationMs: 0,
+      raw: snippet,
+    });
+  }
+  trajectoryEntries.push({
+    id: `usr-${randomUUID()}`,
+    turnIndex,
+    role: 'user',
+    track: 'input',
+    title: compactOneLine(params.prompt, 160) || '用户指令输入',
+    preview: params.prompt,
+    source: 'user-message',
+    status: 'completed',
+    startedAt: now,
+    endedAt: now,
+    durationMs: 0,
+    input: params.prompt,
+    raw: { role: 'user', prompt: params.prompt },
+  });
+
   const trace: LangfuseTrace = {
     id: randomUUID(),
     projectId: params.projectId,
@@ -302,11 +371,89 @@ export function startLangfuseTrace(params: {
         prompt: params.prompt,
       },
     ],
+    trajectoryEntries,
     source: 'live',
   };
   trace.spans[0]!.traceId = trace.id;
   activeTracesByProject.set(params.projectId, trace);
   return trace;
+}
+
+export function recordLangfuseAssistantStart(projectId: string, params: {
+  itemId?: string;
+  kind: 'reasoning' | 'message';
+  text?: string;
+  model?: string;
+}): void {
+  const trace = activeTracesByProject.get(projectId);
+  if (!trace) return;
+  const entries = (trace.trajectoryEntries ??= []);
+  const entryId = params.itemId ? `ast-${params.itemId}` : `ast-${randomUUID()}`;
+  const existing = entries.find((entry) => entry.id === entryId);
+  if (existing) {
+    if (params.text) {
+      existing.title = compactOneLine(params.text, 160) || existing.title;
+      existing.preview = params.text.slice(0, 6000);
+    }
+    return;
+  }
+  const now = new Date().toISOString();
+  const turnIndex = activeTurnIndexByProject.get(projectId) || 1;
+  entries.push({
+    id: entryId,
+    turnIndex,
+    role: 'assistant',
+    track: 'model',
+    title: compactOneLine(params.text, 160) || (params.kind === 'reasoning' ? 'Reasoning…' : 'Generating response…'),
+    preview: params.text?.slice(0, 6000),
+    source: params.kind === 'reasoning' ? 'model-reasoning' : 'assistant-message',
+    status: 'running',
+    startedAt: now,
+    durationMs: 0,
+    model: params.model || trace.model,
+    raw: { kind: params.kind, itemId: params.itemId, text: params.text },
+  });
+}
+
+export function recordLangfuseAssistantEnd(projectId: string, itemId?: string, patch?: {
+  kind?: 'reasoning' | 'message';
+  text?: string;
+  status?: LangfuseSpanStatus;
+}): void {
+  const trace = activeTracesByProject.get(projectId);
+  if (!trace) return;
+  const entries = (trace.trajectoryEntries ??= []);
+  const entryId = itemId ? `ast-${itemId}` : '';
+  let entry = entryId ? entries.find((item) => item.id === entryId) : undefined;
+  const now = new Date().toISOString();
+  if (!entry) {
+    const turnIndex = activeTurnIndexByProject.get(projectId) || 1;
+    entry = {
+      id: entryId || `ast-${randomUUID()}`,
+      turnIndex,
+      role: 'assistant',
+      track: 'model',
+      title: compactOneLine(patch?.text, 160) || (patch?.kind === 'reasoning' ? 'Reasoning' : '(tool call only)'),
+      preview: patch?.text?.slice(0, 6000),
+      source: patch?.kind === 'reasoning' ? 'model-reasoning' : 'assistant-message',
+      status: patch?.status || 'completed',
+      startedAt: now,
+      endedAt: now,
+      durationMs: 0,
+      model: trace.model,
+      raw: { kind: patch?.kind || 'message', itemId, text: patch?.text },
+    };
+    entries.push(entry);
+    return;
+  }
+  entry.endedAt = now;
+  entry.durationMs = Math.max(0, Date.parse(now) - Date.parse(entry.startedAt));
+  entry.status = patch?.status || 'completed';
+  if (patch?.text) {
+    entry.title = compactOneLine(patch.text, 160) || entry.title;
+    entry.preview = patch.text.slice(0, 6000);
+    entry.raw = { ...(typeof entry.raw === 'object' && entry.raw ? entry.raw : {}), text: patch.text };
+  }
 }
 
 export function recordLangfuseToolStart(projectId: string, params: {
@@ -326,46 +473,91 @@ export function recordLangfuseToolStart(projectId: string, params: {
   if (existing) {
     existing.name = params.name;
     if (params.detail && !existing.input) existing.input = params.detail;
-    return;
+  } else {
+    const span: LangfuseSpan = {
+      id: spanId,
+      traceId: trace.id,
+      name: params.name,
+      kind: classified.kind,
+      lane: classified.lane,
+      status: 'running',
+      startedAt: now,
+      toolName: params.toolName,
+      skillId: classified.skillId,
+      skillTitle: skillMeta?.title,
+      input: params.input ?? params.detail,
+    };
+    trace.spans.push(span);
   }
-  const span: LangfuseSpan = {
-    id: spanId,
-    traceId: trace.id,
-    name: params.name,
-    kind: classified.kind,
-    lane: classified.lane,
-    status: 'running',
-    startedAt: now,
-    toolName: params.toolName,
-    skillId: classified.skillId,
-    skillTitle: skillMeta?.title,
-    input: params.input ?? params.detail,
-  };
-  trace.spans.push(span);
   if (params.toolName && !trace.toolsUsed.includes(params.toolName)) trace.toolsUsed.push(params.toolName);
   if (classified.skillId && !trace.loadedSkills.includes(classified.skillId)) trace.loadedSkills.push(classified.skillId);
+
+  const entries = (trace.trajectoryEntries ??= []);
+  const entryId = `tool-${spanId}`;
+  if (!entries.some((item) => item.id === entryId)) {
+    const turnIndex = activeTurnIndexByProject.get(projectId) || 1;
+    const argPreview = compactOneLine(params.input ?? params.detail, 120);
+    const toolDisplay = params.toolName || params.name;
+    entries.push({
+      id: entryId,
+      turnIndex,
+      role: 'tool',
+      track: 'tools',
+      title: argPreview ? `${toolDisplay}  ${argPreview}` : toolDisplay,
+      preview: argPreview || params.name,
+      source: params.toolName ? `mcp:${params.toolName}` : 'tool-call',
+      status: 'running',
+      startedAt: now,
+      durationMs: 0,
+      toolName: params.toolName || params.name,
+      skillId: classified.skillId,
+      skillTitle: skillMeta?.title,
+      input: params.input ?? params.detail,
+      raw: { tool: params.toolName, label: params.name, input: params.input ?? params.detail },
+    });
+  }
 }
 
 export function recordLangfuseToolEnd(projectId: string, itemId?: string, patch?: { status?: LangfuseSpanStatus; output?: unknown; detail?: string; error?: string }): void {
   const trace = activeTracesByProject.get(projectId);
   if (!trace || !itemId) return;
-  const span = trace.spans.find((s) => s.id === itemId);
-  if (!span) return;
   const now = new Date().toISOString();
-  span.endedAt = now;
-  span.durationMs = Math.max(0, Date.parse(now) - Date.parse(span.startedAt));
-  span.status = patch?.status || 'completed';
-  if (patch?.output !== undefined) span.output = patch.output;
-  if (patch?.detail && !span.output) span.output = patch.detail;
-  if (patch?.error) span.error = patch.error;
-  const skillMatch = typeof patch?.detail === 'string' ? patch.detail.match(/builtin:\/\/([\w-]+)/i) : null;
-  if (skillMatch?.[1] && !span.skillId) {
-    span.skillId = skillMatch[1];
-    span.lane = 'skill';
-    span.kind = 'skill';
-    const meta = listVideoSkillsWithState().find((s) => s.id === skillMatch[1]);
-    if (meta) span.skillTitle = meta.title;
-    if (!trace.loadedSkills.includes(skillMatch[1])) trace.loadedSkills.push(skillMatch[1]);
+  const span = trace.spans.find((s) => s.id === itemId);
+  if (span) {
+    span.endedAt = now;
+    span.durationMs = Math.max(0, Date.parse(now) - Date.parse(span.startedAt));
+    span.status = patch?.status || 'completed';
+    if (patch?.output !== undefined) span.output = patch.output;
+    if (patch?.detail && !span.output) span.output = patch.detail;
+    if (patch?.error) span.error = patch.error;
+    const skillMatch = typeof patch?.detail === 'string' ? patch.detail.match(/builtin:\/\/([\w-]+)/i) : null;
+    if (skillMatch?.[1] && !span.skillId) {
+      span.skillId = skillMatch[1];
+      span.lane = 'skill';
+      span.kind = 'skill';
+      const meta = listVideoSkillsWithState().find((s) => s.id === skillMatch[1]);
+      if (meta) span.skillTitle = meta.title;
+      if (!trace.loadedSkills.includes(skillMatch[1])) trace.loadedSkills.push(skillMatch[1]);
+    }
+  }
+  const entry = trace.trajectoryEntries?.find((item) => item.id === `tool-${itemId}`);
+  if (entry) {
+    entry.endedAt = now;
+    entry.durationMs = Math.max(0, Date.parse(now) - Date.parse(entry.startedAt));
+    entry.status = patch?.status || 'completed';
+    if (patch?.output !== undefined) entry.output = patch.output;
+    else if (patch?.detail && entry.output === undefined) entry.output = patch.detail;
+    if (patch?.error) entry.error = patch.error;
+    const outSummary = compactOneLine(entry.output, 90);
+    if (outSummary && !entry.title.includes('→')) {
+      entry.title = `${entry.title}  →  ${outSummary}`;
+    }
+    entry.raw = {
+      ...(typeof entry.raw === 'object' && entry.raw ? entry.raw : {}),
+      output: entry.output,
+      error: entry.error,
+      durationMs: entry.durationMs,
+    };
   }
 }
 
@@ -383,6 +575,13 @@ export function finishLangfuseTrace(projectId: string, params: { status: Langfus
       span.status = params.status;
       span.endedAt = now;
       span.durationMs = Math.max(0, Date.parse(now) - Date.parse(span.startedAt));
+    }
+  }
+  for (const entry of trace.trajectoryEntries || []) {
+    if (entry.status === 'running') {
+      entry.status = params.status;
+      entry.endedAt = now;
+      entry.durationMs = Math.max(0, Date.parse(now) - Date.parse(entry.startedAt));
     }
   }
   persistTraces([trace, ...loadStoredTraces().filter((t) => t.id !== trace.id)]);
@@ -403,7 +602,6 @@ function synthesizeProjectTraces(project: Project, agentState: AgentState): Lang
   const traceId = `project-trace-${project.id}`;
   const startedAt = firstUser?.createdAt || project.createdAt || new Date().toISOString();
 
-  // 1. User request spans & work steps from agent messages
   for (const msg of agentState.messages) {
     if (msg.role !== 'user') continue;
     spans.push({
@@ -459,7 +657,6 @@ function synthesizeProjectTraces(project: Project, agentState: AgentState): Lang
     }
   }
 
-  // 2. Loaded Skills from experiment proposals / sources
   for (const proposal of graph?.proposals || []) {
     for (const route of proposal.routes || []) {
       for (const source of route.sources || []) {
@@ -489,7 +686,6 @@ function synthesizeProjectTraces(project: Project, agentState: AgentState): Lang
     }
   }
 
-  // 3. Generated Images (detailed generation spans)
   for (const img of project.agentImages || []) {
     toolsUsed.add('generate_image');
     const refs: LangfuseReferenceItem[] = (img.referenceIds || []).map((rid) => {
@@ -519,10 +715,8 @@ function synthesizeProjectTraces(project: Project, agentState: AgentState): Lang
     });
   }
 
-  // 4. Generated Videos (H3 / Omni detailed generation spans with references & QC)
   for (const vid of project.generatedVideos || []) {
-    const toolName = vid.model === 'h3-video-frames' ? 'generate_first_last_frame_video'
-      : vid.provider === 'minimax-h3' ? 'generate_video' : 'generate_video';
+    const toolName = vid.model === 'h3-video-frames' ? 'generate_first_last_frame_video' : 'generate_video';
     toolsUsed.add(toolName);
     const matchingNode = graph?.nodes.find((n) => n.sourceId === vid.id);
     const qc = matchingNode?.qualityCheck;
@@ -535,6 +729,7 @@ function synthesizeProjectTraces(project: Project, agentState: AgentState): Lang
     const startTs = vid.startedAt || startedAt;
     const endTs = vid.finishedAt;
     const dur = vid.minimax?.details?.totalTimeMs ?? (endTs ? Math.max(0, Date.parse(endTs) - Date.parse(startTs)) : undefined);
+    const sid = vid.model === 'h3-video-frames' ? 'asset-keyframe-i2v' : vid.mode === 'r2v' ? 'ingredients-r2v' : 'direct-t2v';
     spans.push({
       id: `vid-${vid.id}`,
       traceId,
@@ -546,8 +741,8 @@ function synthesizeProjectTraces(project: Project, agentState: AgentState): Lang
       endedAt: endTs,
       durationMs: dur,
       toolName,
-      skillId: vid.model === 'h3-video-frames' ? 'asset-keyframe-i2v' : vid.mode === 'r2v' ? 'ingredients-r2v' : 'direct-t2v',
-      skillTitle: skillMap.get(vid.model === 'h3-video-frames' ? 'asset-keyframe-i2v' : vid.mode === 'r2v' ? 'ingredients-r2v' : 'direct-t2v')?.title,
+      skillId: sid,
+      skillTitle: skillMap.get(sid)?.title,
       model: vid.model || vid.provider,
       mode: vid.mode,
       resolution: vid.resolution,
@@ -586,7 +781,6 @@ function synthesizeProjectTraces(project: Project, agentState: AgentState): Lang
     }
   }
 
-  // 5. Composed Final Videos
   for (const comp of project.composedVideos || []) {
     toolsUsed.add('compose_video');
     spans.push({
@@ -639,6 +833,288 @@ function synthesizeProjectTraces(project: Project, agentState: AgentState): Lang
   ];
 }
 
+function buildProjectTrajectory(project: Project, agentState: AgentState, traces: LangfuseTrace[]): ProjectTrajectory {
+  const allSkills = listVideoSkillsWithState();
+  const skillMap = new Map(allSkills.map((s) => [s.id, s]));
+  const enabledSkills = allSkills.filter((s) => s.enabled);
+
+  // Check if we have rich live/stored trajectory entries across recorded traces for this project.
+  const recordedTraces = traces
+    .filter((t) => t.source === 'live' && t.trajectoryEntries?.length)
+    .slice()
+    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+
+  const recordedByTurn = new Map<number, TrajectoryEntry[]>();
+  let recordedSystemEntry: TrajectoryEntry | undefined;
+  for (const trace of recordedTraces) {
+    for (const entry of trace.trajectoryEntries || []) {
+      if (entry.turnIndex === 0 && entry.role === 'system') {
+        recordedSystemEntry ??= entry;
+      } else {
+        const list = recordedByTurn.get(entry.turnIndex) || [];
+        list.push(entry);
+        recordedByTurn.set(entry.turnIndex, list);
+      }
+    }
+  }
+
+  const entries: TrajectoryEntry[] = [];
+  const firstCreatedAt = agentState.messages[0]?.createdAt || project.createdAt || new Date().toISOString();
+
+  // Session-level SYSTEM entry
+  if (recordedSystemEntry) {
+    entries.push(recordedSystemEntry);
+  } else if (agentState.messages.length > 0) {
+    entries.push({
+      id: `sys-${project.id}`,
+      turnIndex: 0,
+      role: 'system',
+      track: 'input',
+      title: 'Initial System Prompt',
+      preview: `AI Creative Lab System Prompt (${agentState.instructionsVersion || 'default'})\nModel: ${agentState.model || 'default'} · Effort: ${agentState.effort || 'default'}\nEnabled Skills: ${enabledSkills.map((s) => s.id).join(', ') || 'none'}`,
+      source: `developer-instructions (${agentState.instructionsVersion || 'default'})`,
+      status: 'completed',
+      startedAt: firstCreatedAt,
+      endedAt: firstCreatedAt,
+      durationMs: 0,
+      model: agentState.model,
+      raw: {
+        instructionsVersion: agentState.instructionsVersion,
+        model: agentState.model,
+        provider: agentState.provider,
+        effort: agentState.effort,
+        enabledSkills: enabledSkills.map((s) => s.id),
+      },
+    });
+  }
+
+  let turnIndex = 0;
+  for (let mIdx = 0; mIdx < agentState.messages.length; mIdx++) {
+    const msg = agentState.messages[mIdx];
+    if (msg.role === 'event') {
+      entries.push({
+        id: `evt-${msg.id}`,
+        turnIndex: Math.max(1, turnIndex),
+        role: 'context',
+        track: 'input',
+        title: compactOneLine(msg.text, 160),
+        preview: msg.text,
+        source: 'workspace-event',
+        status: 'completed',
+        startedAt: msg.createdAt,
+        endedAt: msg.createdAt,
+        durationMs: 0,
+        raw: msg,
+      });
+      continue;
+    }
+
+    if (msg.role === 'user') {
+      turnIndex += 1;
+      const recorded = recordedByTurn.get(turnIndex);
+      if (recorded?.length) {
+        entries.push(...recorded);
+        continue;
+      }
+
+      const attachmentCount = (msg.images?.length || 0) + (msg.videos?.length || 0) + (msg.audios?.length || 0);
+      if (attachmentCount > 0) {
+        const names = [
+          ...(msg.images || []).map((a) => `Image: ${a.name}`),
+          ...(msg.videos || []).map((a) => `Video: ${a.name}`),
+          ...(msg.audios || []).map((a) => `Audio: ${a.name}`),
+        ];
+        entries.push({
+          id: `ctx-att-${msg.id}`,
+          turnIndex,
+          role: 'context',
+          track: 'input',
+          title: `Attached media (${attachmentCount}): ${names.join(', ')}`,
+          preview: names.join('\n'),
+          source: 'attachments-context',
+          status: 'completed',
+          startedAt: msg.createdAt,
+          endedAt: msg.createdAt,
+          durationMs: 0,
+          raw: { images: msg.images, videos: msg.videos, audios: msg.audios },
+        });
+      }
+
+      entries.push({
+        id: `usr-${msg.id}`,
+        turnIndex,
+        role: 'user',
+        track: 'input',
+        title: attachmentCount > 0
+          ? `[${attachmentCount} 附件] ${compactOneLine(msg.text, 140)}`
+          : compactOneLine(msg.text, 160) || '用户消息',
+        preview: msg.text,
+        source: 'user-message',
+        status: 'completed',
+        startedAt: msg.createdAt,
+        endedAt: msg.createdAt,
+        durationMs: 0,
+        input: msg.text,
+        raw: { id: msg.id, role: 'user', text: msg.text, createdAt: msg.createdAt },
+      });
+
+      const steps = msg.work?.steps || [];
+      for (let sIdx = 0; sIdx < steps.length; sIdx++) {
+        const step = steps[sIdx];
+        if (step.kind === 'status') continue;
+        const nextAt = steps[sIdx + 1]?.at || msg.work?.finishedAt || step.at;
+        const dur = Math.max(0, Date.parse(nextAt) - Date.parse(step.at));
+        const cleanLabel = step.label.replace(/…$/, '').trim();
+
+        if (step.kind === 'think' || step.kind === 'reply') {
+          const text = step.detail?.trim() || cleanLabel;
+          entries.push({
+            id: `ast-${msg.id}-${sIdx}`,
+            turnIndex,
+            role: 'assistant',
+            track: 'model',
+            title: compactOneLine(text, 160),
+            preview: text,
+            source: step.kind === 'think' ? 'model-reasoning' : 'assistant-message',
+            status: 'completed',
+            startedAt: step.at,
+            endedAt: nextAt,
+            durationMs: dur,
+            model: agentState.model,
+            raw: step,
+          });
+        } else {
+          const skillMatch = `${step.label} ${step.detail || ''}`.match(/builtin:\/\/([\w-]+)/i);
+          const skillId = skillMatch?.[1];
+          const detailLine = compactOneLine(step.detail, 110);
+          entries.push({
+            id: step.itemId ? `tool-${step.itemId}-${sIdx}` : `tool-${msg.id}-${sIdx}`,
+            turnIndex,
+            role: 'tool',
+            track: 'tools',
+            title: detailLine ? `${cleanLabel}  ${detailLine}` : cleanLabel,
+            preview: step.detail || cleanLabel,
+            source: step.kind === 'command' ? 'command-execution' : step.kind === 'search' ? 'web-search' : step.kind === 'fetch' ? 'web-fetch' : `tool:${cleanLabel}`,
+            status: 'completed',
+            startedAt: step.at,
+            endedAt: nextAt,
+            durationMs: dur,
+            toolName: cleanLabel,
+            skillId,
+            skillTitle: skillId ? skillMap.get(skillId)?.title : undefined,
+            input: step.detail,
+            raw: step,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (msg.role === 'assistant') {
+      const currentTurn = Math.max(1, turnIndex);
+      // Avoid duplicating if already captured by recorded live trace for this turn.
+      const recorded = recordedByTurn.get(currentTurn);
+      const alreadyHasFinal = recorded?.some((entry) => entry.role === 'assistant' && entry.source === 'assistant-message' && entry.preview?.slice(0, 60) === msg.text.slice(0, 60));
+      if (!alreadyHasFinal) {
+        entries.push({
+          id: `ast-msg-${msg.id}`,
+          turnIndex: currentTurn,
+          role: 'assistant',
+          track: 'model',
+          title: compactOneLine(msg.text, 160) || '(assistant reply)',
+          preview: msg.text,
+          source: msg.phase === 'commentary' ? 'assistant-commentary' : 'assistant-message',
+          status: 'completed',
+          startedAt: msg.createdAt,
+          endedAt: msg.createdAt,
+          durationMs: 0,
+          model: agentState.model,
+          output: msg.text,
+          raw: { id: msg.id, phase: msg.phase, text: msg.text, createdAt: msg.createdAt },
+        });
+      }
+    }
+  }
+
+  // Enrich with generated images/videos media previews if not already represented
+  const mediaTargets = [
+    ...(project.agentImages || []).map((img) => ({
+      id: `media-img-${img.id}`,
+      toolName: 'generate_image',
+      title: `generate_image  ${compactOneLine(img.prompt, 100)}`,
+      preview: img.prompt,
+      startedAt: img.createdAt,
+      endedAt: img.createdAt,
+      durationMs: 0,
+      status: (img.status === 'failed' ? 'failed' : img.status === 'running' ? 'running' : 'completed') as LangfuseSpanStatus,
+      model: img.model,
+      mediaUrl: img.url,
+      mediaType: 'image' as const,
+      error: img.error,
+      raw: img,
+    })),
+    ...(project.generatedVideos || []).map((vid) => ({
+      id: `media-vid-${vid.id}`,
+      toolName: vid.model || vid.provider || 'generate_video',
+      title: `${vid.model || 'generate_video'}  ${compactOneLine(vid.prompt, 100)}`,
+      preview: vid.prompt,
+      startedAt: vid.startedAt || firstCreatedAt,
+      endedAt: vid.finishedAt,
+      durationMs: vid.minimax?.details?.totalTimeMs ?? (vid.startedAt && vid.finishedAt ? Math.max(0, Date.parse(vid.finishedAt) - Date.parse(vid.startedAt)) : 0),
+      status: (vid.status === 'failed' ? 'failed' : vid.status === 'running' ? 'running' : 'completed') as LangfuseSpanStatus,
+      model: vid.model || vid.provider,
+      mediaUrl: vid.url,
+      mediaType: 'video' as const,
+      error: vid.error,
+      raw: vid,
+    })),
+  ];
+
+  // Attach mediaUrl onto matching tool entries or append to the latest turn
+  for (const media of mediaTargets) {
+    const match = entries.find((e) => e.role === 'tool' && !e.mediaUrl && (e.toolName?.includes('图片') && media.mediaType === 'image' || e.toolName?.includes('视频') && media.mediaType === 'video'));
+    if (match) {
+      match.mediaUrl = media.mediaUrl;
+      match.mediaType = media.mediaType;
+      match.model = match.model || media.model;
+      if (media.durationMs > match.durationMs) match.durationMs = media.durationMs;
+      if (media.error && !match.error) match.error = media.error;
+    } else if (turnIndex > 0) {
+      entries.push({
+        id: media.id,
+        turnIndex,
+        role: 'tool',
+        track: 'tools',
+        title: media.title,
+        preview: media.preview,
+        source: `media:${media.toolName}`,
+        status: media.status,
+        startedAt: media.startedAt,
+        endedAt: media.endedAt,
+        durationMs: media.durationMs,
+        toolName: media.toolName,
+        model: media.model,
+        mediaUrl: media.mediaUrl,
+        mediaType: media.mediaType,
+        error: media.error,
+        raw: media.raw,
+      });
+    }
+  }
+
+  const toolCallCount = entries.filter((e) => e.role === 'tool').length;
+  const stepCount = entries.filter((e) => e.role === 'assistant' || e.role === 'tool').length;
+  const totalDurationMs = entries.reduce((sum, e) => sum + Math.max(0, e.durationMs || 0), 0);
+
+  return {
+    turnCount: turnIndex,
+    stepCount,
+    toolCallCount,
+    totalDurationMs,
+    entries,
+  };
+}
+
 export function buildProjectLangfuseSnapshot(project: Project, agentState: AgentState): ProjectLangfuseSnapshot {
   const skills = listVideoSkillsWithState();
   const adoptedSkills: AdoptedExternalSkill[] = (agentState.experiment?.assetReferences || []).map((ref) => ({
@@ -667,6 +1143,7 @@ export function buildProjectLangfuseSnapshot(project: Project, agentState: Agent
     skills,
     adoptedSkills,
     traces,
+    trajectory: buildProjectTrajectory(project, agentState, traces),
     langfuse: langfuseConfigStatus(),
   };
 }

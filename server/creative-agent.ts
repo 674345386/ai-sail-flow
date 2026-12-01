@@ -25,7 +25,7 @@ import { activeExperimentProposal } from '../shared/experiment-planning';
 import { syncExperimentSources } from './experiment-workbench';
 import { experimentWorkspace } from './experiment-runtime';
 import { officialJobFor } from './skill-assets';
-import { finishLangfuseTrace, recordLangfuseToolEnd, recordLangfuseToolStart, startLangfuseTrace } from './langfuse';
+import { finishLangfuseTrace, recordLangfuseAssistantEnd, recordLangfuseAssistantStart, recordLangfuseToolEnd, recordLangfuseToolStart, startLangfuseTrace } from './langfuse';
 
 export type { AgentMessage } from '../shared/agent-message';
 export type { AgentState } from '../shared/intelligent-ui';
@@ -484,6 +484,10 @@ function onNotification(id: string, message: Wire) {
     reportAgentProgress(id, state, described.activity, { kind: described.kind, detail: described.detail, itemId: item?.id });
     if (item?.type === 'mcpToolCall' || item?.type === 'commandExecution' || item?.type === 'webSearch' || item?.type === 'fileChange') {
       recordLangfuseToolStart(id, { itemId: item.id, name: described.activity.replace(/…$/, ''), toolName: item.tool || item.type, detail: described.detail, input: item.arguments ?? described.detail });
+    } else if (item?.type === 'agentMessage') {
+      recordLangfuseAssistantStart(id, { itemId: item.id, kind: 'message', text: item.text, model: state.model });
+    } else if (described.kind === 'think') {
+      recordLangfuseAssistantStart(id, { itemId: item?.id, kind: 'reasoning', text: described.detail, model: state.model });
     }
   }
   if ((message.method === 'item/reasoning/summaryTextDelta' || message.method === 'item/reasoning/textDelta') && typeof params.delta === 'string') {
@@ -510,11 +514,14 @@ function onNotification(id: string, message: Wire) {
       const existing = state.messages.find(entry => entry.itemId === item.id);
       if (text && existing) { existing.text = text; existing.phase = item.phase; }
       else if (text) state.messages.push({ id: randomUUID(), itemId: item.id, role: 'assistant', phase: item.phase, text, createdAt: new Date().toISOString() });
+      recordLangfuseAssistantEnd(id, item.id, { kind: 'message', text, status: 'completed' });
       save(id);
     } else if (item?.id && item.type !== 'userMessage') {
       const described = describeWireItem(item);
       if (item.type === 'mcpToolCall' || item.type === 'commandExecution' || item.type === 'webSearch' || item.type === 'fileChange') {
         recordLangfuseToolEnd(id, item.id, { status: 'completed', detail: described.detail });
+      } else if (described.kind === 'think') {
+        recordLangfuseAssistantEnd(id, item.id, { kind: 'reasoning', text: described.detail, status: 'completed' });
       }
       if (updateAgentWorkStep(state.messages, item.id, { kind: described.kind, detail: described.detail })) {
         events.emit(id, state);
@@ -686,7 +693,20 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     const cwd = experimentWorkspace(id);
     const presentation = normalizeAgentPresentation(state.presentation);
     const { developerInstructions, instructionsVersion } = agentInstructionsFor(normalizeAgentAdaptation(state.adaptation), presentation, official, !!referenceWork);
-    startLangfuseTrace({ projectId: id, projectTitle: project?.title || '未命名创意', prompt, model: selected, provider: provider.key, effort: state.effort || provider.effort, instructionsVersion });
+    const turnIndex = state.messages.filter(message => message.role === 'user').length;
+    const contextSnippets: { source: string; title: string; content: string }[] = [
+      {
+        source: 'runtime-context',
+        title: `Runtime context · ${selected} (${state.effort || provider.effort || DEFAULT_AGENT_EFFORT}) · adaptation=${normalizeAgentAdaptation(state.adaptation)} · presentation=${presentation}`,
+        content: `Workspace: ${cwd}\nModel: ${selected} (${provider.key})\nAdaptation: ${normalizeAgentAdaptation(state.adaptation)}\nPresentation: ${presentation}\nReference Workflow: ${referenceWork?.mode || 'none'}`,
+      },
+      ...(attachmentInputs.length ? [{
+        source: 'attachments-context',
+        title: `Attachments injected (${images.length} img, ${videos.length} video, ${audios.length} audio)`,
+        content: attachmentInputs.filter((a): a is { type: 'text'; text: string } => a.type === 'text').map(a => a.text).join('\n'),
+      }] : []),
+    ];
+    startLangfuseTrace({ projectId: id, projectTitle: project?.title || '未命名创意', prompt, model: selected, provider: provider.key, effort: state.effort || provider.effort, instructionsVersion, turnIndex, systemPrompt: developerInstructions, contextSnippets });
     let effort: string | undefined = state.effort || provider.effort || DEFAULT_AGENT_EFFORT;
     try {
       const models = await listAgentModels(id, () => reportAgentProgress(id, state, '正在读取模型配置…'));

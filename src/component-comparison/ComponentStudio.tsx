@@ -16,6 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import ComponentPreviewBoundary from '../ComponentPreviewBoundary';
+import { returnFromComponentLibrary } from '../useUrlSync';
 import { runLibraryAction } from '../intelligent-ui/actions';
 import { demoTools } from '../intelligent-ui/demo-data';
 import { compositionPrograms } from '../intelligent-ui/gallery/composition-programs';
@@ -85,7 +86,7 @@ function extractComponentNames(source: string): string[] {
   return [...found];
 }
 
-export default function ComponentStudio() {
+export default function ComponentStudio({ workspaceHref }: { workspaceHref: string }) {
   const types = useMemo(() => createComparisonTypes(window.location.origin), []);
   const [view, setView] = useState<StudioView>('playground');
   const [selection, setSelection] = useState<ComparisonSelection>(() => readStoredSelection(types));
@@ -303,7 +304,7 @@ export default function ComponentStudio() {
             </button>
           </nav>
 
-          <a className="studio-back-link" href="/">
+          <a className="studio-back-link" href={workspaceHref} onClick={returnFromComponentLibrary}>
             <ArrowLeft size={14} aria-hidden />
             <span>返回工作区</span>
           </a>

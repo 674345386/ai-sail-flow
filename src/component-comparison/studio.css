@@ -1,3 +1,20 @@
+.app-shell.component-library-page > .main-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin-left: 0;
+}
+
+.component-library-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.component-library-scroll .studio-shell {
+  min-height: 100%;
+}
+
 .studio-shell {
   min-height: 100vh;
   background: #f7f8f6;
@@ -269,6 +286,9 @@
 
 /* Main Content Area */
 .studio-main {
+  display: block;
+  min-height: 0;
+  width: 100%;
   max-width: 1480px;
   margin: 0 auto;
   padding: 20px 24px 48px;

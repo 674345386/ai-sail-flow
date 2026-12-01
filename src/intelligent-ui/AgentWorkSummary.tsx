@@ -3,25 +3,13 @@ import { AlertCircle, Atom, ChevronRight, FileText, Globe, Sparkles, Square, Ter
 import type { AgentWork, AgentWorkStep, AgentWorkStepKind } from '../../shared/agent-message';
 import { formatAgentWorkDuration } from '../../shared/agent-work';
 import { useLang } from '../i18n';
+import { agentTransportPhase } from './agent-transport';
 
 const URL_ONLY = /^https?:\/\/\S+$/i;
 const UUID_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const SHORT_ID_PATTERN = /\b(?:stepId|videoId|audioId|projectId|itemId|proposalId|routeId)\s*[:=]?\s*[\w.-]+/gi;
 const CJK_PATTERN = /[\u4e00-\u9fff]/g;
 const RAW_SLUG_PATTERN = /^[a-z0-9_.:/-]+$/i;
-
-const TRANSPORT_LABELS = new Set([
-  '已接收请求',
-  '正在启动创作 Agent…',
-  '正在连接创作 Agent…',
-  '正在准备本轮请求…',
-  '正在读取模型配置…',
-  '正在创建会话…',
-  '正在恢复会话…',
-  '正在提交本轮请求…',
-  '正在等待 Agent 响应…',
-  '正在发送补充指令…',
-]);
 
 const EXPERIMENT_ACTION_HEADLINES: Record<string, { zh: string; en: string }> = {
   'propose-routes': { zh: '规划并更新视频制作路线提案', en: 'Planning video production routes' },
@@ -42,12 +30,12 @@ function normalizeStepLabel(label: string) {
 
 function inferStepKind(step: AgentWorkStep): AgentWorkStepKind {
   if (step.kind) return step.kind;
+  if (agentTransportPhase(step.label)) return 'status';
   const text = `${step.label} ${step.detail || ''}`;
   if (URL_ONLY.test(step.detail?.trim() || '') || /读取网页|抓取|Fetch/i.test(text)) return 'fetch';
   if (/查询资料|搜索|Search/i.test(text)) return 'search';
   if (/执行命令|命令|Terminal|Shell/i.test(text)) return 'command';
   if (/生成回答|回答|Reply|Write/i.test(text)) return 'reply';
-  if (TRANSPORT_LABELS.has(step.label)) return 'status';
   if (/思考|分析|Think/i.test(text)) return 'think';
   return 'tool';
 }
@@ -289,7 +277,7 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
         ...step,
         kind,
         text: stepDisplayText(step, kind),
-        isTransport: kind === 'status' || TRANSPORT_LABELS.has(step.label),
+        isTransport: kind === 'status',
       };
     });
     const meaningful = mapped.filter(step => !step.isTransport);
@@ -314,8 +302,9 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
 
   const latestFeedItem = feedItems.at(-1);
 
+  const transport = agentTransportPhase(work.steps.at(-1)?.label);
   const phaseTitle = running
-    ? (english ? 'Thinking it through' : '正在思考中')
+    ? (transport?.[lang] ?? (english ? 'Thinking it through' : '正在思考中'))
     : failed
       ? (english ? 'Request failed' : '处理失败')
       : work.status === 'interrupted'

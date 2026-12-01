@@ -1,16 +1,24 @@
-import { useEffect, useReducer, useRef } from 'react';
+import { useEffect, useReducer, useRef, type MouseEvent } from 'react';
 import { readAuthCallback, supabase } from './auth';
+export type ComponentLibraryRoute = { kind: 'components'; creativeId?: string };
 export type AppRoute =
   | { kind: 'landing'; mode?: 'agent' }
   | { kind: 'library' }
   | { kind: 'jobs' }
+  | ComponentLibraryRoute
   | { kind: 'creative'; id: string };
 
 export const appTitle = 'AI Creative Lab';
 
 const creativeViews = new Set(['canvas', 'upload', 'materials', 'analysis', 'breakdown', 'remix', 'rewrite']);
 
-export function parseRoute(pathname: string): AppRoute | null {
+const componentLibraryPath = '/component-library.html';
+
+export function parseRoute(pathname: string, search = ''): AppRoute | null {
+  if (pathname === componentLibraryPath) {
+    const creativeId = new URLSearchParams(search).get('creative') || undefined;
+    return { kind: 'components', creativeId };
+  }
   const parts = pathname.split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return part; } });
   if (!parts.length) return { kind: 'landing' };
   if (parts[0] === 'agent' && parts.length === 1) return { kind: 'landing', mode: 'agent' };
@@ -27,7 +35,29 @@ export function routePath(route: AppRoute): string {
   if (route.kind === 'landing') return route.mode === 'agent' ? '/agent' : '/';
   if (route.kind === 'library') return '/library';
   if (route.kind === 'jobs') return '/jobs';
+  if (route.kind === 'components') return route.creativeId
+    ? componentLibraryPath + '?' + new URLSearchParams({ creative: route.creativeId })
+    : componentLibraryPath;
   return `/creative/${encodeURIComponent(route.id)}/canvas`;
+}
+
+export const currentRoute = () => parseRoute(window.location.pathname, window.location.search);
+
+const plainClick = (event: MouseEvent<HTMLAnchorElement>) =>
+  !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+export function openComponentLibrary(event: MouseEvent<HTMLAnchorElement>) {
+  if (!plainClick(event)) return;
+  event.preventDefault();
+  window.history.pushState({ componentLibraryFrom: window.location.pathname }, '', event.currentTarget.href);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+export function returnFromComponentLibrary(event: MouseEvent<HTMLAnchorElement>) {
+  if (plainClick(event) && window.history.state?.componentLibraryFrom === event.currentTarget.pathname) {
+    event.preventDefault();
+    window.history.back();
+  }
 }
 
 // The next URL write uses replaceState instead of pushState (system-driven changes: boot, job completion, auth).
@@ -55,7 +85,7 @@ export function useUrlSync({ path, title, ready, paused, onRoute }: {
     if (!ready || paused || applying.current || !path || authCallbackPending()) return;
     const replace = replaceNext;
     replaceNext = false;
-    if (path === window.location.pathname) return;
+    if (path === window.location.pathname || path === window.location.pathname + window.location.search) return;
     if (replace) window.history.replaceState(null, '', path);
     else window.history.pushState(null, '', path);
   });
@@ -66,7 +96,7 @@ export function useUrlSync({ path, title, ready, paused, onRoute }: {
   useEffect(() => {
     const onPopState = () => {
       if (!readyRef.current || authCallbackPending()) return;
-      const route = parseRoute(window.location.pathname);
+      const route = currentRoute();
       applying.current = true;
       void Promise.resolve()
         .then(() => route ? onRouteRef.current(route) : undefined)

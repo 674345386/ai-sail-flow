@@ -1,6 +1,7 @@
 import { DEFAULT_COLOR, DEFAULT_SHAPE, COLOR_BY_ID, SHAPE_BY_ID, type ColorId, type ShapeId } from './bot/skins';
 import { DEFAULT_EXPRESSION, EXPRESSION_BY_ID, type ExpressionId } from './bot/expressions';
 import type { StateId } from './bot/states';
+import { agentTransportPhase } from '../intelligent-ui/agent-transport';
 
 export interface BloubAvatarConfig {
   shape: ShapeId;
@@ -142,6 +143,11 @@ export function resolveAgentBloubState(input: AgentBloubContextInput): ResolvedA
     };
   }
   if (input.sending || input.status === 'running') {
+    const activity = input.activity || input.latestStep;
+    const transport = agentTransportPhase(activity);
+    if (activity && transport) {
+      return { state: 'idle', label: transport['zh-CN'], detail: activity, tone: 'working' };
+    }
     const hint = `${input.activity || ''} ${input.latestStep || ''}`.toLowerCase();
     if (/视频|合成|剪辑|渲染|镜头|首尾帧|video|compose|minimax|ffmpeg/.test(hint)) {
       return {

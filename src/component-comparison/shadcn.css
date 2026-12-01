@@ -31,6 +31,28 @@
   --sh-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --sh-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.07), 0 1px 2px -1px rgb(0 0 0 / 0.06);
 
+  /* Re-bind Tailwind/shadcn semantic tokens locally so legacy app CSS
+     (elevenlabs.css / styles.css --muted, --background, --foreground) cannot
+     corrupt shadcn primitives like Tabs, Card, Badge, Select, and Table. */
+  --background: var(--sh-bg);
+  --foreground: var(--sh-fg);
+  --card: var(--sh-card);
+  --card-foreground: var(--sh-card-fg);
+  --popover: var(--sh-bg);
+  --popover-foreground: var(--sh-fg);
+  --primary: var(--sh-primary);
+  --primary-foreground: var(--sh-primary-fg);
+  --secondary: var(--sh-secondary);
+  --secondary-foreground: var(--sh-secondary-fg);
+  --muted: var(--sh-muted);
+  --muted-foreground: var(--sh-muted-fg);
+  --accent: var(--sh-accent);
+  --accent-foreground: var(--sh-fg);
+  --destructive: var(--sh-destructive);
+  --border: var(--sh-border);
+  --input: var(--sh-input);
+  --ring: var(--sh-ring);
+
   /* Map OpenUI semantic variables onto shadcn/ui Zinc tokens */
   --iui-canvas: var(--sh-bg);
   --iui-ink: var(--sh-fg);
@@ -280,21 +302,32 @@
 }
 
 /* SegmentedControl (shadcn TabsList style) */
-[data-ui-kit="shadcn"] > .iui-segmented {
+[data-ui-kit="shadcn"] > .iui-segmented,
+[data-ui-kit="shadcn"] [data-slot="tabs-list"] {
   background: var(--sh-muted);
   border: 1px solid var(--sh-border);
   border-radius: var(--sh-radius-md);
   padding: 3px;
   gap: 2px;
+  color: var(--sh-muted-fg);
 }
 
-[data-ui-kit="shadcn"] > .iui-segmented > button {
+[data-ui-kit="shadcn"] > .iui-segmented > button,
+[data-ui-kit="shadcn"] [data-slot="tabs-trigger"] {
   border-radius: calc(var(--sh-radius-md) - 2px);
+  background: transparent;
   font-weight: 500;
   color: var(--sh-muted-fg);
 }
 
-[data-ui-kit="shadcn"] > .iui-segmented > button.is-selected {
+[data-ui-kit="shadcn"] > .iui-segmented > button:hover:not(.is-selected),
+[data-ui-kit="shadcn"] [data-slot="tabs-trigger"]:hover:not([data-active]):not([aria-selected="true"]) {
+  color: var(--sh-fg);
+}
+
+[data-ui-kit="shadcn"] > .iui-segmented > button.is-selected,
+[data-ui-kit="shadcn"] [data-slot="tabs-trigger"][data-active],
+[data-ui-kit="shadcn"] [data-slot="tabs-trigger"][aria-selected="true"] {
   background: var(--sh-bg);
   color: var(--sh-fg);
   box-shadow: var(--sh-shadow-xs);

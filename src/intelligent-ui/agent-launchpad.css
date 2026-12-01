@@ -1,0 +1,610 @@
+/* ============================================================================
+ * Level 4 Agent Harness Launchpad (Fixed Dark Obsidian + Indigo Radial Glow)
+ * & Dual-Mode Adaptive Workspace (Single-Column Chat vs Split-Pane Task)
+ * ============================================================================ */
+
+/* Seamless edge-to-edge dark topbar & canvas when empty launchpad is active */
+.app-shell.is-launchpad-dark .unified-workspace {
+  background: #0b0c0f !important;
+}
+.app-shell.is-launchpad-dark .main-shell > .topbar,
+.app-shell:has(.unified-workspace).is-launchpad-dark .topbar {
+  background: #0b0c0f !important;
+  border-bottom: 1px solid transparent !important;
+  box-shadow: none !important;
+  color: rgba(255, 255, 255, 0.84);
+}
+.app-shell.is-launchpad-dark .topbar .breadcrumbs,
+.app-shell.is-launchpad-dark .topbar .breadcrumbs span,
+.app-shell.is-launchpad-dark .topbar .breadcrumbs button,
+.app-shell.is-launchpad-dark .topbar .icon-btn {
+  color: rgba(255, 255, 255, 0.62);
+}
+.app-shell.is-launchpad-dark .topbar .breadcrumbs .breadcrumb-current {
+  color: rgba(255, 255, 255, 0.9);
+}
+.app-shell.is-launchpad-dark .topbar .breadcrumbs button:hover {
+  color: #ffffff;
+}
+.app-shell.is-launchpad-dark .topbar .btn.small {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.82);
+}
+.app-shell.is-launchpad-dark .topbar .btn.small:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
+}
+.app-shell.is-launchpad-dark .topbar .topbar-divider,
+.app-shell.is-launchpad-dark .topbar .topbar-leading-divider {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+/* Single-column mode (Launchpad OR active Chat mode without right panel) */
+.iua-workspace.is-single-column .iua-conversation {
+  flex: 1 1 100% !important;
+  max-width: none;
+  --iua-content-width: 760px;
+}
+.iua-workspace.is-single-column .iua-resizer,
+.iua-workspace.is-single-column .iua-output {
+  display: none;
+}
+
+/* Smooth reveal when transitioning from Launchpad / Chat into Split-Pane */
+.iua-workspace:not(.is-single-column) .iua-output {
+  animation: iua-panel-reveal 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes iua-panel-reveal {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* ============================================================================
+ * Fixed Dark Launchpad Layout (Matches Gemini Desktop / DeepSeek Harness)
+ * ============================================================================ */
+.intelligent-agent .iua-workspace.is-launchpad .iua-conversation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 24px 88px;
+  background:
+    radial-gradient(680px 440px at 52% 56%, rgba(44, 52, 168, 0.56) 0%, rgba(28, 34, 118, 0.32) 38%, rgba(16, 19, 54, 0.12) 66%, transparent 84%),
+    radial-gradient(460px 300px at 58% 48%, rgba(74, 68, 212, 0.24) 0%, transparent 72%),
+    #0b0c0f !important;
+  color: rgba(255, 255, 255, 0.94);
+  --iua-bg: #151722;
+  --iua-raised: #1e2132;
+  --iua-text: rgba(255, 255, 255, 0.94);
+  --iua-muted: rgba(255, 255, 255, 0.56);
+  --iua-line: rgba(255, 255, 255, 0.14);
+  --iua-control-ink: rgba(255, 255, 255, 0.94);
+  --iua-control-muted: rgba(255, 255, 255, 0.58);
+  --iua-control-on-ink: #0b0c0f;
+  --iui-hover: rgba(255, 255, 255, 0.08);
+  --iui-border-strong: rgba(165, 180, 252, 0.34);
+  --iui-focus: rgba(129, 140, 248, 0.6);
+  overflow-y: auto;
+  transition: background 280ms ease;
+}
+
+/* Slightly cooler cobalt glow when Chat mode is active */
+.intelligent-agent .iua-workspace.is-launchpad[data-session-mode="chat"] .iua-conversation {
+  background:
+    radial-gradient(680px 440px at 52% 56%, rgba(34, 52, 152, 0.54) 0%, rgba(22, 34, 104, 0.30) 38%, rgba(13, 19, 48, 0.12) 66%, transparent 84%),
+    radial-gradient(460px 300px at 58% 48%, rgba(56, 82, 204, 0.22) 0%, transparent 72%),
+    #0b0c0f !important;
+}
+
+/* Hide legacy backdrop & chat elements on empty launchpad so the glow is unobstructed */
+.intelligent-agent .iua-workspace.is-launchpad .iua-conversation > .iua-chat-backdrop,
+.intelligent-agent .iua-workspace.is-launchpad .iua-agent-presence,
+.intelligent-agent .iua-workspace.is-launchpad .iua-messages {
+  display: none;
+}
+
+.iua-launchpad-hero {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 740px;
+  margin-bottom: 26px;
+  text-align: center;
+  animation: iua-launchpad-fade 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes iua-launchpad-fade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.iua-launchpad-title {
+  margin: 0;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  font-size: clamp(26px, 2.8vw, 32px);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+/* Center floating glass composer card */
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-area {
+  position: relative;
+  z-index: 3;
+  width: min(740px, 100%);
+  padding: 0;
+}
+
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer {
+  position: relative;
+  padding: 16px 18px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 22px !important;
+  background: rgba(30, 32, 48, 0.58) !important;
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow:
+    0 20px 56px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer::before {
+  display: none;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer:focus-within {
+  border-color: rgba(165, 180, 252, 0.34) !important;
+  background: rgba(32, 35, 52, 0.72) !important;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.54),
+    0 0 0 1px rgba(129, 140, 248, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer textarea {
+  min-height: 36px;
+  max-height: 180px;
+  padding: 2px 4px 12px;
+  color: rgba(255, 255, 255, 0.94);
+  caret-color: #818cf8;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer textarea::placeholder {
+  color: rgba(255, 255, 255, 0.44);
+}
+
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions {
+  margin-top: 6px;
+  gap: 6px;
+}
+
+/* Override .iua-composer-actions > button circle rule with higher specificity */
+.intelligent-agent .iua-composer-actions > .iua-composer-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--iua-muted);
+  font-size: 13px;
+  font-weight: 450;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+.intelligent-agent .iua-composer-actions > .iua-composer-tool-btn:hover:not(:disabled) {
+  background: var(--iui-hover);
+  color: var(--iua-text);
+}
+
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > .iua-composer-tool-btn {
+  color: rgba(255, 255, 255, 0.84);
+  background: transparent;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > .iua-composer-tool-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > .iua-attach-button {
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > .iua-attach-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer .iua-model-picker > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 13px;
+  font-weight: 500;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer .iua-model-picker > button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer .iua-model-picker > button small {
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 12px;
+  font-weight: 400;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > button[type="submit"] {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #4f5bd5;
+  color: #ffffff;
+  box-shadow: 0 2px 12px rgba(79, 91, 213, 0.42);
+  transition: background 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > button[type="submit"]:hover:not(:disabled) {
+  background: #6366f1;
+  transform: translateY(-1px);
+}
+.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > button[type="submit"]:disabled {
+  background: rgba(79, 91, 213, 0.32);
+  color: rgba(255, 255, 255, 0.5);
+  box-shadow: none;
+  opacity: 1;
+}
+
+/* Mounted @Skill Chips inside Composer */
+.iua-mounted-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.iua-skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+  font-size: 12px;
+  font-weight: 500;
+}
+.iua-workspace:not(.is-launchpad) .iua-skill-chip {
+  border-color: var(--iua-line);
+  background: var(--iua-raised);
+  color: var(--iua-text);
+}
+.iua-skill-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.iua-skill-chip button:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Mode Toggle Pill (Chat | Task) */
+.iua-mode-toggle {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 16px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(12, 13, 22, 0.86);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+.iua-mode-toggle button {
+  min-width: 58px;
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+.iua-mode-toggle button:hover:not([aria-pressed="true"]) {
+  color: rgba(255, 255, 255, 0.88);
+}
+.iua-mode-toggle button[aria-pressed="true"] {
+  background: rgba(54, 58, 76, 0.92);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* 3 Prompt Starter Suggestions below the toggle (left-aligned with composer) */
+.iua-launchpad-starters {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(740px, 100%);
+  padding: 0 8px;
+  margin-top: 38px;
+}
+.iua-launchpad-starter {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+.iua-launchpad-starter svg {
+  flex: none;
+  color: rgba(255, 255, 255, 0.68);
+  transition: color 140ms ease;
+}
+.iua-launchpad-starter:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+.iua-launchpad-starter:hover svg {
+  color: #a5b4fc;
+}
+
+/* @ Mention & Skills Quick-Mount Popover */
+.iua-mention-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 45;
+  width: min(380px, 100%);
+  max-height: 340px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 22, 34, 0.96);
+  color: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-popover {
+  border-color: var(--iua-line);
+  background: var(--iua-bg);
+  color: var(--iua-text);
+  box-shadow: var(--iui-shadow);
+}
+.iua-mention-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.56);
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-head {
+  border-bottom-color: var(--iua-line);
+  color: var(--iua-muted);
+}
+.iua-mention-head small {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(129, 140, 248, 0.18);
+  color: #a5b4fc;
+  font-size: 11px;
+}
+.iua-mention-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+}
+.iua-mention-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+.iua-mention-group:last-child {
+  margin-bottom: 0;
+}
+.iua-mention-group-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px 3px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.45);
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-group-label {
+  color: var(--iua-muted);
+}
+.iua-mention-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.iua-mention-item.is-active,
+.iua-mention-item:hover {
+  background: rgba(129, 140, 248, 0.16);
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-item.is-active,
+.iua-workspace:not(.is-launchpad) .iua-mention-item:hover {
+  background: var(--iui-hover);
+}
+.iua-mention-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.78);
+}
+.iua-mention-icon.is-skill {
+  background: rgba(99, 102, 241, 0.2);
+  color: #a5b4fc;
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-icon {
+  background: var(--iua-raised);
+  color: var(--iua-muted);
+}
+.iua-mention-copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.iua-mention-copy strong {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.iua-mention-copy small {
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-copy small {
+  color: var(--iua-muted);
+}
+.iua-mention-check {
+  flex: none;
+  color: #818cf8;
+}
+.iua-mention-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px 12px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+}
+.iua-mention-footer {
+  padding: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-footer {
+  border-top-color: var(--iua-line);
+}
+.iua-mention-footer button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  cursor: pointer;
+}
+.iua-mention-footer button:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-footer button {
+  color: var(--iua-muted);
+}
+.iua-workspace:not(.is-launchpad) .iua-mention-footer button:hover {
+  background: var(--iui-hover);
+  color: var(--iua-text);
+}
+
+/* Header toggle button for expanding/collapsing workspace in Chat mode */
+.iua-agent-presence-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.iua-pane-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--iua-line);
+  border-radius: 999px;
+  background: var(--iua-raised);
+  color: var(--iua-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.iua-pane-toggle-btn:hover {
+  border-color: var(--iui-border-strong);
+  background: var(--iui-hover);
+}
