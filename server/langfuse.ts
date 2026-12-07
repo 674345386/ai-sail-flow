@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { resolveProjectRoot } from './runtime-root';
 import type { Project } from '../shared/domain';
 import type { AgentState } from '../shared/intelligent-ui';
 import type {
@@ -20,9 +20,9 @@ import type {
 } from '../shared/langfuse';
 import { listVideoSkillsWithState } from './video-skills';
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = resolveProjectRoot(import.meta.url);
 function dataRoot(): string {
-  return path.resolve(process.env.SOP_DATA_DIR || path.resolve(moduleDir, '../data'));
+  return path.resolve(process.env.SOP_DATA_DIR || path.resolve(projectRoot, 'data'));
 }
 function configPath(): string {
   return path.join(dataRoot(), 'langfuse-config.json');
@@ -146,17 +146,37 @@ function loadStoredTraces(): LangfuseTrace[] {
   return cachedTraces;
 }
 
+let pendingTraceWriteTimer: NodeJS.Timeout | undefined;
+let traceWriteChain: Promise<void> = Promise.resolve();
+let traceWriteDirty = false;
+
+function flushTracesAsync(): void {
+  if (!traceWriteDirty || !cachedTraces) return;
+  traceWriteDirty = false;
+  const snapshot = cachedTraces;
+  const dest = tracesPath();
+  traceWriteChain = traceWriteChain.then(async () => {
+    try {
+      await fs.promises.mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
+      const temp = `${dest}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 8)}.tmp`;
+      await fs.promises.writeFile(temp, JSON.stringify(snapshot), { mode: 0o600 });
+      await fs.promises.rename(temp, dest);
+    } catch {
+      // Non-blocking observability storage.
+    }
+  });
+}
+
 function persistTraces(traces: LangfuseTrace[]): void {
   cachedTraces = traces.slice(0, MAX_STORED_TRACES);
-  try {
-    const dest = tracesPath();
-    fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
-    const temp = `${dest}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(cachedTraces), { mode: 0o600 });
-    fs.renameSync(temp, dest);
-  } catch {
-    // Non-blocking observability storage.
-  }
+  traceWriteDirty = true;
+  if (pendingTraceWriteTimer) return;
+  // Coalesce bursty span updates and write off the main thread.
+  pendingTraceWriteTimer = setTimeout(() => {
+    pendingTraceWriteTimer = undefined;
+    flushTracesAsync();
+  }, 250);
+  pendingTraceWriteTimer.unref?.();
 }
 
 async function ingestTraceToLangfuse(trace: LangfuseTrace): Promise<void> {

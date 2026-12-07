@@ -12,6 +12,15 @@ const messages = {
     title: '创作灵感，成为灵感',
     subtitle: '探索发现，让灵感先做一次实验',
     placeholder: '描述你想创作的内容，例如：为我的香水制作一支有电影感的夏日广告…',
+    placeholderPrefix: '描述你想创作的内容，例如：',
+    placeholderExamples: [
+      '为我的香水制作一支有电影感的夏日广告',
+      '拆解这条爆款短视频的镜头语言并生成复刻分镜',
+      '为新款耳机设计一组 4K 极简棚拍与户外场景主图',
+      '把这张产品图延展成 15 秒高质感品牌短片',
+    ],
+    placeholderTypeMs: 65,
+    placeholderDeleteMs: 32,
     prompt: '描述你的创作想法', models: 'AI 创作模型',
     video: '视频', image: '图片', audio: '音频', kind: '支持上传的附件类型', attach: '添加视频、图片或音频，也可直接粘贴或拖入', remove: '移除',
     start: '开始创作', preparing: '正在准备', overview: '认识 AI Creative Lab',
@@ -23,6 +32,15 @@ const messages = {
     title: 'Create inspiration.\nBecome inspiration.',
     subtitle: 'Explore. Discover. Put inspiration to the test.',
     placeholder: 'Describe what you want to create, e.g. a cinematic summer campaign for my perfume…',
+    placeholderPrefix: 'Describe what you want to create, e.g. ',
+    placeholderExamples: [
+      'a cinematic summer campaign for my perfume',
+      'break down this viral video into reusable storyboards',
+      'a set of 4K studio and lifestyle hero shots for my headphones',
+      'turn this product photo into a 15-second brand film',
+    ],
+    placeholderTypeMs: 42,
+    placeholderDeleteMs: 22,
     prompt: 'Describe your creative idea', models: 'AI creative models',
     video: 'Video', image: 'Image', audio: 'Audio', kind: 'Supported attachment types', attach: 'Add video, images or audio; paste or drop files here', remove: 'Remove',
     start: 'Start creating', preparing: 'Preparing', overview: 'Meet AI Creative Lab',
@@ -31,6 +49,69 @@ const messages = {
     attachmentPrompt: 'Please review the attached references and help me continue creating.',
   },
 };
+
+function useTypewriterPlaceholder({
+  prefix,
+  examples,
+  fallback,
+  typeMs,
+  deleteMs,
+  active,
+}: {
+  prefix: string;
+  examples: readonly string[];
+  fallback: string;
+  typeMs: number;
+  deleteMs: number;
+  active: boolean;
+}) {
+  const [text, setText] = useState(fallback);
+
+  useEffect(() => {
+    const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || !examples.length) {
+      setText(fallback);
+      return;
+    }
+    if (!active) return;
+
+    let exampleIndex = 0;
+    let charIndex = 0;
+    let deleting = false;
+    let timer = 0;
+
+    setText(prefix);
+
+    const step = () => {
+      const chars = Array.from(examples[exampleIndex] ?? '');
+      if (!deleting) {
+        charIndex += 1;
+        setText(prefix + chars.slice(0, charIndex).join(''));
+        if (charIndex >= chars.length) {
+          deleting = true;
+          timer = window.setTimeout(step, 1800);
+        } else {
+          timer = window.setTimeout(step, typeMs);
+        }
+      } else {
+        charIndex -= 1;
+        setText(prefix + chars.slice(0, Math.max(0, charIndex)).join(''));
+        if (charIndex <= 0) {
+          deleting = false;
+          exampleIndex = (exampleIndex + 1) % examples.length;
+          timer = window.setTimeout(step, 320);
+        } else {
+          timer = window.setTimeout(step, deleteMs);
+        }
+      }
+    };
+
+    timer = window.setTimeout(step, 360);
+    return () => window.clearTimeout(timer);
+  }, [active, prefix, examples, fallback, typeMs, deleteMs]);
+
+  return text;
+}
 
 type Reference = { id: string; file: File; kind: PromptMediaKind };
 
@@ -70,6 +151,14 @@ export default function LandingPromptHero({ onStart, busy, error }: {
   const [prompt, setPrompt] = useState('');
   const [references, setReferences] = useState<Reference[]>([]);
   const [inputError, setInputError] = useState('');
+  const animatedPlaceholder = useTypewriterPlaceholder({
+    prefix: t.placeholderPrefix,
+    examples: t.placeholderExamples,
+    fallback: t.placeholder,
+    typeMs: t.placeholderTypeMs,
+    deleteMs: t.placeholderDeleteMs,
+    active: !prompt && !busy,
+  });
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const section = useRef<HTMLElement>(null);
@@ -132,7 +221,7 @@ export default function LandingPromptHero({ onStart, busy, error }: {
         </li>)}</ul>}
         <textarea ref={textarea} value={prompt} onChange={event => { setPrompt(event.target.value); setInputError(''); }} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
-        }} placeholder={t.placeholder} aria-label={t.prompt} aria-invalid={!!inputError || undefined} aria-describedby={inputError || error ? 'lp-error' : undefined} maxLength={6000} rows={3} disabled={busy} />
+        }} placeholder={animatedPlaceholder} aria-label={t.prompt} aria-invalid={!!inputError || undefined} aria-describedby={inputError || error ? 'lp-error' : undefined} maxLength={6000} rows={3} disabled={busy} />
         <div className="lp-toolbar">
           <div className="lp-tools">
             <button type="button" className="lp-attach" title={t.attach} aria-label={t.attach} disabled={busy} onClick={() => fileInput.current?.click()}><Plus size={22} /></button>

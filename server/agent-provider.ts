@@ -1,9 +1,9 @@
-import { fileURLToPath } from 'node:url';
 import { DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL } from '../shared/agent-models';
 import { accountWorkspacesEnabled, workspaceDirectory } from './workspace-storage';
 import path from 'node:path';
 import fs from 'node:fs';
 import { ensureSystemSkills } from './system-skills';
+import { resolveProjectRoot } from './runtime-root';
 
 export type AgentProviderConfig = {
   id: string;
@@ -30,8 +30,9 @@ if (!/^[a-zA-Z][\w-]{0,63}$/.test(id)) throw new Error('SOP_AGENT_PROVIDER æ ¼å¼
 const custom = id !== 'codex';
 const deepSeekBaseUrl = 'https://api.deepseek.com';
 const defaultGeminiBaseUrl = 'https://maiai.ai/v1';
-const deepSeekCatalog = fileURLToPath(new URL('./providers/deepseek-models.json', import.meta.url));
-const geminiCatalog = fileURLToPath(new URL('./providers/gemini-models.json', import.meta.url));
+const projectRoot = resolveProjectRoot(import.meta.url);
+const deepSeekCatalog = path.join(projectRoot, 'server', 'providers', 'deepseek-models.json');
+const geminiCatalog = path.join(projectRoot, 'server', 'providers', 'gemini-models.json');
 
 function normalizeBaseUrl(value?: string) {
   return value?.trim().replace(/\/+$/, '') || undefined;

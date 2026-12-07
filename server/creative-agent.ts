@@ -5,18 +5,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { dataDir, getProject, saveProject } from './store';
-import { createWorkspaceCapabilities, workspaceDirectory, workspacePath, workspaceResource, workspaceUploadPath } from './workspace-storage';
+import { createWorkspaceCapabilities, withWorkspaceAccount, workspaceAccountId, workspaceDirectory, workspacePath, workspaceResource, workspaceUploadPath } from './workspace-storage';
+import { resolveProjectRoot } from './runtime-root';
 import { agentAttachmentContext, agentAttachmentDescription, agentMessageAttachments, sentAgentAttachmentIds, type AgentMessage, type AgentMessageImage, type AgentWorkStepKind } from '../shared/agent-message';
 import { appendAgentWorkDetail, createAgentWork, finishAgentWork, recordAgentWork, updateAgentWorkStep, type AgentWorkStepMeta } from '../shared/agent-work';
 import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, effortsForAgentModel, isAgentEffort } from '../shared/agent-models';
 import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
-import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, type AgentProviderConfig } from './agent-provider';
+import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, creativeAgentEnabled, type AgentProviderConfig } from './agent-provider';
 import { canvasComponentInput, type CanvasComponent, type CanvasComponentInput } from '../shared/agent-canvas-ui';
 import { formatPublicAgentError, type AgentState } from '../shared/intelligent-ui';
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
 
 import { isAgentAdaptation, normalizeAgentAdaptation, type AgentAdaptation } from '../shared/agent-adaptation';
-import { agentInstructionsFor, analysisOnlyRequest, explicitVideoExecution, referenceVideoWorkflowFor, type ReferenceVideoWorkflow } from './creative-agent-instructions';
+import { agentInstructionsFor, analysisOnlyRequest, explicitVideoExecution, isEverydayQaRequest, referenceVideoWorkflowFor, type ReferenceVideoWorkflow } from './creative-agent-instructions';
 import { completeReferenceSceneTable, referenceSceneImages } from '../shared/agent-video-analysis';
 import type { Project } from '../shared/domain';
 import { appendPresentationRequest, isAgentPresentation, normalizeAgentPresentation, type AgentPresentation } from '../shared/agent-presentation';
@@ -34,9 +35,11 @@ type AgentModelInfo = { model: string; displayName?: string; provider?: string; 
 export class AgentTurnConflictError extends Error {}
 export class AgentInputError extends Error {}
 
+const projectRoot = resolveProjectRoot(import.meta.url);
 const states = new Map<string, AgentState>();
 const savedActivities = workspaceResource(() => new Map<string, Promise<AgentActivity>>());
-const clients = new Map<string, AppServerClient>();
+const clientPool = new Map<string, AppServerClient>();
+const projectClients = new Map<string, AppServerClient>();
 const startingTurns = new Set<string>();
 const drainingQueues = new Set<string>();
 const steeringQueuedMessages = new Set<string>();
@@ -229,9 +232,16 @@ export function noteAgentVideoChanged(id: string) {
   if (states.has(id) || fs.existsSync(filename(id))) syncAgentVideo(id, getAgentState(id));
 }
 
+function clientPoolKey(provider: AgentProviderConfig, codexHome: string, accountId?: string) {
+  return `${accountId || 'default'}::${provider.key}::${codexHome}`;
+}
+
 class AppServerClient {
   private proc: ChildProcessWithoutNullStreams;
-  private loadedThreadId: string | undefined;
+  private loadedThreads = new Set<string>();
+  private threadToProject = new Map<string, string>();
+  private turnToProject = new Map<string, string>();
+  private boundProjects = new Set<string>();
   private initialized = false;
   private disposed = false;
   private models?: AgentModelInfo[];
@@ -240,14 +250,20 @@ class AppServerClient {
   private pending = new Map<number, { resolve: (value: Record<string, any>) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
   readonly ready: Promise<void>;
   private failure: Error | undefined;
-  constructor(private projectId: string, readonly provider: AgentProviderConfig, private onEvent: (message: Wire) => void) {
+  constructor(
+    readonly poolKey: string,
+    readonly provider: AgentProviderConfig,
+    readonly codexHome: string,
+    readonly accountId: string | undefined,
+    private onEvent: (projectId: string, message: Wire) => void,
+  ) {
     const cmd = process.env.SOP_AGENT_CODEX_BIN || 'codex';
     const extraBins = ['/opt/homebrew/bin', '/usr/local/bin'].filter(dir => fs.existsSync(dir));
     const currentPath = process.env.PATH || '';
     const mergedPath = [...new Set([...extraBins, ...currentPath.split(path.delimiter).filter(Boolean)])].join(path.delimiter);
-    const env = { ...process.env, PATH: mergedPath, CODEX_HOME: agentCodexHome(dataDir) };
-    const cwd = experimentWorkspace(projectId); fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
-    this.proc = spawn(cmd, ['app-server', '--stdio', ...agentProviderArgs(provider)], { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+    const env = { ...process.env, PATH: mergedPath, CODEX_HOME: codexHome };
+    fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+    this.proc = spawn(cmd, ['app-server', '--stdio', ...agentProviderArgs(provider)], { cwd: codexHome, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     const lines = createInterface({ input: this.proc.stdout, crlfDelay: Infinity });
     lines.on('line', line => {
       try { this.receive(JSON.parse(line) as Wire); }
@@ -266,11 +282,39 @@ class AppServerClient {
       throw error;
     });
   }
+  bindProject(projectId: string) {
+    this.boundProjects.add(projectId);
+    projectClients.set(projectId, this);
+  }
+  bindTurn(projectId: string, turnId: string) {
+    this.boundProjects.add(projectId);
+    this.turnToProject.set(turnId, projectId);
+  }
+  private resolveProjectId(message: Wire): string | undefined {
+    const params = message.params || {};
+    const threadId = typeof params.threadId === 'string'
+      ? params.threadId
+      : (params.thread as { id?: string } | undefined)?.id;
+    if (threadId && this.threadToProject.has(threadId)) return this.threadToProject.get(threadId);
+    const turnId = typeof params.turnId === 'string'
+      ? params.turnId
+      : (params.turn as { id?: string } | undefined)?.id;
+    if (turnId && this.turnToProject.has(turnId)) return this.turnToProject.get(turnId);
+    if (this.boundProjects.size === 1) return this.boundProjects.values().next().value;
+    return undefined;
+  }
+  private runInAccount(fn: () => void) {
+    if (this.accountId) withWorkspaceAccount(this.accountId, fn);
+    else fn();
+  }
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
     this.failure ??= new Error('已切换模型 Provider。');
-    if (clients.get(this.projectId) === this) clients.delete(this.projectId);
+    if (clientPool.get(this.poolKey) === this) clientPool.delete(this.poolKey);
+    for (const projectId of this.boundProjects) {
+      if (projectClients.get(projectId) === this) projectClients.delete(projectId);
+    }
     for (const [id, call] of this.pending) { clearTimeout(call.timer); call.reject(this.failure); this.pending.delete(id); }
     if (this.proc.pid && process.platform !== 'win32') {
       try { process.kill(-this.proc.pid, 'SIGKILL'); } catch { /* Already exited. */ }
@@ -281,21 +325,41 @@ class AppServerClient {
     this.failure = error;
     // Failed initialization must not poison every later retry for this creative.
     // An old process exiting must also leave any replacement client intact.
-    if (clients.get(this.projectId) === this) { clients.delete(this.projectId); referenceVideoWork.delete(this.projectId); }
+    if (clientPool.get(this.poolKey) === this) clientPool.delete(this.poolKey);
+    const affectedProjects = [...this.boundProjects];
+    for (const projectId of affectedProjects) {
+      if (projectClients.get(projectId) === this) {
+        projectClients.delete(projectId);
+        referenceVideoWork.delete(projectId);
+      }
+    }
     for (const [id, call] of this.pending) { clearTimeout(call.timer); call.reject(error); this.pending.delete(id); }
     // The npm launcher owns a native child; stop the group so it cannot retain DB locks.
     if (this.proc.pid && process.platform !== 'win32') {
       try { process.kill(-this.proc.pid, 'SIGKILL'); } catch { /* Already exited. */ }
     } else this.proc.kill('SIGKILL');
-    const state = getAgentState(this.projectId);
-    if (state.status === 'running') { state.status = 'failed'; state.error = error.message; state.queuePaused = true; finishAgentWork(state.messages, 'failed', undefined, formatPublicAgentError(error.message)); save(this.projectId); }
+    this.runInAccount(() => {
+      for (const projectId of affectedProjects) {
+        const state = getAgentState(projectId);
+        if (state.status === 'running') {
+          state.status = 'failed';
+          state.error = error.message;
+          state.queuePaused = true;
+          finishAgentWork(state.messages, 'failed', undefined, formatPublicAgentError(error.message));
+          save(projectId);
+        }
+      }
+    });
   }
   private receive(message: Wire) {
     if (typeof message.id === 'number') {
       const call = this.pending.get(message.id);
       if (call) { clearTimeout(call.timer); this.pending.delete(message.id); message.error ? call.reject(new Error(message.error.message || 'Codex 请求失败')) : call.resolve(message.result || {}); }
       else if (message.method) this.proc.stdin.write(`${JSON.stringify({ id: message.id, error: { code: -32601, message: '此操作不可用' } })}\n`);
-    } else if (message.method) this.onEvent(message);
+    } else if (message.method) {
+      const projectId = this.resolveProjectId(message);
+      if (projectId) this.runInAccount(() => this.onEvent(projectId, message));
+    }
   }
   private request(method: string, params: Record<string, unknown>, timeout = 30000): Promise<Record<string, any>> {
     if (this.failure) return Promise.reject(this.failure);
@@ -320,16 +384,44 @@ class AppServerClient {
       .finally(() => { this.modelRequest = undefined; });
     return this.modelRequest;
   }
-  hasLoadedThread(threadId: string) { return this.loadedThreadId === threadId; }
-  markThreadLoaded(threadId: string) { this.loadedThreadId = threadId; }
+  hasLoadedThread(threadId: string) { return this.loadedThreads.has(threadId); }
+  markThreadLoaded(threadId: string, projectId: string) {
+    this.loadedThreads.add(threadId);
+    this.threadToProject.set(threadId, projectId);
+    this.boundProjects.add(projectId);
+  }
 }
 
 const threadStartupTimeoutMs = 100_000;
 
-function configFor(id: string, nativeReference: boolean) {
+function mcpLaunchArgs(): string[] {
+  const compiled = path.join(projectRoot, 'server', '.dist', 'creative-agent-mcp.mjs');
+  if (fs.existsSync(compiled)) {
+    if (process.env.NODE_ENV === 'production') return [compiled];
+    try {
+      const compiledMtime = fs.statSync(compiled).mtimeMs;
+      const sourceMtime = Math.max(
+        fs.statSync(path.join(projectRoot, 'server', 'creative-agent-mcp.ts')).mtimeMs,
+        fs.statSync(path.join(projectRoot, 'server', 'creative-agent-tools.ts')).mtimeMs,
+      );
+      if (compiledMtime >= sourceMtime) return [compiled];
+    } catch {
+      return [compiled];
+    }
+  }
+  return ['--import', import.meta.resolve('tsx'), path.join(projectRoot, 'server', 'creative-agent-mcp.ts')];
+}
+
+function configFor(id: string, nativeReference: boolean, mountMcp = true) {
+  if (!mountMcp) {
+    return {
+      mcp_servers: {},
+      features: { shell_tool: false, unified_exec: false, code_mode: false, apply_patch_freeform: false, skip_host_skill_discovery: true },
+    };
+  }
   return { mcp_servers: { [PLATFORM_TOOL_SERVER_NAME]: {
     command: process.execPath,
-    args: ['--import', import.meta.resolve('tsx'), path.join(process.cwd(), 'server/creative-agent-mcp.ts')],
+    args: mcpLaunchArgs(),
     env: { SOP_AGENT_PROJECT_ID: id, SOP_AGENT_INTERNAL_TOKEN: agentCapabilities.issue(id), SOP_AGENT_INTERNAL_URL: `http://127.0.0.1:${process.env.SOP_PORT || '4317'}` },
     default_tools_approval_mode: agentMcpApprovalMode,
     startup_timeout_sec: 45,
@@ -450,12 +542,13 @@ function finishAgentTurn(id: string, state: AgentState, status?: string, error?:
 
 async function continueProductionDraft(id: string, state: AgentState, work: ReferenceVideoWork) {
   // One continuation in the same conversation only when its required artifact was omitted.
-  const client = clients.get(id), threadId = state.threadId;
+  const client = projectClients.get(id), threadId = state.threadId;
   const text = '平台继续当前用户的复刻二创任务。先用 get_creative 读取已保存的原片证据、方案与当前版本。复用可用的原片证据，按本轮的自由度和创作要求补齐 save_video_production 待确认方案和 update_experiment 的路线提案。方案须同时保存 creativeDirection（创意主线、保留项和调整建议）、调整后的中英母版、每段视频 Prompt 和关键帧 Prompt。保存成功后简短说明。此处只做分析与方案准备。';
   try {
     if (!client || !threadId) throw new Error('创作 Agent 连接已断开。');
     const started = await client.call('turn/start', { threadId, input: [{ type: 'text', text }], cwd: experimentWorkspace(id),
       approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: state.model, ...(state.effort ? { effort: state.effort } : {}) });
+    if (started.turn?.id) client.bindTurn(id, started.turn.id);
     if (work.cancelled && started.turn?.id) {
       await client.call('turn/interrupt', { threadId, turnId: started.turn.id });
       return;
@@ -557,13 +650,41 @@ function onNotification(id: string, message: Wire) {
   }
 }
 
-async function clientFor(id: string, provider: AgentProviderConfig = agentProvider) {
-  let client = clients.get(id);
-  if (client && client.provider.key !== provider.key) {
-    client.dispose();
-    client = undefined;
+function getOrCreatePooledClient(provider: AgentProviderConfig = agentProvider): AppServerClient {
+  const accountId = workspaceAccountId();
+  const codexHome = agentCodexHome(dataDir);
+  const key = clientPoolKey(provider, codexHome, accountId);
+  let client = clientPool.get(key);
+  if (!client) {
+    client = new AppServerClient(key, provider, codexHome, accountId, (projectId, message) => onNotification(projectId, message));
+    clientPool.set(key, client);
   }
-  if (!client) { client = new AppServerClient(id, provider, message => onNotification(id, message)); clients.set(id, client); }
+  return client;
+}
+
+function existingPooledClient(provider: AgentProviderConfig = agentProvider): AppServerClient | undefined {
+  try {
+    const accountId = workspaceAccountId();
+    const codexHome = agentCodexHome(dataDir);
+    return clientPool.get(clientPoolKey(provider, codexHome, accountId));
+  } catch {
+    return undefined;
+  }
+}
+
+export function prewarmAgentClient(provider: AgentProviderConfig = agentProvider): void {
+  if (!creativeAgentEnabled || process.env.SOP_AGENT_PREWARM === 'false') return;
+  try {
+    const client = getOrCreatePooledClient(provider);
+    void client.ready.catch(() => { /* Warmup failure is retried on demand. */ });
+  } catch {
+    /* Ignore warmup errors when workspace context or provider keys are not configured. */
+  }
+}
+
+async function clientFor(id: string, provider: AgentProviderConfig = agentProvider) {
+  const client = getOrCreatePooledClient(provider);
+  client.bindProject(id);
   // Finish the handshake before model-list fallback can swallow a startup error.
   await client.ready;
   return client;
@@ -680,7 +801,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     state.provider = provider.key;
     state.instructionsVersion = undefined;
   }
-  const existingClient = clients.get(id);
+  const existingClient = existingPooledClient(provider);
   state.activity = existingClient?.isReady && existingClient.provider.key === provider.key ? undefined : '正在初始化会话…';
   if (state.activity) recordAgentWork(state.messages, state.activity);
   state.error = undefined;
@@ -689,16 +810,55 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   save(id);
   try {
     onAccepted?.(state);
-    const client = await clientFor(id, provider);
     const cwd = experimentWorkspace(id);
     const presentation = normalizeAgentPresentation(state.presentation);
-    const { developerInstructions, instructionsVersion } = agentInstructionsFor(normalizeAgentAdaptation(state.adaptation), presentation, official, !!referenceWork);
+    const hasCreativeArtifacts = !!(
+      project?.videoProductionPlan
+      || project?.agentImages?.length
+      || project?.generatedVideos?.length
+      || project?.composedVideos?.length
+      || state.experiment?.nodes?.length
+    );
+    const qaMode = isEverydayQaRequest(prompt, {
+      official,
+      hasReferenceWorkflow: !!referenceWork,
+      hasReferenceVideo: availableVideos.length > 0,
+      hasAttachments: images.length > 0 || videos.length > 0 || audios.length > 0,
+      hasCreativeArtifacts,
+    });
+    const instructionMode = qaMode ? 'qa' : 'creative';
+    const { developerInstructions, instructionsVersion } = agentInstructionsFor(
+      normalizeAgentAdaptation(state.adaptation),
+      presentation,
+      official,
+      !!referenceWork,
+      instructionMode,
+    );
     const turnIndex = state.messages.filter(message => message.role === 'user').length;
+    const client = await clientFor(id, provider);
+    let effort: string | undefined = state.effort || provider.effort || DEFAULT_AGENT_EFFORT;
+    let supportedEfforts: string[] = [];
+    try {
+      const models = await listAgentModels(id, () => reportAgentProgress(id, state, '正在读取模型配置…'));
+      const current = models.find(item => item.model === selected);
+      supportedEfforts = (current?.supportedReasoningEfforts || []).map(option => option.reasoningEffort);
+      if (supportedEfforts.length && effort && !supportedEfforts.includes(effort)) {
+        effort = supportedEfforts.includes(DEFAULT_AGENT_EFFORT)
+          ? DEFAULT_AGENT_EFFORT
+          : supportedEfforts[0];
+      }
+    } catch { effort = undefined; }
+    let turnEffort = effort;
+    if (qaMode && process.env.SOP_AGENT_QA_FAST_EFFORT !== 'false' && turnEffort === 'high') {
+      const candidates = supportedEfforts.length ? supportedEfforts : [...effortsForAgentModel(selected)];
+      if (candidates.includes('low')) turnEffort = 'low';
+      else if (candidates.includes('medium')) turnEffort = 'medium';
+    }
     const contextSnippets: { source: string; title: string; content: string }[] = [
       {
         source: 'runtime-context',
-        title: `Runtime context · ${selected} (${state.effort || provider.effort || DEFAULT_AGENT_EFFORT}) · adaptation=${normalizeAgentAdaptation(state.adaptation)} · presentation=${presentation}`,
-        content: `Workspace: ${cwd}\nModel: ${selected} (${provider.key})\nAdaptation: ${normalizeAgentAdaptation(state.adaptation)}\nPresentation: ${presentation}\nReference Workflow: ${referenceWork?.mode || 'none'}`,
+        title: `Runtime context · ${selected} (${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}) · mode=${instructionMode} · adaptation=${normalizeAgentAdaptation(state.adaptation)} · presentation=${presentation}`,
+        content: `Workspace: ${cwd}\nModel: ${selected} (${provider.key})\nMode: ${instructionMode}\nEffort: ${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}\nAdaptation: ${normalizeAgentAdaptation(state.adaptation)}\nPresentation: ${presentation}\nReference Workflow: ${referenceWork?.mode || 'none'}`,
       },
       ...(attachmentInputs.length ? [{
         source: 'attachments-context',
@@ -706,33 +866,24 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
         content: attachmentInputs.filter((a): a is { type: 'text'; text: string } => a.type === 'text').map(a => a.text).join('\n'),
       }] : []),
     ];
-    startLangfuseTrace({ projectId: id, projectTitle: project?.title || '未命名创意', prompt, model: selected, provider: provider.key, effort: state.effort || provider.effort, instructionsVersion, turnIndex, systemPrompt: developerInstructions, contextSnippets });
-    let effort: string | undefined = state.effort || provider.effort || DEFAULT_AGENT_EFFORT;
-    try {
-      const models = await listAgentModels(id, () => reportAgentProgress(id, state, '正在读取模型配置…'));
-      const current = models.find(item => item.model === selected);
-      if (current?.supportedReasoningEfforts?.length && !current.supportedReasoningEfforts.some(option => option.reasoningEffort === effort)) {
-        effort = current.supportedReasoningEfforts.some(option => option.reasoningEffort === DEFAULT_AGENT_EFFORT)
-          ? DEFAULT_AGENT_EFFORT
-          : current.supportedReasoningEfforts[0]?.reasoningEffort;
-      }
-    } catch { effort = undefined; }
+    startLangfuseTrace({ projectId: id, projectTitle: project?.title || '未命名创意', prompt, model: selected, provider: provider.key, effort: turnEffort || provider.effort, instructionsVersion, turnIndex, systemPrompt: developerInstructions, contextSnippets });
     // Resuming an old Codex thread does not rewrite its original developer
     // instructions. Start a versioned context while retaining the full visible
     // conversation and a bounded history seed for the new model context.
     const upgrade = !!state.threadId && state.instructionsVersion !== instructionsVersion;
+    const mountMcp = !qaMode;
     if (!state.threadId || upgrade) {
       reportAgentProgress(id, state, '正在创建会话…');
-      const started = await client.call('thread/start', { model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, serviceName: PLATFORM_TOOL_SERVER_NAME, developerInstructions, config: configFor(id, !!referenceWork) }, threadStartupTimeoutMs);
+      const started = await client.call('thread/start', { model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, serviceName: PLATFORM_TOOL_SERVER_NAME, developerInstructions, config: configFor(id, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
       if (!started.thread?.id) throw new Error('无法创建 Codex 对话。');
       if (upgrade) state.previousThreadId = state.threadId;
       state.threadId = started.thread.id;
       state.instructionsVersion = instructionsVersion;
-      client.markThreadLoaded(state.threadId!);
+      client.markThreadLoaded(state.threadId!, id);
     } else if (!client.hasLoadedThread(state.threadId)) {
       reportAgentProgress(id, state, '正在恢复会话…');
-      await client.call('thread/resume', { threadId: state.threadId, excludeTurns: true, model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, developerInstructions, config: configFor(id, !!referenceWork) }, threadStartupTimeoutMs);
-      client.markThreadLoaded(state.threadId);
+      await client.call('thread/resume', { threadId: state.threadId, excludeTurns: true, model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, developerInstructions, config: configFor(id, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
+      client.markThreadLoaded(state.threadId, id);
     }
     state.model = selected;
     state.effort = effort || DEFAULT_AGENT_EFFORT;
@@ -745,7 +896,8 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     state.activity = submittingTurn;
     recordAgentWork(state.messages, submittingTurn);
     save(id);
-    const started = await client.call('turn/start', { threadId: state.threadId, input: [{ type: 'text', text: contextSeed + appendPresentationRequest(prompt + referenceContext + workflowContext, presentation) }, ...attachmentInputs], cwd, approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: selected, ...(effort ? { effort } : {}) });
+    const started = await client.call('turn/start', { threadId: state.threadId, input: [{ type: 'text', text: contextSeed + appendPresentationRequest(prompt + referenceContext + workflowContext, presentation) }, ...attachmentInputs], cwd, approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: selected, ...(turnEffort ? { effort: turnEffort } : {}) });
+    if (started.turn?.id) client.bindTurn(id, started.turn.id);
     userMessage.attachmentsSent = true;
     if (state.status === 'running') {
       if (!state.turnId && started.turn?.id !== referenceWork?.continuedFrom) state.turnId = started.turn?.id;
@@ -852,7 +1004,7 @@ export function resumeAgentQueue(id: string): AgentState {
 }
 
 export async function steerAgentTurn(id: string, prompt: string, expectedTurnId: string): Promise<AgentState> {
-  const state = getAgentState(id), client = clients.get(id);
+  const state = getAgentState(id), client = projectClients.get(id);
   if (state.status !== 'running') throw new AgentTurnConflictError('当前任务已结束，请重新发送消息。');
   if (!client || !state.threadId || !state.turnId) throw new AgentTurnConflictError('Agent 正在启动，请稍后发送补充指令。');
   if (state.turnId !== expectedTurnId) throw new AgentTurnConflictError('当前任务已变更，请核对后重新发送补充指令。');
@@ -878,7 +1030,7 @@ export async function steerAgentTurn(id: string, prompt: string, expectedTurnId:
 }
 
 export async function interruptAgentTurn(id: string) {
-  const state = getAgentState(id), client = clients.get(id);
+  const state = getAgentState(id), client = projectClients.get(id);
   state.queuePaused = true;
   const referenceWork = referenceVideoWork.get(id);
   if (state.status === 'running' && !state.turnId && referenceWork?.continuedFrom) {
@@ -918,8 +1070,8 @@ export async function setAgentModel(id: string, model?: string, effort?: string)
   if (providerChanged) {
     state.provider = provider.key;
     state.instructionsVersion = undefined;
-    const activeClient = clients.get(id);
-    if (activeClient && activeClient.provider.key !== provider.key) activeClient.dispose();
+    const activeClient = projectClients.get(id);
+    if (activeClient && activeClient.provider.key !== provider.key) projectClients.delete(id);
   }
   state.model = targetModel;
   state.effort = nextEffort;

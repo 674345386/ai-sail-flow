@@ -378,9 +378,6 @@
 /* Sidebar bottom-left placement: full-width trigger & upward-opening popover */
 .sidebar .sidebar-account-row {
   width: 100%;
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--workspace-line, rgba(128, 128, 128, 0.16));
 }
 .sidebar .account-menu-root {
   display: flex;

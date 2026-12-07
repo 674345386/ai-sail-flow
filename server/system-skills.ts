@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveProjectRoot } from './runtime-root';
 
 // Skills shipped with the app itself. They are copied into every agent codex
 // home so all creatives (and every account workspace) can use them, not only
 // the home where the skill happened to be authored.
-const bundledRoot = fileURLToPath(new URL('../assets/system-skills', import.meta.url));
+const bundledRoot = path.join(resolveProjectRoot(import.meta.url), 'assets', 'system-skills');
 
 /**
  * Idempotently seed bundled platform skills into `<codexHome>/skills/.system`.

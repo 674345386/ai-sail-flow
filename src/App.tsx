@@ -24,7 +24,6 @@ import type { AgentState } from '../shared/intelligent-ui';
 import { useAgentActivity } from './useAgentActivity';
 import { useSidebarActivityStream, useWorkspaceUpdates } from './useWorkspaceUpdates';
 import WorkspaceSearchPalette from './WorkspaceSearchPalette';
-import AnimatedBrandMark from './AnimatedBrandMark';
 import LandingHero from './LandingHero';
 import LandingPromptHero from './LandingPromptHero';
 import LandingPlayground from './LandingPlayground';
@@ -766,7 +765,6 @@ export default function App() {
         window.scrollTo(0, 0);
       }}><img className="brand-compact" src={LANDING_BRAND_MARK} alt="" width={28} height={28} /><div className="brand-icon"><img src="/assets/brand/sail-mark-dark.svg" alt="" width={40} height={40} /></div><div><strong>AI Creative Lab</strong><span>跨境内容工作台</span></div><Badge>V1</Badge></a><button className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button></div>
       <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => void quickNewSession()}><SquarePen size={18} strokeWidth={1.7} aria-hidden="true" /><span>New Session</span></button>
-      <div className="workspace-picker" title={defaultWorkspace.title}><span className="workspace-avatar workspace-brand-avatar"><AnimatedBrandMark /></span><span>{defaultWorkspace.title}<small>工作空间与创意</small></span></div>
       <button type="button" className={`nav-item sidebar-media-button ${showMediaLibrary ? 'active' : ''}`} aria-label="所有媒体" title="所有媒体" aria-pressed={showMediaLibrary} disabled={!!busy} onClick={() => { setShowGenerationTasks(false); setShowLangfuseDev(false); setShowMediaLibrary(true); setSidebarOpen(false); }}><Images size={18} strokeWidth={1.7} aria-hidden="true" /><span>所有媒体</span></button>
       <button type="button" className={`nav-item sidebar-generation-button ${showGenerationTasks ? 'active' : ''}`} aria-label="任务进度" title="任务进度" aria-pressed={showGenerationTasks} onClick={openGenerationTasks}><ClipboardList size={18} strokeWidth={1.7} aria-hidden="true" /><span>任务进度</span></button>
       <button type="button" className={`nav-item ${showLangfuseDev ? 'active' : ''}`} aria-label="Langfuse 开发者监控" title="Langfuse 开发者监控" aria-pressed={showLangfuseDev} onClick={openLangfuseDev}><Terminal size={18} strokeWidth={1.7} aria-hidden="true" /><span>Langfuse 后台</span></button>

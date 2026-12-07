@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveProjectRoot } from './runtime-root';
 import type { VideoSkillItem } from '../shared/langfuse';
 
 export interface BuiltinVideoSkillMeta {
@@ -17,14 +17,14 @@ export interface BuiltinVideoSkill extends BuiltinVideoSkillMeta {
   content: string;
 }
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = resolveProjectRoot(import.meta.url);
 const SKILLS_DIRS = [
   path.resolve(process.cwd(), 'skills/video-production'),
-  path.resolve(moduleDir, '../skills/video-production'),
+  path.resolve(projectRoot, 'skills/video-production'),
 ];
 
 function togglesFilePath(): string {
-  const dataRoot = path.resolve(process.env.SOP_DATA_DIR || path.resolve(moduleDir, '../data'));
+  const dataRoot = path.resolve(process.env.SOP_DATA_DIR || path.resolve(projectRoot, 'data'));
   return path.join(dataRoot, 'video-skills-toggles.json');
 }
 

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveProjectRoot } from './runtime-root';
 import { listVideoSkills, type BuiltinVideoSkillMeta } from './video-skills';
 
 export type CapabilityTier = 'primary' | 'auxiliary';
@@ -40,10 +40,10 @@ const BUILTIN_CAPABILITIES: RegisteredToolCapability[] = [
 
 const AUXILIARY_SET = new Set(BUILTIN_CAPABILITIES.filter(item => item.tier === 'auxiliary').map(item => item.id));
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = resolveProjectRoot(import.meta.url);
 const PLUGIN_TOOL_DIRS = [
   path.resolve(process.cwd(), 'skills/tools'),
-  path.resolve(moduleDir, '../skills/tools'),
+  path.resolve(projectRoot, 'skills/tools'),
 ];
 
 function loadPluginCapabilities(): RegisteredToolCapability[] {

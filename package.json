@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "NODE_USE_ENV_PROXY=1 tsx watch server/index.ts",
-    "build": "tsc --noEmit && vite build",
-    "start": "NODE_USE_ENV_PROXY=1 tsx server/index.ts --production",
+    "build:server": "node scripts/build-server.mjs",
+    "build": "tsc --noEmit && vite build && npm run build:server",
+    "start": "NODE_USE_ENV_PROXY=1 node scripts/start-server.mjs --production",
     "check": "tsc --noEmit",
     "check:llm": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/llm-check.ts",
     "check:agent-media": "node --import tsx scripts/agent-media-check.ts",

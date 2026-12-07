@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { resolveProjectRoot } from './runtime-root';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import http from 'node:http';
 import multer from 'multer';
@@ -35,7 +35,7 @@ import { summarizeAgentActivity, type AgentActivities } from '../shared/agent-ac
 import { AGENT_FAILURE_MESSAGE, publicAgentState } from '../shared/intelligent-ui';
 import type { WorkspaceUpdate } from '../shared/workspace-updates';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolveProjectRoot(import.meta.url);
 try { process.loadEnvFile(path.join(root, '.env')); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
 // NODE_USE_ENV_PROXY is read at process startup, before .env is loaded. Reapply
 // proxy configuration now so services started outside a proxy-enabled shell use it too.
@@ -60,7 +60,7 @@ const { ffmpegSkillAvailable, ffmpegSkillSource, renderFFmpegSkill } = await imp
 const { composeSelectedVideo, productionImages, productionSceneImage, productionScopeImages, saveVideoProductionPlan, startProductionVideo } = await import('./video-production');
 const { buildProductionStoryboard } = await import('./storyboard-grid');
 const { agentProvider, creativeAgentEnabled: agentEnabled } = await import('./agent-provider');
-const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentInputError, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment } = await import('./creative-agent');
+const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentInputError, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment, prewarmAgentClient } = await import('./creative-agent');
 const { programmaticEnabled, experimentWorkspace, publishExperimentFile, publishExperimentFileInput } = await import('./experiment-runtime');
 const { registerSkillInternalRoutes, registerSkillExperimentRoutes, registerSkillAssetRoutes, applyInitialSkills, prepareSkillSelections, verifySkillAsset } = await import('./skill-asset-routes');
 const { officialJobFor, getSkillAsset, visibleSkillMedia } = await import('./skill-assets');
@@ -764,7 +764,10 @@ app.use('/api/projects/:id/agent', (req, res, next) => {
   next();
 });
 app.post('/api/projects/:id/agent/images', startAgentImage);
-app.get('/api/projects/:id/agent', (req, res) => res.json(publicAgentState(getAgentState(String(req.params.id)))));
+app.get('/api/projects/:id/agent', (req, res) => {
+  if (agentEnabled) prewarmAgentClient();
+  res.json(publicAgentState(getAgentState(String(req.params.id))));
+});
 app.get('/api/projects/:id/langfuse', (req, res) => {
   const p = record(req);
   res.json(buildProjectLangfuseSnapshot(p, getAgentState(p.id)));
@@ -1049,7 +1052,10 @@ app.get('/api/workspace/projects/:id/creatives', (req, res) => {
   res.json(listProjects().filter(creative => creative.parentProjectId === id));
 });
 // Existing production endpoints continue to address individual creatives.
-app.get('/api/projects', (_req, res) => res.json(listProjects().filter(project => !officialJobFor(project.id))));
+app.get('/api/projects', (_req, res) => {
+  if (agentEnabled) prewarmAgentClient();
+  res.json(listProjects().filter(project => !officialJobFor(project.id)));
+});
 app.get('/api/generation-tasks', (req, res) => res.json(generationTaskList(typeof req.query.q === 'string' ? req.query.q.slice(0, 500) : '')));
 app.get('/api/generation-tasks/:taskId', (req, res) => {
   const task = generationTasks().find(item => item.id === String(req.params.taskId));
@@ -1322,5 +1328,6 @@ httpServer.once('error', (error: NodeJS.ErrnoException) => {
 });
 httpServer.listen(port, host, () => {
   console.log(`AI Creative Lab ready at http://${host}:${port} · ${agentProvider.model} · Agent ${agentEnabled ? 'enabled' : 'disabled'}`);
+  if (agentEnabled && !accountWorkspacesEnabled) prewarmAgentClient();
   startMinimaxReconciler(projectId => { getAgentState(projectId); });
 });

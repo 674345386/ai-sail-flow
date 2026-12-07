@@ -16,11 +16,12 @@ ARG SOP_PREBUILT_DIST=false
 ENV VITE_SUPABASE_URL=${VITE_SUPABASE_URL} \
   VITE_SUPABASE_PUBLISHABLE_KEY=${VITE_SUPABASE_PUBLISHABLE_KEY} \
   VITE_REQUIRE_AUTH=${VITE_REQUIRE_AUTH}
-RUN if [ "$SOP_PREBUILT_DIST" = true ]; then test -s dist/index.html; else npx vite build; fi
+RUN if [ "$SOP_PREBUILT_DIST" = true ]; then test -s dist/index.html; else npx vite build; fi \
+  && npm run build:server
 RUN install -d -o node -g node /app/data \
   && chown node:node /app
 
 USER node
-ENV NODE_ENV=production SOP_HOST=0.0.0.0 SOP_PORT=4317 SOP_DATA_DIR=/app/data
+ENV NODE_ENV=production NODE_USE_ENV_PROXY=1 SOP_HOST=0.0.0.0 SOP_PORT=4317 SOP_DATA_DIR=/app/data
 EXPOSE 4317
-CMD ["npm", "start"]
+CMD ["node", "server/.dist/index.mjs", "--production"]
