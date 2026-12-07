@@ -41,17 +41,34 @@ function assertSameAccountSync(userId?: string) {
   if (cachedAuth.session?.user.id !== userId) throw new Error('登录账号已变化，请重试。');
 }
 
-export async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers);
-  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+export async function api<T>(url: string, options: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+  const { timeoutMs, signal: externalSignal, ...fetchOptions } = options;
+  const headers = new Headers(fetchOptions.headers);
+  if (fetchOptions.body && !(fetchOptions.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const session = await getCachedAuthSession();
   if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
   else if (publicAuthRequired && url !== '/api/status') throw new Error('请先登录后再使用工作台。');
   const agentRequest = /^\/api\/projects\/[^/]+\/agent(?:[/?]|$)/i.test(url);
-  const response = await fetch(url, { ...options, headers, credentials: 'same-origin' }).catch((error: unknown) => {
-    if (agentRequest && !options.signal?.aborted) throw new Error(AGENT_FAILURE_MESSAGE, { cause: error });
+  const timeoutController = timeoutMs ? new AbortController() : null;
+  let timedOut = false;
+  const timer = timeoutController && timeoutMs ? window.setTimeout(() => { timedOut = true; timeoutController.abort(); }, timeoutMs) : undefined;
+  const onExternalAbort = () => timeoutController?.abort();
+  if (timeoutController && externalSignal) {
+    if (externalSignal.aborted) timeoutController.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const signal = timeoutController ? timeoutController.signal : externalSignal;
+  let response: Response;
+  try {
+    response = await fetch(url, { ...fetchOptions, signal, headers, credentials: 'same-origin' });
+  } catch (error: unknown) {
+    if (timedOut) throw new Error('请求超时，请稍后重试。', { cause: error });
+    if (agentRequest && !externalSignal?.aborted) throw new Error(AGENT_FAILURE_MESSAGE, { cause: error });
     throw error;
-  });
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
   const data = await response.json().catch(() => undefined);
   assertSameAccountSync(session?.user.id);
   if (data === undefined && response.status !== 204) throw new Error(agentRequest ? AGENT_FAILURE_MESSAGE : `服务响应异常（HTTP ${response.status}），请稍后重试。`);

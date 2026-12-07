@@ -87,7 +87,7 @@ function CreativeRow({
   agentMode?: boolean; activity?: AgentActivity; unread?: boolean;
 }) {
   return <div className={`project-row ${selected ? 'selected' : ''}${pinned ? ' is-pinned' : ''}`}>
-    <button className={`project-link ${selected ? 'selected' : ''}`} aria-current={selected ? 'page' : undefined} onClick={() => onSelect(creative.id)} disabled={busy} title={creative.title}>
+    <button className={`project-link ${selected ? 'selected' : ''}`} aria-current={selected ? 'page' : undefined} onClick={() => onSelect(creative.id)} title={creative.title}>
       {unread && <UnreadDot />}
       <span className="project-link-title">{creative.title}</span>
       {creative.isDemo && <small>示例</small>}
@@ -160,7 +160,7 @@ function MorePopover({
       {filtered.map(creative => {
         const pinned = pinnedIds.has(creative.id);
         return <div key={creative.id} className={`sidebar-more-row${creative.id === currentId ? ' selected' : ''}`}>
-          <button type="button" className="sidebar-more-link" disabled={busy} onClick={() => { onSelect(creative.id); onClose(); }} title={creative.title}>
+          <button type="button" className="sidebar-more-link" onClick={() => { onSelect(creative.id); onClose(); }} title={creative.title}>
             {unreadIds?.has(creative.id) && <UnreadDot />}
             <span className="sidebar-more-avatar" aria-hidden="true">{creative.title.trim().charAt(0).toUpperCase()}</span><span className="sidebar-more-link-title">{creative.title}</span>
             {agentActivities ? <CreativeActivityStatus creative={creative} activity={agentActivities[creative.id]} /> : <TaskBadge count={creative.inProgressCount || 0} showZero />}

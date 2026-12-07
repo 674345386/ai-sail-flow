@@ -177,6 +177,7 @@ export default function App() {
   const current = useRef<Project | null>(null);
   const sessionCacheRef = useRef(new Map<string, { project: Project; agent?: AgentState }>());
   const switchAbortRef = useRef<AbortController | null>(null);
+  const createSessionAbortRef = useRef<AbortController | null>(null);
   const putSessionCache = useCallback((p: Project, agent?: AgentState) => {
     const cache = sessionCacheRef.current;
     const existing = cache.get(p.id);
@@ -419,6 +420,9 @@ export default function App() {
   }, [project, updates?.agent, putSessionCache]);
   useEffect(() => { if (notice) { const t = setTimeout(() => setNotice(''), 3600); return () => clearTimeout(t); } }, [notice]);
   const switchProject = async (id: string) => {
+    createSessionAbortRef.current?.abort();
+    createSessionAbortRef.current = null;
+    setBusy(currentBusy => currentBusy === '正在新建会话' ? '' : currentBusy);
     setError('');
     setShowLanding(false);
     setShowMediaLibrary(false);
@@ -432,7 +436,7 @@ export default function App() {
     const cached = sessionCacheRef.current.get(id);
     if (cached) adopt(cached.project, cached.agent);
     try {
-      const bundle = await api<{ project: Project; agent?: AgentState }>(`/api/projects/${id}/bundle`, { signal: controller.signal });
+      const bundle = await api<{ project: Project; agent?: AgentState }>(`/api/projects/${id}/bundle`, { signal: controller.signal, timeoutMs: 15_000 });
       if (controller.signal.aborted) return;
       adopt(bundle.project, bundle.agent);
     } catch (e) {
@@ -456,20 +460,35 @@ export default function App() {
     };
     setProjects(prev => [summary, ...prev.filter(item => item.id !== next.id)]);
   };
-  const quickNewSession = (fixedParentId?: string) => perform('正在新建会话', async () => {
-    const parentId = fixedParentId || current.current?.parentProjectId || projectGroups[0]?.id;
-    const title = getLang() === 'en' ? 'New creative' : '新的创意';
-    const next = await api<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ ...(parentId ? { parentProjectId: parentId } : {}), title }) });
-    adopt(next, { status: 'idle', messages: [] });
-    prependCreatedSummary(next);
-    setShowLanding(false);
-    setShowMediaLibrary(false);
-    setShowGenerationTasks(false);
-    setShowLangfuseDev(false);
-    setShowArchived(false);
-    setSidebarOpen(false);
-    void refreshList().catch(() => {});
-  });
+  const quickNewSession = async (fixedParentId?: string) => {
+    createSessionAbortRef.current?.abort();
+    const controller = new AbortController();
+    createSessionAbortRef.current = controller;
+    setBusy('正在新建会话');
+    setError('');
+    try {
+      const parentId = fixedParentId || current.current?.parentProjectId || projectGroups[0]?.id;
+      const title = getLang() === 'en' ? 'New creative' : '新的创意';
+      const next = await api<Project>('/api/projects', { method: 'POST', signal: controller.signal, timeoutMs: 15_000, body: JSON.stringify({ ...(parentId ? { parentProjectId: parentId } : {}), title }) });
+      if (controller.signal.aborted) return;
+      adopt(next, { status: 'idle', messages: [] });
+      prependCreatedSummary(next);
+      setShowLanding(false);
+      setShowMediaLibrary(false);
+      setShowGenerationTasks(false);
+      setShowLangfuseDev(false);
+      setShowArchived(false);
+      setSidebarOpen(false);
+      void refreshList().catch(() => {});
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '新建会话失败，请重试。');
+    } finally {
+      if (createSessionAbortRef.current === controller) {
+        createSessionAbortRef.current = null;
+        setBusy(currentBusy => currentBusy === '正在新建会话' ? '' : currentBusy);
+      }
+    }
+  };
   const openNewCreative = (fixedParentId?: string) => {
     void quickNewSession(fixedParentId);
   };

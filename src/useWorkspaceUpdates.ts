@@ -40,24 +40,31 @@ export function useWorkspaceUpdates(id: string | undefined, account: string | un
         const response = await fetch(path, { signal, headers });
         if (!response.ok || !response.body) throw new Error('无法连接工作台。');
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        const onAbort = () => { void reader.cancel().catch(() => {}); };
+        signal.addEventListener('abort', onAbort, { once: true });
         let buffer = '';
-        while (!signal.aborted) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          signal.throwIfAborted();
-          if (keyRef.current !== key) return;
-          buffer += value;
-          let end: number;
-          while ((end = buffer.indexOf('\n\n')) >= 0) {
-            const frame = buffer.slice(0, end);
-            buffer = buffer.slice(end + 2);
-            if (!frame.startsWith('data: ')) continue;
-            const update = JSON.parse(frame.slice(6)) as WorkspaceUpdate;
-            retryDelay = 2000;
-            if (update.type === 'agent') updateConnection({ connected: true, agent: update.state, historyError: undefined });
-            else if (update.type === 'agent-unavailable') updateConnection({ connected: false, historyError: '创作 Agent 当前仅开放内部体验。' });
-            else updateRef.current(update);
+        try {
+          while (!signal.aborted) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            signal.throwIfAborted();
+            if (keyRef.current !== key) return;
+            buffer += value;
+            let end: number;
+            while ((end = buffer.indexOf('\n\n')) >= 0) {
+              const frame = buffer.slice(0, end);
+              buffer = buffer.slice(end + 2);
+              if (!frame.startsWith('data: ')) continue;
+              const update = JSON.parse(frame.slice(6)) as WorkspaceUpdate;
+              retryDelay = 2000;
+              if (update.type === 'agent') updateConnection({ connected: true, agent: update.state, historyError: undefined });
+              else if (update.type === 'agent-unavailable') updateConnection({ connected: false, historyError: '创作 Agent 当前仅开放内部体验。' });
+              else updateRef.current(update);
+            }
           }
+        } finally {
+          signal.removeEventListener('abort', onAbort);
+          void reader.cancel().catch(() => {});
         }
       } catch { /* Reconnecting reads a fresh snapshot. */ }
       if (signal.aborted) return;
