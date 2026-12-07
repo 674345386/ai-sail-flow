@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from 'react';
 import { Check, ChevronLeft, FileText, Film, GitBranch, Image, Maximize2, Play, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
 import type { WorkbenchSource } from './ExperimentPlans';
-import { classifyStepCraft, CRAFT_STYLES, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
+import { classifyStepCraft, CRAFT_STYLES, craftFilterLabel, graphHasVideoContext, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
 import './experiment-dual-views.css';
 
 export type DualStepInput = {
@@ -93,7 +93,8 @@ function collectMethodInputs(
   return result;
 }
 
-export function summarizeExperimentSteps(graph: ExperimentGraph, sources: WorkbenchSource[]): DualStepSummary[] {
+export function summarizeExperimentSteps(graph: ExperimentGraph, sources: WorkbenchSource[], hasVideoContext?: boolean): DualStepSummary[] {
+  const videoContext = hasVideoContext ?? graphHasVideoContext(graph);
   const steps = graph.nodes.filter(node => node.kind === 'step');
   return steps.map((step, index) => {
     const method = activeExperimentMethod(step);
@@ -104,6 +105,7 @@ export function summarizeExperimentSteps(graph: ExperimentGraph, sources: Workbe
       mediaType: step.mediaType || artifacts[0]?.mediaType,
       title: step.title,
       method: method?.title || step.method,
+      hasVideoContext: videoContext,
     });
     const inputNodeIds = method?.inputs.length ? method.inputs : step.inputs;
     const inputs = collectMethodInputs(method?.referenceIds || [], inputNodeIds, graph, sources);
@@ -168,6 +170,7 @@ export function ExperimentSplitWorkbench({
   sources,
   selection,
   busy,
+  hasVideoContext,
   onSelectStep,
   onExecuteStep,
   onBranchMethod,
@@ -182,6 +185,7 @@ export function ExperimentSplitWorkbench({
   sources: WorkbenchSource[];
   selection: BracketNodeData | null;
   busy: boolean;
+  hasVideoContext?: boolean;
   onSelectStep: (stepId: string) => void;
   onExecuteStep: (stepId: string) => void;
   onBranchMethod: (stepId: string) => void;
@@ -192,7 +196,8 @@ export function ExperimentSplitWorkbench({
   onQualityCheck: (node: ExperimentNode) => void;
   onProposeFromNode: (nodeId: string) => void;
 }) {
-  const summaries = useMemo(() => summarizeExperimentSteps(graph, sources), [graph, sources]);
+  const videoContext = hasVideoContext ?? graphHasVideoContext(graph);
+  const summaries = useMemo(() => summarizeExperimentSteps(graph, sources, videoContext), [graph, sources, videoContext]);
   const stage = selection?.stage || 'proposal';
 
   if (stage === 'output' && selection?.canonicalNodeId) {
@@ -232,7 +237,7 @@ export function ExperimentSplitWorkbench({
                 )}
                 {artifact.status === 'completed' && (
                   <>
-                    <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onQualityCheck(artifact)}><ShieldCheck size={12} />VLM 质检</button>
+                    <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onQualityCheck(artifact)}><ShieldCheck size={12} />{artifact.mediaType === 'video' ? 'VLM 抽帧质检' : 'VLM 画面质检'}</button>
                     <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onProposeFromNode(artifact.id)}><Sparkles size={12} />延续提案</button>
                   </>
                 )}
@@ -356,7 +361,7 @@ export function ExperimentSplitWorkbench({
   return (
     <section className="lab-split-workbench" aria-label="路线总览">
       <div className="lab-dual-tree-head">
-        <span>全片故事板总览（{summaries.length} 步）</span>
+        <span>{videoContext ? '全片故事板总览' : '创作步骤总览'}（{summaries.length} 步）</span>
         <button type="button" className="lab-dual-btn" style={{ padding: '2px 8px' }} onClick={onOpenRoutes}>查看全部提案</button>
       </div>
       <div className="lab-split-body">
@@ -399,6 +404,7 @@ export function ExperimentTreeFilterDrawer({
   open,
   craftFilter,
   stepFilterId,
+  hasVideoContext,
   onToggleOpen,
   onCraftFilter,
   onStepFilter,
@@ -408,41 +414,52 @@ export function ExperimentTreeFilterDrawer({
   open: boolean;
   craftFilter: BracketCraftKind | 'all';
   stepFilterId: string;
+  hasVideoContext?: boolean;
   onToggleOpen: () => void;
   onCraftFilter: (craft: BracketCraftKind | 'all') => void;
   onStepFilter: (stepId: string) => void;
 }) {
-  const summaries = useMemo(() => summarizeExperimentSteps(graph, sources), [graph, sources]);
-  const filterItems: { id: BracketCraftKind | 'all'; label: string; color?: string }[] = [
-    { id: 'all', label: `全部 (${summaries.length})` },
-    { id: 'keyframe', label: '关键帧', color: CRAFT_STYLES.keyframe.solid.bg },
-    { id: 'video', label: '视频片段', color: CRAFT_STYLES.video.solid.bg },
-    { id: 'programmatic', label: '程序化', color: CRAFT_STYLES.programmatic.solid.bg },
-    { id: 'compose', label: '合并/音轨', color: CRAFT_STYLES.compose.solid.bg },
-  ];
+  const videoContext = hasVideoContext ?? graphHasVideoContext(graph);
+  const summaries = useMemo(() => summarizeExperimentSteps(graph, sources, videoContext), [graph, sources, videoContext]);
+  const filterItems = useMemo(() => {
+    const counts = new Map<BracketCraftKind, number>();
+    for (const item of summaries) counts.set(item.craftKind, (counts.get(item.craftKind) || 0) + 1);
+    const presentKinds = (['keyframe', 'video', 'programmatic', 'compose', 'general'] as const).filter(kind => (counts.get(kind) || 0) > 0);
+    if (presentKinds.length <= 1) return [];
+    return [
+      { id: 'all' as const, label: `全部 (${summaries.length})`, color: undefined },
+      ...presentKinds.map(kind => ({
+        id: kind,
+        label: `${craftFilterLabel(kind, videoContext)} (${counts.get(kind)})`,
+        color: CRAFT_STYLES[kind].solid.bg,
+      })),
+    ];
+  }, [summaries, videoContext]);
 
   return (
-    <aside className={`lab-dual-tree${open ? '' : ' is-collapsed'}`} aria-label="演进树筛选抽屉">
+    <aside className={`lab-dual-tree${open ? '' : ' is-collapsed'}`} aria-label="步骤筛选抽屉">
       <div className="lab-dual-tree-head">
-        <span>演进树筛选</span>
+        <span>{videoContext ? '演进树筛选' : '步骤演进'} <small>({summaries.length})</small></span>
         <button type="button" className="lab-dual-btn" style={{ padding: '2px 6px' }} onClick={onToggleOpen} title="收起抽屉">
           <ChevronLeft size={13} />
         </button>
       </div>
-      <div className="lab-filter-chips" role="group" aria-label="按工艺筛选轮次">
-        {filterItems.map(item => (
-          <button
-            type="button"
-            key={item.id}
-            className="lab-filter-chip"
-            aria-pressed={craftFilter === item.id && !stepFilterId}
-            onClick={() => { onStepFilter(''); onCraftFilter(item.id); }}
-          >
-            {item.color && <span className="lab-filter-dot" style={{ background: item.color }} />}
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {filterItems.length > 0 && (
+        <div className="lab-filter-chips" role="group" aria-label="按类型筛选轮次">
+          {filterItems.map(item => (
+            <button
+              type="button"
+              key={item.id}
+              className="lab-filter-chip"
+              aria-pressed={craftFilter === item.id && !stepFilterId}
+              onClick={() => { onStepFilter(''); onCraftFilter(item.id); }}
+            >
+              {item.color && <span className="lab-filter-dot" style={{ background: item.color }} />}
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="lab-dual-tree-scroll">
         {summaries.map(item => {
           const dimmed = (craftFilter !== 'all' && item.craftKind !== craftFilter) || (!!stepFilterId && stepFilterId !== item.step.id);

@@ -134,19 +134,60 @@ export const CRAFT_STYLES: Record<BracketCraftKind, CraftStyle> = {
   },
 };
 
-export function classifyStepCraft(input: { tool?: string; model?: string; mediaType?: string; title?: string; method?: string }): { style: CraftStyle; label: string } {
+const VIDEO_TOOL_RE = /^(generate_video|generate_grid_video|generate_first_last_frame_video|generate_minimax_video|compose_video|ffmpeg_skill|build_animatic_preview|build_video_storyboard)$/i;
+const VIDEO_MODEL_RE = /(video|h3-video|omni_|veo|kling|seedance|remotion)/i;
+const VIDEO_KEYFRAME_TITLE_RE = /(关键帧|首帧|尾帧|抽帧|分镜|故事板|九宫格)/i;
+
+export function graphHasVideoContext(graph: ExperimentGraph, project?: Project): boolean {
+  if (project) {
+    if (project.assets.some(asset => asset.kind === 'video')) return true;
+    if ((project.generatedVideos?.length || 0) > 0) return true;
+    if ((project.composedVideos?.length || 0) > 0) return true;
+    if ((project.storyboardGrids?.length || 0) > 0 || (project.productionStoryboards?.length || 0) > 0) return true;
+  }
+  for (const node of graph.nodes) {
+    if (node.mediaType === 'video') return true;
+    if (node.kind === 'step') {
+      const method = activeExperimentMethod(node);
+      const tool = typeof method?.parameters?.tool === 'string' ? method.parameters.tool : '';
+      if (VIDEO_TOOL_RE.test(tool) || VIDEO_MODEL_RE.test(method?.model || '')) return true;
+    }
+  }
+  const proposal = activeExperimentProposal(graph);
+  if (proposal) {
+    for (const route of proposal.routes) {
+      if (!proposal.selectedRouteIds.includes(route.id)) continue;
+      if (route.steps.some(step => VIDEO_TOOL_RE.test(step.tool) || VIDEO_MODEL_RE.test(step.model))) return true;
+    }
+  }
+  return false;
+}
+
+export function craftFilterLabel(kind: BracketCraftKind, hasVideoContext: boolean): string {
+  switch (kind) {
+    case 'keyframe': return hasVideoContext ? '关键帧' : '图片生成';
+    case 'video': return '视频片段';
+    case 'programmatic': return '程序化';
+    case 'compose': return '合并/音轨';
+    default: return '其他步骤';
+  }
+}
+
+export function classifyStepCraft(input: { tool?: string; model?: string; mediaType?: string; title?: string; method?: string; hasVideoContext?: boolean }): { style: CraftStyle; label: string } {
   const tool = (input.tool || '').toLowerCase();
   const model = (input.model || '').toLowerCase();
   const title = `${input.title || ''} ${input.method || ''}`;
   if (tool === 'programmatic' || tool === 'build_animatic_preview' || /程序化|代码|canvas|remotion|html|animatic|预演|动效渲染/i.test(title) || /programmatic|remotion/i.test(model)) {
     return { style: CRAFT_STYLES.programmatic, label: '程序化渲染' };
   }
-  if (tool === 'compose_video' || tool === 'ffmpeg_skill' || /拼接|合并|成片|音轨|音乐|配音|bgm|混音|剪辑|ffmpeg|质检/i.test(title)) {
+  if (tool === 'compose_video' || tool === 'ffmpeg_skill' || /拼接|合并|成片|音轨|音乐|配音|bgm|混音|剪辑|ffmpeg/i.test(title)) {
     const isAudio = /音轨|音乐|配音|bgm|混音|音频/i.test(title);
     return { style: CRAFT_STYLES.compose, label: isAudio ? '音轨后期' : '视频合并' };
   }
-  if (tool === 'generate_image' || tool === 'build_video_storyboard' || input.mediaType === 'image' || /关键帧|故事板|九宫格|九张|首帧|尾帧|生图|图片|海报|抽帧/i.test(title) || /image|gpt-image|flux|midjourney/i.test(model)) {
-    return { style: CRAFT_STYLES.keyframe, label: /故事板|九宫格/i.test(title) ? '故事板/关键帧' : '关键帧生成' };
+  if (tool === 'generate_image' || tool === 'build_video_storyboard' || input.mediaType === 'image' || /关键帧|故事板|九宫格|九张|首帧|尾帧|生图|图片|海报|抽帧|重绘|漫画/i.test(title) || /image|gpt-image|flux|midjourney/i.test(model)) {
+    if (/故事板|九宫格/i.test(title)) return { style: CRAFT_STYLES.keyframe, label: '故事板/关键帧' };
+    const isKeyframeContext = !!input.hasVideoContext && VIDEO_KEYFRAME_TITLE_RE.test(title);
+    return { style: CRAFT_STYLES.keyframe, label: isKeyframeContext ? '关键帧生成' : '图片生成' };
   }
   if (tool === 'generate_video' || tool === 'generate_grid_video' || tool === 'generate_first_last_frame_video' || tool === 'generate_minimax_video' || input.mediaType === 'video' || /视频|快剪|片段|镜头|i2v|t2v|h3|omni/i.test(title) || /video|h3|omni|veo|kling|seedance/i.test(model)) {
     return { style: CRAFT_STYLES.video, label: '视频片段' };
@@ -202,6 +243,7 @@ function buildStepTree(
   graph: ExperimentGraph,
   sources: WorkbenchSource[],
   planAdoptedArtifactId?: string,
+  hasVideoContext = false,
 ): TreeItem {
   const method = activeExperimentMethod(step);
   const runs = (graph.runs || []).filter(run => run.stepId === step.id);
@@ -212,6 +254,7 @@ function buildStepTree(
     mediaType: step.mediaType || artifacts[0]?.mediaType,
     title: step.title,
     method: method?.title || step.method,
+    hasVideoContext,
   });
   const stepAvatars = resolveAvatars(
     [...(method?.referenceIds || []), ...step.inputs],
@@ -317,6 +360,7 @@ function buildStepTree(
 }
 
 export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sources: WorkbenchSource[]) {
+  const hasVideoContext = graphHasVideoContext(graph, project);
   const proposal: ExperimentProposal | undefined = activeExperimentProposal(graph) || graph.proposals?.at(-1);
   const plans = graph.plans || [];
   const allSteps = graph.nodes.filter(node => node.kind === 'step');
@@ -348,9 +392,9 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
       routeSteps.forEach(step => claimedStepIds.add(step.id));
 
       const stepItems: TreeItem[] = routeSteps.length
-        ? routeSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources, adoptedArtifactId))
+        ? routeSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources, adoptedArtifactId, hasVideoContext))
         : route.steps.map((rStep, sIdx) => {
-            const craft = classifyStepCraft({ tool: rStep.tool, model: rStep.model, title: rStep.title });
+            const craft = classifyStepCraft({ tool: rStep.tool, model: rStep.model, title: rStep.title, hasVideoContext });
             return {
               id: `bracket:route-step:${route.id}:${sIdx}`,
               col: 2,
@@ -427,7 +471,7 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
       const tbdPalette = TBD_PALETTES[idx % TBD_PALETTES.length];
       const planSteps = allSteps.filter(step => step.planId === plan.id);
       planSteps.forEach(step => claimedStepIds.add(step.id));
-      const stepItems = planSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources, plan.adopted ? plan.selectedArtifactId : undefined));
+      const stepItems = planSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources, plan.adopted ? plan.selectedArtifactId : undefined, hasVideoContext));
       const avatars = stepItems.flatMap(s => s.children.flatMap(o => o.data.avatars)).slice(0, 3);
       const hasRunning = stepItems.some(s => s.data.running);
 
@@ -462,7 +506,7 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
     const tbdPalette = TBD_PALETTES[idx % TBD_PALETTES.length];
     const planSteps = allSteps.filter(step => step.planId === plan.id && !claimedStepIds.has(step.id));
     planSteps.forEach(step => claimedStepIds.add(step.id));
-    const stepItems = planSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources, plan.adopted ? plan.selectedArtifactId : undefined));
+    const stepItems = planSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources, plan.adopted ? plan.selectedArtifactId : undefined, hasVideoContext));
     const avatars = stepItems.flatMap(s => s.children.flatMap(o => o.data.avatars)).slice(0, 3);
     const hasRunning = stepItems.some(s => s.data.running);
     routeBranches.push({
@@ -492,7 +536,7 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
     const idx = routeBranches.length;
     const branchPalette = BRANCH_PALETTES[idx % BRANCH_PALETTES.length];
     const tbdPalette = TBD_PALETTES[idx % TBD_PALETTES.length];
-    const stepItems = orphanSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources));
+    const stepItems = orphanSteps.map((step, sIdx) => buildStepTree(step, sIdx, branchPalette, tbdPalette, graph, sources, undefined, hasVideoContext));
     const avatars = stepItems.flatMap(s => s.children.flatMap(o => o.data.avatars)).slice(0, 3);
     routeBranches.push({
       id: 'bracket:plan:direct',

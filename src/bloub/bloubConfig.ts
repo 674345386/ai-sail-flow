@@ -149,7 +149,7 @@ export function resolveAgentBloubState(input: AgentBloubContextInput): ResolvedA
       return { state: 'idle', label: transport['zh-CN'], detail: activity, tone: 'working' };
     }
     const hint = `${input.activity || ''} ${input.latestStep || ''}`.toLowerCase();
-    if (/视频|合成|剪辑|渲染|镜头|首尾帧|video|compose|minimax|ffmpeg/.test(hint)) {
+    if (/生成视频|分镜视频|首尾帧|合成|剪辑|渲染|参考视频|animatic|generate_video|compose_video|minimax|ffmpeg/.test(hint)) {
       return {
         state: 'play',
         label: '视频制作中',
@@ -165,7 +165,7 @@ export function resolveAgentBloubState(input: AgentBloubContextInput): ResolvedA
         tone: 'working',
       };
     }
-    if (/分析|规划|方案|路线|工具|搜索|检索|读取|画布|实验|界面|skill|route|canvas|panel|tool/.test(hint)) {
+    if (/分析|规划|方案|路线|工具|搜索|检索|读取|画布|实验|工作区|界面|skill|route|canvas|panel|tool/.test(hint)) {
       return {
         state: 'orbit',
         label: '执行工具中',

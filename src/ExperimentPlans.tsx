@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, Check, Film, GitBranch, Image, Link2, Plus, Save, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, Film, GitBranch, Image, Link2, LoaderCircle, Plus, Save, Trash2, Upload } from 'lucide-react';
 import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation, type ExperimentPlan, type ExperimentRun } from '../shared/experiment';
 import { experimentLevel } from '../shared/experiment-planning';
 import { experimentNodePresentation } from './experiment-status';
@@ -22,14 +22,16 @@ export function ExperimentReferences({ ids, sources }: { ids: string[]; sources:
   })}</div>;
 }
 
-export function ExperimentMethodEditor({ node, graph, sources, busy, mutate, onDirty }: {
-  node: ExperimentNode; graph: ExperimentGraph; sources: WorkbenchSource[]; busy: boolean; mutate: Mutate; onDirty: (dirty: boolean) => void;
+export function ExperimentMethodEditor({ node, graph, sources, busy, mutate, onUpload, onDirty }: {
+  node: ExperimentNode; graph: ExperimentGraph; sources: WorkbenchSource[]; busy: boolean; mutate: Mutate; onUpload?: (file: File) => Promise<WorkbenchSource | undefined>; onDirty: (dirty: boolean) => void;
 }) {
   const current = activeExperimentMethod(node)!;
   const [draft, setDraft] = useState<ExperimentMethod>(structuredClone(current));
   const [baseline, setBaseline] = useState(JSON.stringify(current));
   const [parameters, setParameters] = useState(JSON.stringify(current.parameters, null, 2));
   const [error, setError] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const uploadInput = useRef<HTMLInputElement>(null);
   const dirty = JSON.stringify(draft) !== baseline || parameters !== JSON.stringify(draft.parameters, null, 2);
   const conflict = baseline !== JSON.stringify(current);
   const running = (graph.runs || []).some(run => run.stepId === node.id && run.status === 'running');
@@ -54,9 +56,10 @@ export function ExperimentMethodEditor({ node, graph, sources, busy, mutate, onD
       <label>方法名称<input value={draft.title} maxLength={120} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
       <label>做法说明<textarea rows={2} maxLength={2000} value={draft.description} placeholder="这个方法如何完成当前步骤。" onChange={event => setDraft({ ...draft, description: event.target.value })} /></label>
       <label>提示词<textarea rows={7} maxLength={16000} value={draft.prompt} placeholder="保存完整提示词。执行时与下面的参考图一起使用。" onChange={event => setDraft({ ...draft, prompt: event.target.value })} /></label>
-      <div className="lab-field-label">输入参考素材 <span>{draft.referenceIds.length} 份</span></div>
+      <div className="lab-field-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}><span>输入参考素材 <span>{draft.referenceIds.length} 份</span></span>{onUpload && <button type="button" disabled={uploading} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', fontSize: 11 }} onClick={() => uploadInput.current?.click()}>{uploading ? <LoaderCircle size={11} className="lab-spin" /> : <Upload size={11} />}{uploading ? '上传中…' : '上传图片'}</button>}</div>
+      <input ref={uploadInput} type="file" multiple hidden style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" onChange={async event => { const files = event.target.files ? Array.from(event.target.files) : []; event.target.value = ''; if (!files.length || !onUpload) return; setUploading(true); setError(''); try { const added: string[] = []; for (const f of files) { const src = await onUpload(f); if (src) added.push(src.id); } if (added.length) setDraft(prev => ({ ...prev, referenceIds: [...new Set([...prev.referenceIds, ...added])] })); } catch (err) { setError(err instanceof Error ? err.message : '图片上传失败，请重试。'); } finally { setUploading(false); } }} />
       <div className="lab-reference-picker">{sources.filter(source => ((source.mediaType === 'image' || source.mediaType === 'video') && source.referenceAvailable !== false) || draft.referenceIds.includes(source.id)).map(source => <label key={source.id} title={source.title}><input type="checkbox" checked={draft.referenceIds.includes(source.id)} onChange={event => setDraft({ ...draft, referenceIds: event.target.checked ? [...draft.referenceIds, source.id] : draft.referenceIds.filter(id => id !== source.id) })} />{source.url && source.mediaType === 'image' ? <img src={source.url} alt="" loading="lazy" /> : source.mediaType === 'video' ? <Film size={18} /> : <Image size={18} />}<span>{source.title}</span></label>)}</div>
-      {!sources.some(source => source.mediaType === 'image') && <p className="lab-help">上传或提取的参考图会出现在这里。</p>}
+      {!sources.some(source => source.mediaType === 'image') && <p className="lab-help">暂无参考图，可点击上方「上传图片」添加。</p>}
       {draft.referenceIds.some(id => !sources.some(source => source.id === id)) && <ExperimentReferences ids={draft.referenceIds.filter(id => !sources.some(source => source.id === id))} sources={sources} />}
       <details className="lab-method-options"><summary>上游节点、模型与参数</summary>
         <div className="lab-field-label">上游素材、Skill 与产物</div><div className="lab-input-picker">{graph.nodes.filter(input => input.id !== node.id && input.kind !== 'compare' && !input.inputs.includes(node.id)).map(input => <label key={input.id}><input type="checkbox" checked={draft.inputs.includes(input.id)} onChange={event => setDraft({ ...draft, inputs: event.target.checked ? [...draft.inputs, input.id] : draft.inputs.filter(id => id !== input.id) })} /><span>{input.title}</span></label>)}</div>
@@ -74,7 +77,7 @@ export function ExperimentRunDetails({ run, graph, sources, onSelect }: { run: E
   return <section className="lab-run-details"><div className="lab-section-title"><h3>产物来源 · {run.method.title}</h3><span className={`lab-status lab-status-${run.status}`}>{experimentStatusLabels[run.status]}</span></div>
     <button type="button" className="lab-link-button" onClick={() => onSelect(run.stepId)}><Link2 size={13} />{graph.nodes.find(node => node.id === run.stepId)?.title || '来源步骤'}<ArrowRight size={13} /></button>
     <p className="lab-help">{new Date(run.startedAt).toLocaleString('zh-CN')} · {run.method.model || '未指定模型'}</p>
-    {run.policy && <p className="lab-help">实验设置：{experimentLevel(run.policy.level).name} · {run.policy.decision === 'auto' ? 'Agent 自动选定' : '用户选择'}{run.routeId ? ` · ${graph.proposals?.find(proposal => proposal.id === run.proposalId)?.routes.find(route => route.id === run.routeId)?.title || '所选路线'}` : ''}</p>}
+    {run.policy && <p className="lab-help">探索设置：{run.policy.enabled === false ? '快速出结果（已关闭科学探索）' : `科学探索 · ${experimentLevel(run.policy.level).name} · ${run.policy.decision === 'auto' ? 'Agent 自动选定' : '用户选择'}`}{run.routeId ? ` · ${graph.proposals?.find(proposal => proposal.id === run.proposalId)?.routes.find(route => route.id === run.routeId)?.title || '所选路线'}` : ''}</p>}
     {run.method.description && <p>{run.method.description}</p>}
     <details><summary>本次实际使用的提示词</summary><pre>{run.method.prompt || '此次执行没有文本提示词。'}</pre></details>
     <details><summary>本次运行的依赖与工具版本</summary><SkillEnvironmentView environment={run.environment} /></details>

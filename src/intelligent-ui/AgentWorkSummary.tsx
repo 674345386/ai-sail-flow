@@ -12,10 +12,10 @@ const CJK_PATTERN = /[\u4e00-\u9fff]/g;
 const RAW_SLUG_PATTERN = /^[a-z0-9_.:/-]+$/i;
 
 const EXPERIMENT_ACTION_HEADLINES: Record<string, { zh: string; en: string }> = {
-  'propose-routes': { zh: '规划并更新视频制作路线提案', en: 'Planning video production routes' },
-  'select-route': { zh: '切换并确认当前执行路线', en: 'Selecting the active production route' },
-  upsert: { zh: '同步并更新视频实验台步骤', en: 'Updating experiment workbench steps' },
-  update: { zh: '更新视频实验台节点配置', en: 'Updating workbench node settings' },
+  'propose-routes': { zh: '规划并更新探索路线提案', en: 'Planning exploration routes' },
+  'select-route': { zh: '切换并确认当前执行路线', en: 'Selecting the active route' },
+  upsert: { zh: '同步并更新实验台步骤', en: 'Updating experiment workbench steps' },
+  update: { zh: '更新实验台节点配置', en: 'Updating workbench node settings' },
   delete: { zh: '清理实验台冗余步骤', en: 'Removing unused workbench steps' },
   remove: { zh: '移除实验台步骤节点', en: 'Removing workbench step node' },
   run: { zh: '触发实验台节点执行', en: 'Running experiment workbench node' },
@@ -140,14 +140,17 @@ function summarizeThinkHeadline(detail: string | undefined, english: boolean) {
   if (/ffmpeg|concat|trim|merge|transcode|mux/i.test(cleaned)) {
     return english ? 'Preparing FFmpeg media processing parameters' : '整理 FFmpeg 音视频处理参数';
   }
-  if (/storyboard|scene|shot|keyframe|frame/i.test(cleaned)) {
+  if (/generate_image|text-to-image|photo|portrait|illustration|生图|图片生成/i.test(cleaned) && !/generate_video|compose_video|minimax|kling|veo|storyboard|视频/i.test(cleaned)) {
+    return english ? 'Preparing image generation prompt and parameters' : '整理图片生成提示词与参数';
+  }
+  if (/storyboard|分镜|故事板|首尾帧/i.test(cleaned)) {
     return english ? 'Structuring storyboard scenes and keyframes' : '梳理分镜结构与关键帧方案';
   }
-  if (/minimax|kling|veo|video|render|compose/i.test(cleaned)) {
+  if (/minimax|kling|veo|generate_video|compose_video|成片|视频生成|视频合成/i.test(cleaned)) {
     return english ? 'Planning video generation and composition' : '规划视频生成与成片合成步骤';
   }
   if (/route|propose|workflow|method|plan/i.test(cleaned)) {
-    return english ? 'Evaluating the best creative production route' : '评估并规划当前制作路线';
+    return english ? 'Evaluating the best exploration route' : '评估并规划当前探索路线';
   }
   if (/prompt|style|visual|aesthetic|camera/i.test(cleaned)) {
     return english ? 'Refining visual prompts and shot details' : '推敲画面提示词与镜头细节';
@@ -166,7 +169,7 @@ function summarizeToolHeadline(cleanLabel: string, detail: string | undefined, e
   const rawDetail = (detail || '').trim();
   const lowerDetail = rawDetail.toLowerCase();
 
-  if (/更新视频实验台|update_experiment/i.test(cleanLabel)) {
+  if (/更新(?:创作|视频)实验台|update_experiment/i.test(cleanLabel)) {
     const matched = EXPERIMENT_ACTION_HEADLINES[lowerDetail];
     if (matched) return english ? matched.en : matched.zh;
   }

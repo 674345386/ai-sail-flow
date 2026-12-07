@@ -1,9 +1,11 @@
 .experiment-workbench { container: experiment-workbench / inline-size; }
 .lab-experiment-policy { display: grid; grid-template-columns: minmax(135px, .65fr) minmax(200px, 1fr) auto; align-items: center; gap: 4px 22px; flex-shrink: 0; padding: 15px 20px 12px; border-bottom: 1px solid var(--lab-line); background: var(--lab-paper); }
 .lab-policy-heading { display: flex; align-items: center; gap: 7px; }
-.lab-policy-heading > svg { color: var(--lab-accent); }
+.lab-policy-heading > svg { color: var(--lab-accent); flex-shrink: 0; }
 .lab-policy-heading > strong { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .lab-policy-heading > span { color: var(--lab-muted); font-size: 11px; white-space: nowrap; }
+.lab-policy-toggle { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 11px; color: var(--lab-ink); cursor: pointer; user-select: none; white-space: nowrap; }
+.lab-policy-toggle input[type='checkbox'] { margin: 0; accent-color: var(--lab-accent); cursor: pointer; }
 .lab-experiment-policy > p { grid-column: 1 / 3; margin: 0; color: var(--lab-muted); font-size: 11px; }
 .lab-policy-slider { min-width: 0; padding-top: 2px; }
 .experiment-workbench .lab-policy-slider input[type='range'] { width: 100%; height: 16px; padding: 0; margin: 0; border: 0; background: transparent; accent-color: var(--lab-accent); cursor: pointer; }

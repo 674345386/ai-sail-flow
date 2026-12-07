@@ -11,7 +11,7 @@ import './experiment-workbench.css';
 import { SkillReferenceBar } from './SkillAssetCenter';
 import { ExperimentPolicyControl, ExperimentRoutes } from './ExperimentRoutes';
 import { referenceSceneImages } from '../shared/agent-video-analysis';
-import { activeExperimentProposal, experimentLevel } from '../shared/experiment-planning';
+import { activeExperimentProposal, experimentLevel, normalizeExperimentPolicy } from '../shared/experiment-planning';
 import './experiment-routes.css';
 import { completedPlanArtifact, experimentNodePresentation, type ExperimentNodePresentation } from './experiment-status';
 import './experiment-canvas.css';
@@ -26,7 +26,7 @@ import { MediaPreviewDialog, type PreviewMedia } from './MediaPreviewDialog';
 import ExperimentFlowPage from './ExperimentFlowPage';
 import { addCanvasReference, canvasModels, canvasNodeRatio, canvasOutputKind, canvasReference, composerStep, selectedCanvasRelations, type CanvasModel, type CanvasStatus } from './experiment-canvas-model';
 import { executionTurnCanvas, type TurnPosition } from './experiment-turns';
-import { buildBracketCanvas, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
+import { buildBracketCanvas, CRAFT_STYLES, craftFilterLabel, graphHasVideoContext, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
 import { ExperimentSplitWorkbench, ExperimentTreeFilterDrawer, summarizeExperimentSteps } from './ExperimentDualViews';
 import ExperimentCanvasOutlineRail, { type CanvasOutlineItem } from './ExperimentCanvasOutlineRail';
 
@@ -164,9 +164,14 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     ...graph.nodes.filter(node => !!node.sourceId && !!node.url && (node.mediaType === 'image' || node.mediaType === 'video')).map(node => ({ id: node.sourceId!, title: node.title, url: node.url, mediaType: node.mediaType!, referenceAvailable: node.status === 'completed' })),
   ].filter((source, index, all) => all.findIndex(item => item.id === source.id) === index), [graph.files, graph.nodes, project.assets, project.storyboardGrids, project.productionStoryboards, project.referenceSceneTable, project.videoProductionPlan, project.agentImages, project.generatedVideos, project.composedVideos]);
   const turnCanvas = useMemo(() => executionTurnCanvas(graph, project, sources, naturalRatios, turnPositions), [graph, project, sources, naturalRatios, turnPositions]);
+  const hasVideoContext = useMemo(() => graphHasVideoContext(graph, project), [graph, project]);
   const bracketCanvas = useMemo(() => buildBracketCanvas(graph, project, sources), [graph, project, sources]);
-  const stepSummaries = useMemo(() => summarizeExperimentSteps(graph, sources), [graph, sources]);
+  const stepSummaries = useMemo(() => summarizeExperimentSteps(graph, sources, hasVideoContext), [graph, sources, hasVideoContext]);
   const stepCraftById = useMemo(() => new Map(stepSummaries.map(item => [item.step.id, item.craftKind])), [stepSummaries]);
+  const presentCraftKinds = useMemo(() => {
+    const kinds = new Set(stepSummaries.map(item => item.craftKind));
+    return (['keyframe', 'video', 'programmatic', 'compose', 'general'] as const).filter(kind => kinds.has(kind));
+  }, [stepSummaries]);
   const filteredTurnCanvas = useMemo(() => {
     if (turnCraftFilter === 'all' && !turnStepFilterId) return turnCanvas;
     const turns = turnCanvas.turns.filter(turn => {
@@ -440,7 +445,12 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     if (!node) return;
     const isVideo = node.mediaType === 'video';
     const refInfo = node.sourceId ? `（sourceId：${node.sourceId}，节点：${node.id}）` : `（节点：${node.id}）`;
-    const prompt = `基于画布已有产物「${node.title}」${refInfo}继续往下创作。\n请先读取 get_creative，按需通过 read_experiment_method 读取匹配的内置视频制作 Skill（builtin://<id>），并使用 update_experiment（op: "propose-routes"）提出 2–3 条差异化延续路线（例如：${isVideo ? '抽尾帧续拍下一镜 / 局部重绘替换 / 混剪包装合成' : '以此图作为首帧生成视频 / 拓展多镜头分镜 MV / 风格精修延展'}），将这份产物作为上游输入连线。保留已有节点与结果；在由用户选择模式下等待我勾选路线后再执行。`;
+    const continuationExamples = isVideo
+      ? '抽尾帧续拍下一镜 / 局部重绘替换 / 混剪包装合成'
+      : hasVideoContext
+        ? '以此图作为首帧生成视频 / 拓展多镜头分镜 / 风格精修延展'
+        : '风格精修延展 / 局部细节重绘 / 拓展系列配图';
+    const prompt = `基于画布已有产物「${node.title}」${refInfo}继续往下创作。\n请先读取 get_creative${hasVideoContext ? '，按需通过 read_experiment_method 读取匹配的内置制作 Skill（builtin://<id>）' : ''}，并使用 update_experiment（op: "propose-routes"）提出 2–3 条差异化延续路线（例如：${continuationExamples}），将这份产物作为上游输入连线。保留已有节点与结果；在由用户选择模式下等待我勾选路线后再执行。`;
     if (onExecute) { onExecute(prompt); setNotice('已让 Agent 基于当前产物规划下一轮路线提案。'); }
     else { onDraft(prompt); setNotice('延续提案指令已填入对话输入框。'); }
   };
@@ -457,7 +467,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const pinnedAssets = useMemo(() => graph.nodes.filter(node => !!node.assetRole), [graph.nodes]);
   const completedImageIds = useMemo(() => sources.filter(item => item.mediaType === 'image' && item.url && item.referenceAvailable !== false).map(item => item.id), [sources]);
   const buildAnimatic = () => run(async () => {
-    if (completedImageIds.length < 2) throw new Error('至少需要 2 张已完成的关键帧图片才能合成 Animatic 动态预演。');
+    if (completedImageIds.length < 2) throw new Error('至少需要 2 张已完成图片才能合成 Animatic 动态预演。');
     const frameIds = completedImageIds.slice(0, 12);
     const result = await api<{ graph: ExperimentGraph; duration: number; frameCount: number }>(`/api/projects/${project.id}/agent/experiment/animatic`, { method: 'POST', body: JSON.stringify({ frameIds, aspectRatio: project.market.aspectRatio === '9:16' ? '9:16' : '16:9' }) });
     graphRef.current = result.graph;
@@ -466,17 +476,22 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     setNotice(`已本地生成 Animatic 动态预演（${result.frameCount} 镜 · ${result.duration.toFixed(1)}s），确认节奏后再跑视频模型。`);
   });
   const requestQualityCheck = (node: ExperimentNode) => {
-    const prompt = `请对画布产物「${node.title}」（nodeId：${node.id}${node.sourceId ? `，sourceId：${node.sourceId}` : ''}）做一次 VLM 抽帧质检。\n1. 调用 inspect_artifact_quality（nodeId: "${node.id}"）抽取首/中/尾关键帧；\n2. 从主体一致性、画面畸变、构图与运镜贴合度给出客观评估；\n3. 调用 update_experiment（op: "quality-check", nodeId: "${node.id}"）保存结构化质检结果（pass/warn/fail、0-100 分数、问题清单和修复建议），不要自动提交付费重跑。`;
-    if (onExecute) { onExecute(prompt); setNotice('已让 Agent 抽取关键帧并执行 VLM 质检。'); }
+    const isVideo = node.mediaType === 'video';
+    const prompt = isVideo
+      ? `请对画布产物「${node.title}」（nodeId：${node.id}${node.sourceId ? `，sourceId：${node.sourceId}` : ''}）做一次 VLM 抽帧质检。\n1. 调用 inspect_artifact_quality（nodeId: "${node.id}"）抽取首/中/尾关键帧；\n2. 从主体一致性、画面畸变、构图与运镜贴合度给出客观评估；\n3. 调用 update_experiment（op: "quality-check", nodeId: "${node.id}"）保存结构化质检结果（pass/warn/fail、0-100 分数、问题清单和修复建议），不要自动提交付费重跑。`
+      : `请对画布图片产物「${node.title}」（nodeId：${node.id}${node.sourceId ? `，sourceId：${node.sourceId}` : ''}）做一次 VLM 画面质检。\n1. 调用 inspect_artifact_quality（nodeId: "${node.id}"）读取图片画面；\n2. 从主体一致性、画面细节与文字准确度、构图与风格贴合度给出客观评估；\n3. 调用 update_experiment（op: "quality-check", nodeId: "${node.id}"）保存结构化质检结果（pass/warn/fail、0-100 分数、问题清单和修复建议），不要自动提交付费重跑。`;
+    if (onExecute) { onExecute(prompt); setNotice(isVideo ? '已让 Agent 抽取关键帧并执行 VLM 质检。' : '已让 Agent 对图片执行 VLM 画面质检。'); }
     else { onDraft(prompt); setNotice('质检指令已填入对话输入框。'); }
   };
   const repairFromQualityCheck = (node: ExperimentNode) => {
     const qc = node.qualityCheck;
     if (!qc) return;
+    const isVideo = node.mediaType === 'video';
     const producerStep = graphRef.current.nodes.find(item => item.kind === 'step' && node.inputs.includes(item.id));
-    const prompt = `请根据产物「${node.title}」（nodeId：${node.id}）的质检报告做单镜定向修复重跑。\n质检评分：${Math.round(qc.score)}/100（${qc.status}）\n问题清单：${qc.issues.join('；') || qc.summary}\n修复建议：${qc.suggestion || '优化提示词与参考图约束后重跑'}\n${producerStep ? `请基于上游步骤「${producerStep.title}」（stepId：${producerStep.id}）用 branch-method 创建改进方法，保留旧产物作为对照，再执行该单镜。` : '请针对上述问题创建改进分支并重新生成，保留原产物作为对照。'}`;
-    if (onExecute) { onExecute(prompt); setNotice('已将质检修复指令交给 Agent 单镜重跑。'); }
-    else { onDraft(prompt); setNotice('单镜修复指令已填入对话输入框。'); }
+    const actionName = isVideo ? '单镜定向修复重跑' : '定向重绘修复';
+    const prompt = `请根据产物「${node.title}」（nodeId：${node.id}）的质检报告做${actionName}。\n质检评分：${Math.round(qc.score)}/100（${qc.status}）\n问题清单：${qc.issues.join('；') || qc.summary}\n修复建议：${qc.suggestion || '优化提示词与参考图约束后重跑'}\n${producerStep ? `请基于上游步骤「${producerStep.title}」（stepId：${producerStep.id}）用 branch-method 创建改进方法，保留旧产物作为对照，再重新生成。` : '请针对上述问题创建改进分支并重新生成，保留原产物作为对照。'}`;
+    if (onExecute) { onExecute(prompt); setNotice(`已将质检修复指令交给 Agent 执行${actionName}。`); }
+    else { onDraft(prompt); setNotice('质检修复指令已填入对话输入框。'); }
   };
   const connectFrom = async (sourceId: string, targetId: string) => {
     const current = graphRef.current, target = current.nodes.find(node => node.id === targetId), method = target && activeExperimentMethod(target);
@@ -487,28 +502,32 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     if (updated) { selectNode(targetId); setNotice('已连接到当前步骤。'); }
   };
   const organize = () => { if (bracketMode) { fit(); return; } if (turnMode) { setTurnPositions({}); return; } void mutate({ op: 'layout', dimensions: (flow.current?.getNodes() || []).map(node => ({ id: node.id, width: node.measured?.width || Number(node.style?.width) || 266, height: node.measured?.height || 266 })) }); };
-  const uploadReference = onProjectUpdate ? (file: File) => run(async () => {
+  const uploadReference = onProjectUpdate ? async (file: File): Promise<WorkbenchSource | undefined> => {
+    const existingIds = new Set(project.assets.map(old => old.id));
     const body = new FormData(); body.append('file', file);
     const updated = await api<Project>(`/api/projects/${project.id}/assets/product`, { method: 'POST', body });
     onProjectUpdate(updated);
-    const asset = updated.assets.find(item => !project.assets.some(old => old.id === item.id) && item.kind === 'product');
+    const asset = updated.assets.find(item => !existingIds.has(item.id) && item.kind === 'product') || updated.assets.filter(item => item.kind === 'product').at(-1);
     if (!asset) throw new Error('素材已上传，请重新打开素材列表。');
-    const nodeId = crypto.randomUUID();
-    await saveOperation({ op: 'upsert', nodes: [{ id: nodeId, kind: 'asset', title: asset.name.slice(0, 120), sourceId: asset.id, status: 'completed', description: '', prompt: '', content: '', method: '', inputs: [], position: { x: (selected?.position.x || 0) - 390, y: (selected?.position.y || 0) + 340 } }] });
-    const bound = await api<ExperimentGraph>(`/api/projects/${project.id}/agent/experiment/bind`, { method: 'POST', body: JSON.stringify({ stepId: nodeId, sourceId: asset.id }) });
-    graphRef.current = bound; onGraph(bound);
+    try {
+      const nodeId = crypto.randomUUID();
+      await saveOperation({ op: 'upsert', nodes: [{ id: nodeId, kind: 'asset', title: asset.name.slice(0, 120), sourceId: asset.id, status: 'completed', description: '', prompt: '', content: '', method: '', inputs: [], position: { x: (selected?.position.x || 0) - 390, y: (selected?.position.y || 0) + 340 } }] });
+      const bound = await api<ExperimentGraph>(`/api/projects/${project.id}/agent/experiment/bind`, { method: 'POST', body: JSON.stringify({ stepId: nodeId, sourceId: asset.id }) });
+      graphRef.current = bound; onGraph(bound);
+    } catch { /* Even if the graph revision is busy during an active run, the uploaded asset is ready to reference. */ }
     return { id: asset.id, title: asset.name, url: asset.url, mediaType: 'image' as const, referenceAvailable: true };
-  }) : undefined;
-  const replaceAsset = onProjectUpdate ? (assetNodeId: string, file: File) => run(async () => {
+  } : undefined;
+  const replaceAsset = onProjectUpdate ? async (assetNodeId: string, file: File): Promise<void> => {
+    const existingIds = new Set(project.assets.map(old => old.id));
     const body = new FormData(); body.append('file', file);
     const updated = await api<Project>(`/api/projects/${project.id}/assets/product`, { method: 'POST', body });
     onProjectUpdate(updated);
-    const asset = updated.assets.find(item => !project.assets.some(old => old.id === item.id) && item.kind === 'product');
+    const asset = updated.assets.find(item => !existingIds.has(item.id) && item.kind === 'product') || updated.assets.filter(item => item.kind === 'product').at(-1);
     if (!asset) throw new Error('新图片已上传，请刷新素材列表后重试。');
     const bound = await api<ExperimentGraph>(`/api/projects/${project.id}/agent/experiment/bind`, { method: 'POST', body: JSON.stringify({ stepId: assetNodeId, sourceId: asset.id }) });
     graphRef.current = bound; onGraph(bound);
     setNotice('已替换为新图片，受影响的下游步骤将提示更新。');
-  }).then(() => undefined) : undefined;
+  } : undefined;
   canvasActions.current = { menu: showNextMenu, size: (id, width, height) => {
     if (!width || !height) return; const ratio = Math.max(.1, Math.min(10, width / height));
     setNaturalRatios(previous => previous[id] === ratio ? previous : { ...previous, [id]: ratio });
@@ -558,7 +577,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   };
   const exportGraph = () => downloadBlob(new Blob([JSON.stringify({ format: 'sail-experiment-v2', project: { id: project.id, title: project.title }, ...graph }, null, 2)], { type: 'application/json' }), `sail-experiment-${project.id.slice(0, 8)}.json`);
   const completed = graph.nodes.filter(n => n.status === 'completed').length, stale = graph.nodes.filter(n => n.status === 'stale').length;
-  const policyName = experimentLevel(graph.policy?.level ?? 0).name;
+  const normalizedPolicy = normalizeExperimentPolicy(graph.policy);
+  const policyName = normalizedPolicy.enabled ? `科学探索 · ${experimentLevel(normalizedPolicy.level).name}` : '快速模式';
   const previewNode = typeof preview === 'string'
     ? turnCanvas.items.find(entry => entry.id === preview)?.item || graph.nodes.find(node => node.id === preview)
     : undefined;
@@ -571,13 +591,13 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     : undefined;
   const onNodesChange = useCallback((changes: NodeChange<CanvasFlowNode>[]) => setNodes(current => applyNodeChanges(changes, current)), []);
 
-  return <section className={`experiment-workbench intelligent-ui-surface${view === 'execution' ? ' lab-media-canvas' : ''}`} data-theme={theme} style={themeStyle} aria-label="视频创作实验台">
+  return <section className={`experiment-workbench intelligent-ui-surface${view === 'execution' ? ' lab-media-canvas' : ''}`} data-theme={theme} style={themeStyle} aria-label="创作实验台">
     <header className="lab-toolbar">
       <nav className="lab-workbench-views" aria-label="实验台视图"><button type="button" aria-pressed={view === 'routes'} onClick={() => { setView('routes'); setDrawer(null); }}><GitBranch size={14} />路线提案{proposal && <span>{proposal.routes.length}</span>}</button><button type="button" aria-pressed={view === 'execution'} onClick={() => setView('execution')}><Workflow size={14} />执行画布{graph.nodes.length > 0 && <span>{graph.nodes.length}</span>}</button><button type="button" aria-pressed={view === 'workflow'} onClick={() => { setDrawer(null); setView('workflow'); }}><BookOpen size={14} />流程页面</button></nav>
       {view === 'execution' && (graph.nodes.length > 0 || !!graph.proposals?.length) && (
         <div className="lab-canvas-mode-switch" role="group" aria-label="画布视图切换">
           <button type="button" aria-pressed={canvasMode === 'split'} title="左侧横向演进树 + 右侧动态工作台" onClick={() => { initialTurnFit.current = false; setCanvasMode('split'); }}><GitBranch size={12} />演进分屏</button>
-          <button type="button" aria-pressed={canvasMode === 'turns'} title="左侧演进树筛选抽屉 + 右侧轮次画布" onClick={() => { initialTurnFit.current = false; setCanvasMode('turns'); }}><LayoutGrid size={12} />树控轮次</button>
+          <button type="button" aria-pressed={canvasMode === 'turns'} title="左侧步骤演进抽屉 + 右侧轮次画布" onClick={() => { initialTurnFit.current = false; setCanvasMode('turns'); }}><LayoutGrid size={12} />树控轮次</button>
         </div>
       )}
       {!!graph.nodes.length && <span className="lab-workbench-stats" title={`${graph.title} · ${graph.nodes.length} 个节点 · ${completed} 已完成${stale ? ` · ${stale} 需要更新` : ''}`}>{bracketMode ? `${bracketCanvas.nodes.length} 树节点` : turnMode ? (turnFiltered ? `${filteredTurnCanvas.turns.length}/${turnCanvas.turns.length} 轮` : `${turnCanvas.turns.length} 轮尝试`) : <>{completed} 已完成{stale > 0 && <span> · {stale} 需更新</span>}</>}</span>}
@@ -588,7 +608,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           <SkillReferenceBar projectId={project.id} graph={graph} onGraph={onGraph} onDraft={onDraft} disabled={busy} />
         </WorkbenchPopover>
         <WorkbenchPopover className="lab-actions-menu" label="更多实验操作" summary={<Ellipsis size={17} />} closeOnAction>
-          <button type="button" disabled={busy || completedImageIds.length < 2} title={completedImageIds.length < 2 ? '至少需要 2 张已完成关键帧图片' : '免费用本地 FFmpeg 合成动态分镜预演'} onClick={() => void buildAnimatic()}><Clapperboard size={14} />生成 Animatic 预演{completedImageIds.length >= 2 ? `（${Math.min(completedImageIds.length, 12)} 镜）` : ''}</button>
+          {hasVideoContext && <button type="button" disabled={busy || completedImageIds.length < 2} title={completedImageIds.length < 2 ? '至少需要 2 张已完成关键帧图片' : '免费用本地 FFmpeg 合成动态分镜预演'} onClick={() => void buildAnimatic()}><Clapperboard size={14} />生成 Animatic 预演{completedImageIds.length >= 2 ? `（${Math.min(completedImageIds.length, 12)} 镜）` : ''}</button>}
           <button type="button" disabled={busy} onClick={() => setDrawer(drawer === 'recipes' ? null : 'recipes')}><Plus size={14} />添加制作路径</button>
           <button type="button" disabled={busy} onClick={() => { setDrawer(drawer === 'skill' ? null : 'skill'); setChoices([]); setSkillPath(''); }}><Github size={14} />导入 Skill</button>
           <button type="button" disabled={busy || !graph.nodes.length} onClick={() => { setTemplateTitle(plan?.title || graph.title); setDrawer('save'); }}><Save size={14} />保存配方</button>
@@ -603,10 +623,9 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         <span className="lab-bracket-legend-arrow" aria-hidden="true">→</span>
         <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#B98C45' }} />路线提案</span>
         <span className="lab-bracket-legend-arrow" aria-hidden="true">→</span>
-        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#0D9488' }} />关键帧生成</span>
-        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#D64500' }} />视频片段</span>
-        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#7C3AED' }} />程序化渲染</span>
-        <span className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: '#15803D' }} />合并/音轨</span>
+        {(presentCraftKinds.length > 0 ? presentCraftKinds : (['keyframe'] as const)).map(kind => (
+          <span key={kind} className="lab-bracket-legend-step"><span className="lab-bracket-legend-dot" style={{ background: CRAFT_STYLES[kind].solid.bg }} />{craftFilterLabel(kind, hasVideoContext)}</span>
+        ))}
         <span className="lab-bracket-legend-tip">彩条白底 = 待执行 · 实色 = 已完成 · 虚线框 = 待产出 · 拖动中缝可调分屏宽度</span>
       </div>
     ) : view === 'execution' && turnMode ? <div className="lab-plan-navigation lab-turn-navigation"><nav ref={turnNavRef} aria-label="尝试轮次">{filteredTurnCanvas.turns.map(turn => <button type="button" key={turn.id} data-turn-id={turn.id} className={turn.retryAttempt ? 'is-auto-retry' : undefined} aria-pressed={activeOutlineId === turn.id} title={turn.retryAttempt ? `Turn ${turn.index}（系统自动重试 #${turn.retryAttempt}）· ${turn.title}` : `Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id, 'click')}><span>Turn {turn.index}</span>{turn.retryAttempt ? <em className="lab-turn-pill-retry">系统重试 #{turn.retryAttempt}</em> : null}<small>{turn.title}</small></button>)}</nav></div> : view === 'execution' && !!graph.plans?.length && <div className="lab-plan-navigation">
@@ -715,6 +734,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
                   sources={sources}
                   selection={splitSelection}
                   busy={busy}
+                  hasVideoContext={hasVideoContext}
                   onSelectStep={stepId => {
                     const target = bracketCanvas.nodes.find(n => n.data.stage === 'execution' && n.data.stepId === stepId);
                     if (target) setSplitSelection(target.data);
@@ -741,6 +761,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
                   open={turnDrawerOpen}
                   craftFilter={turnCraftFilter}
                   stepFilterId={turnStepFilterId}
+                  hasVideoContext={hasVideoContext}
                   onToggleOpen={() => setTurnDrawerOpen(value => !value)}
                   onCraftFilter={craft => { initialTurnFit.current = false; setTurnCraftFilter(craft); }}
                   onStepFilter={stepId => { initialTurnFit.current = false; setTurnStepFilterId(stepId); }}
@@ -750,7 +771,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
                   <div className="lab-turns-overlay-bar">
                     {!turnDrawerOpen && (
                       <button type="button" className="lab-dual-btn" onClick={() => setTurnDrawerOpen(true)}>
-                        <ChevronRight size={13} />演进树筛选
+                        <ChevronRight size={13} />{hasVideoContext ? '演进树筛选' : '步骤演进'}
                       </button>
                     )}
                     {turnFiltered && (
@@ -770,7 +791,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
                   {!!outlineItems.length && !inspectorOpen && !drawer && (
                     <ExperimentCanvasOutlineRail items={outlineItems} activeId={activeOutlineId} onSelect={handleOutlineSelect} />
                   )}
-                  <div className="lab-canvas-hint">左侧演进树筛选工艺或步骤 · 右侧滚轮切换轮次 · 拖动节点移动 · 拖动 + 连接</div>
+                  <div className="lab-canvas-hint">{hasVideoContext ? '左侧演进树筛选工艺或步骤' : '左侧切换步骤演进'} · 右侧滚轮切换轮次 · 拖动节点移动 · 拖动 + 连接</div>
                 </div>
               </div>
             );
@@ -822,7 +843,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
             {conflict && <div className="lab-conflict">这个节点已被更新。<button type="button" onClick={() => reloadEditor(selected)}>重新读取</button></div>}
             <button type="button" className="lab-primary lab-save-edit" disabled={busy || !dirty || conflict || !draft.title.trim()} onClick={async () => { const updated = await mutate({ op: 'patch', id: selected.id, changes: draft }); const n = updated?.nodes.find(n => n.id === selected.id); if (n) { reloadEditor(n); setNotice('节点已保存，受影响的结果会提示更新。'); } }}><Check size={14} />保存修改</button>
           </>}
-          {selected.kind === 'step' && <ExperimentMethodEditor key={selected.id} node={selected} graph={graph} sources={sources} busy={busy || dirty} mutate={mutate} onDirty={setMethodDirty} />}
+          {selected.kind === 'step' && <ExperimentMethodEditor key={selected.id} node={selected} graph={graph} sources={sources} busy={busy || dirty} mutate={mutate} onUpload={uploadReference} onDirty={setMethodDirty} />}
           {selected.runId && graph.runs?.find(run => run.id === selected.runId) && <ExperimentRunDetails run={graph.runs.find(run => run.id === selected.runId)!} graph={graph} sources={sources} onSelect={selectNode} />}
           {selected.kind === 'artifact' && selected.planId && <button type="button" className="lab-primary lab-adopt-button" disabled={busy || selected.status !== 'completed' || (!selected.sourceId && !selected.content.trim()) || graph.plans?.some(item => item.adopted && item.selectedArtifactId === selected.id)} onClick={async () => { const updated = await mutate({ op: 'adopt-artifact', planId: selected.planId!, artifactId: selected.id }); if (updated) setNotice('已采用这份产物，后续创作可继续使用；受影响的已有步骤会提示更新。'); }}><Check size={14} />{graph.plans?.some(item => item.adopted && item.selectedArtifactId === selected.id) ? '已采用此产物' : '采用此产物'}</button>}
           {(selected.kind === 'asset' || selected.kind === 'artifact') && (
@@ -837,10 +858,10 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
               <p>{selected.qualityCheck.summary}</p>
               {!!selected.qualityCheck.issues.length && <ul>{selected.qualityCheck.issues.map((issue, idx) => <li key={idx}>{issue}</li>)}</ul>}
               {selected.qualityCheck.suggestion && <small>修复建议：{selected.qualityCheck.suggestion}</small>}
-              {selected.qualityCheck.status !== 'pass' && <button type="button" className="lab-primary" disabled={busy} onClick={() => repairFromQualityCheck(selected)}><Sparkles size={13} />按质检建议单镜重跑</button>}
+              {selected.qualityCheck.status !== 'pass' && <button type="button" className="lab-primary" disabled={busy} onClick={() => repairFromQualityCheck(selected)}><Sparkles size={13} />{selected.mediaType === 'video' ? '按质检建议单镜重跑' : '按质检建议定向重绘'}</button>}
             </section>
           )}
-          {selected.kind === 'artifact' && selected.status === 'completed' && <div className="lab-step-actions"><button type="button" disabled={busy} onClick={() => proposeFromNode(selected.id)}><Sparkles size={14} />基于此产物发起新路线提案</button>{(selected.mediaType === 'video' || selected.mediaType === 'image') && <button type="button" disabled={busy} onClick={() => requestQualityCheck(selected)}><ShieldCheck size={14} />{selected.qualityCheck ? '重新 VLM 抽帧质检' : '发起 VLM 抽帧质检'}</button>}{!!graph.proposals?.length && <button type="button" disabled={busy} onClick={() => void backtrackProposalForNode(selected.id)}><Workflow size={14} />回溯路线提案</button>}</div>}
+          {selected.kind === 'artifact' && selected.status === 'completed' && <div className="lab-step-actions"><button type="button" disabled={busy} onClick={() => proposeFromNode(selected.id)}><Sparkles size={14} />基于此产物发起新路线提案</button>{(selected.mediaType === 'video' || selected.mediaType === 'image') && <button type="button" disabled={busy} onClick={() => requestQualityCheck(selected)}><ShieldCheck size={14} />{selected.mediaType === 'video' ? (selected.qualityCheck ? '重新 VLM 抽帧质检' : '发起 VLM 抽帧质检') : (selected.qualityCheck ? '重新 VLM 画面质检' : '发起 VLM 画面质检')}</button>}{!!graph.proposals?.length && <button type="button" disabled={busy} onClick={() => void backtrackProposalForNode(selected.id)}><Workflow size={14} />回溯路线提案</button>}</div>}
           {selected.skill && <section className="lab-skill-details"><h3>方法来源</h3><a href={selected.skill.url} target="_blank" rel="noreferrer">{selected.skill.repository}<ExternalLink size={13} /></a><code>{selected.skill.commit}</code><p>{selected.skill.path}</p><details><summary>查看 SKILL.md 原文</summary><pre>{selected.skill.content}</pre></details><button type="button" disabled={busy} onClick={() => { setSkillURL(selected.skill!.url); setSkillPath(''); setChoices([]); setDrawer('skill'); }}><Github size={14} />更换 Skill</button><small>已读取方法文件。执行所需的工具、依赖和服务由具体步骤核对。</small></section>}
           {selected.url && <section className="lab-result-preview"><h3>真实素材 / 产物</h3>{selected.mediaType === 'video' ? <video src={selected.url} controls preload="metadata" /> : selected.mediaType === 'image' ? <img src={selected.url} alt={selected.title} /> : <a href={selected.url} target="_blank" rel="noreferrer">打开文件<ExternalLink size={13} /></a>}</section>}
           <section className="lab-inputs"><h3>上游输入 <span>{selected.inputs.length}</span></h3>{selected.inputs.length ? selected.inputs.map(id => { const input = graph.nodes.find(n => n.id === id); return input ? <div key={id}><button type="button" onClick={() => setSelectedId(id)}><Link2 size={13} /><span>{input.title}</span></button><button type="button" disabled={busy} aria-label={`断开${input.title}`} onClick={() => void mutate({ op: 'patch', id: selected.id, changes: { inputs: selected.inputs.filter(value => value !== id) } })}><X size={12} /></button></div> : null; }) : <p>这是一个流程起点。拖动画布上的连接圆点可添加依赖。</p>}</section>

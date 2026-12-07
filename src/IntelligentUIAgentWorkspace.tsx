@@ -724,7 +724,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     <div className={`iua-workspace${split.resizing ? ' is-resizing' : ''}${isLaunchpad ? ' is-launchpad' : ''}${isSingleColumn ? ' is-single-column' : ''}`} data-session-mode={sessionMode} ref={split.workspace} style={split.style}>
       <div className="iua-conversation intelligent-ui-surface" {...(isLaunchpad ? {} : chatRegion)} data-composer-background={isLaunchpad ? undefined : composerRegion['data-region-background']} ref={split.conversation} id="iua-conversation">
         <div className="iua-chat-backdrop" aria-hidden="true" />
-        <header className="iua-agent-presence" aria-label="创作 Agent 动态状态">
+        <header className="iua-agent-presence" aria-label={sessionMode === 'chat' && !mediaTask ? 'AI 助手动态状态' : '创作 Agent 动态状态'}>
           <div className="iua-agent-presence-main">
             <BloubAvatar
               size={42}
@@ -736,11 +736,11 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               frameOutline={false}
               framed
               followPointer
-              label={`创作 Agent：${bloubStatus.label}`}
+              label={`${sessionMode === 'chat' && !mediaTask ? 'AI 助手' : '创作 Agent'}：${bloubStatus.label}`}
             />
             <div className="iua-agent-presence-copy">
               <div className="iua-agent-presence-title">
-                <strong>创作 Agent</strong>
+                <strong>{sessionMode === 'chat' && !mediaTask ? 'AI 助手' : '创作 Agent'}</strong>
                 <span className={`iua-bloub-pill is-${bloubStatus.tone}`}>{bloubStatus.label}</span>
               </div>
               <p className="iua-bloub-detail" title={bloubStatus.detail}>{bloubStatus.detail}</p>

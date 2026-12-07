@@ -340,7 +340,7 @@ function configFor(id: string, nativeReference: boolean) {
 
 const workToolLabels: Record<string, string> = {
   discover_experiment_methods: '寻找创作方法', read_experiment_method: '阅读方法与运行条件',
-  get_creative: '读取创意素材', analyze_reference: '读取参考视频画面', save_reference_analysis: '保存场景表与分镜',
+  get_creative: '读取当前工作区', analyze_reference: '读取参考视频画面', save_reference_analysis: '保存场景表与分镜',
   save_video_production: '保存视频制作方案', build_video_storyboard: '生成制作故事板',
   build_animatic_preview: '生成 Animatic 动态预演', inspect_artifact_quality: '抽帧执行 VLM 质检',
   compose_video: '拼接视频片段', ffmpeg_skill: '使用 FFmpeg Skill 处理成片',
@@ -348,7 +348,7 @@ const workToolLabels: Record<string, string> = {
   generate_first_last_frame_video: '生成首尾帧视频', generate_grid_video: '生成分镜视频',
   recover_video: '查询视频生成进度', edit_grid_prompt: '调整分镜提示词',
   show_canvas_component: '更新画布控制器', show_intelligent_ui: '更新交互界面',
-  update_experiment: '更新视频实验台', import_experiment_skill: '读取 GitHub Skill', bind_experiment_source: '连接阶段产物',
+  update_experiment: '更新创作实验台', import_experiment_skill: '读取 GitHub Skill', bind_experiment_source: '连接阶段产物',
 };
 
 const submittingTurn = '正在提交本轮请求…';
@@ -681,7 +681,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     state.instructionsVersion = undefined;
   }
   const existingClient = clients.get(id);
-  state.activity = existingClient?.isReady && existingClient.provider.key === provider.key ? undefined : '正在启动创作 Agent…';
+  state.activity = existingClient?.isReady && existingClient.provider.key === provider.key ? undefined : '正在初始化会话…';
   if (state.activity) recordAgentWork(state.messages, state.activity);
   state.error = undefined;
   if (referenceWork) referenceVideoWork.set(id, referenceWork);

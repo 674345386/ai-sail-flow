@@ -74,7 +74,8 @@
 .lab-next-menu > details button > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lab-next-menu > details p { margin: 8px 0; color: #aaa; font-size: 10px; }
 
-.lab-floating-composer { position: absolute; z-index: 8; right: 17px; bottom: 88px; display: flex; flex-direction: column; width: min(530px, calc(100% - 34px)); max-height: calc(100% - 111px); overflow: hidden; border: 1px solid #404040; border-radius: 16px; background: #232323; color: #e4e4e4; box-shadow: 0 15px 38px #0004; }
+.lab-floating-composer { position: absolute; z-index: 8; right: 17px; bottom: 88px; display: flex; flex-direction: column; width: min(530px, calc(100% - 34px)); max-height: calc(100% - 111px); overflow: hidden; border: 1px solid #404040; border-radius: 16px; background: #232323; color: #e4e4e4; box-shadow: 0 15px 38px #0004; transition: border-color .15s ease, box-shadow .15s ease; }
+.lab-floating-composer.is-drag-over { border-color: var(--iui-focus, #2B77F5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--iui-focus, #2B77F5) 28%, transparent), 0 15px 38px #0004; }
 .lab-floating-composer.is-source-card { width: min(448px, calc(100% - 34px)); }
 .lab-floating-composer .lab-composer-save-state.is-status-completed { color: var(--iui-success, #7ee2b8); }
 .lab-floating-composer .lab-composer-save-state.is-status-failed { color: var(--iui-danger, #ff9c94); }
@@ -160,7 +161,9 @@
 .lab-composer-reference-picker > div > button > img { flex: none; width: 34px; height: 31px; border-radius: 4px; object-fit: cover; }
 .lab-composer-reference-picker > div > button > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lab-composer-reference-picker p { margin: 12px 5px; color: #aaa; font-size: 10px; }
-.lab-media-canvas .lab-composer-reference-picker .lab-composer-picker-close { flex: none; min-height: 24px; padding: 4px; border: 0; background: transparent; color: #bbb; font-size: 9px; }
+.lab-composer-picker-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; margin-top: 4px; border-top: 1px solid var(--lab-line, #404040); }
+.lab-media-canvas .lab-composer-picker-footer > button { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 4px 8px; border-radius: 6px; font-size: 10.5px; }
+.lab-media-canvas .lab-composer-reference-picker .lab-composer-picker-close { flex: none; min-height: 24px; padding: 4px 8px; border: 0; background: transparent; color: var(--lab-muted, #bbb); font-size: 10px; }
 .lab-composer-source { display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 12px; }
 .lab-composer-source-hero { display: flex; align-items: flex-start; gap: 12px; }
 .lab-media-canvas .lab-composer-source-thumb { position: relative; display: grid; place-items: center; flex: none; width: 96px; height: 68px; min-height: 68px; padding: 0; overflow: hidden; border: 1px solid var(--lab-line, #3b3b3b); border-radius: 9px; background: var(--iui-surface, #171717); color: var(--lab-muted, #aaa); }

@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KVCache-DreamOps · DSH Trajectory &amp; Dream Memory</title>
+  <style>
+    :root {
+      --bg: #0f1014;
+      --surface: #16181e;
+      --surface-2: #1d2029;
+      --border: #282c38;
+      --text: #e6e8ef;
+      --muted: #8b92a6;
+      --blue: #4f86f7;
+      --green: #3fb950;
+      --purple: #a371f7;
+      --purple-dim: #6e40c9;
+      --orange: #f0883e;
+      --cyan: #39c5cf;
+      --amber: #d29922;
+      --red: #f85149;
+      --indigo: #7c6cf6;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; height: 100%; overflow: hidden; }
+    .app { display: flex; flex-direction: column; height: 100vh; }
+
+    /* Top Nav (DSH style) */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 44px; padding: 0 16px; background: #12141a; border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .tabs { display: flex; gap: 20px; height: 100%; align-items: center; }
+    .tab {
+      position: relative; height: 100%; display: flex; align-items: center; cursor: pointer;
+      color: var(--muted); font-weight: 500; font-size: 13px; user-select: none;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: #fff; }
+    .tab.active::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--blue);
+    }
+    .status-bar { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      padding: 3px 8px; border-radius: 5px; font-size: 11px; font-family: var(--mono);
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .pill.ok { color: #7ee787; border-color: #234d2c; background: #122618; }
+    .pill.warn { color: #f2cc60; border-color: #5c4514; background: #29200e; }
+    .pill.err { color: #ff7b72; border-color: #6b2421; background: #2c1415; }
+
+    .btn {
+      padding: 5px 11px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 12px; font-weight: 500;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: #272b38; border-color: #3c4357; }
+    .btn.primary { background: #23479a; border-color: #3b6cd4; color: #fff; }
+    .btn.primary:hover { background: #2d58bc; }
+    .btn.danger { background: #4a1c1d; border-color: #8c2d2e; color: #ffb4ae; }
+    .btn.danger:hover { background: #642324; }
+    .btn.sm { padding: 3px 8px; font-size: 11px; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Main content area */
+    .main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+    .view { display: none; flex: 1; overflow: hidden; flex-direction: column; }
+    .view.active { display: flex; }
+
+    /* Trajectory Toolbar */
+    .traj-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+      flex-wrap: wrap; flex-shrink: 0;
+    }
+    .toolbar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .toggle-btn {
+      padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); cursor: pointer; font-size: 12px;
+    }
+    .toggle-btn.active { background: #242836; color: #fff; border-color: #3e455c; }
+    .search-box {
+      background: #0f1117; border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 10px; color: var(--text); width: 220px; font-size: 12px; outline: none;
+    }
+    .search-box:focus { border-color: var(--blue); }
+
+    /* Overview 5-Swimlane Timeline (DSH style + KVCache/KVCacheStore overlay) */
+    .overview-wrap {
+      background: #12141a; border-bottom: 1px solid var(--border);
+      padding: 8px 14px 10px 14px; flex-shrink: 0; user-select: none;
+    }
+    .overview-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 6px; font-size: 11px; color: var(--muted); font-family: var(--mono);
+    }
+    .swimlanes { position: relative; display: flex; flex-direction: column; gap: 4px; }
+    .lane-row { display: flex; align-items: center; height: 16px; }
+    .lane-label {
+      width: 96px; font-size: 11px; color: var(--muted); font-family: var(--mono);
+      flex-shrink: 0; padding-right: 8px; text-align: right;
+    }
+    .lane-track {
+      position: relative; flex: 1; height: 14px; background: #181b22;
+      border-radius: 3px; overflow: hidden; cursor: crosshair;
+    }
+    .bar {
+      position: absolute; top: 2px; height: 10px; min-width: 3px; border-radius: 2px;
+      opacity: 0.92; cursor: pointer; transition: opacity 0.1s;
+    }
+    .bar:hover { opacity: 1; outline: 1px solid #fff; z-index: 5; }
+    .bar.input { background: var(--green); }
+    .bar.model { background: var(--purple); }
+    .bar.model-ttft { background: #c084fc; }
+    .bar.tools { background: var(--orange); }
+    .bar.kvcache { background: var(--cyan); }
+    .bar.kvstore { background: var(--amber); }
+    .bar.err { background: var(--red) !important; }
+    .brush-box {
+      position: absolute; top: 0; bottom: 0; background: rgba(79, 134, 247, 0.22);
+      border-left: 1px solid var(--blue); border-right: 1px solid var(--blue);
+      pointer-events: none; display: none; z-index: 10;
+    }
+
+    /* Trajectory Ledger + Inspector Split */
+    .traj-body { display: flex; flex: 1; overflow: hidden; }
+    .ledger { flex: 1; overflow-y: auto; padding: 8px 12px 24px 12px; }
+    .turn-group { margin-bottom: 8px; }
+    .turn-sep {
+      font-size: 11px; color: var(--muted); font-family: var(--mono);
+      padding: 4px 4px; border-bottom: 1px solid #1f222d; margin-bottom: 4px;
+      display: flex; justify-content: space-between; cursor: pointer;
+    }
+    .event-row {
+      display: flex; align-items: center; gap: 10px; padding: 5px 8px;
+      border-radius: 5px; cursor: pointer; line-height: 1.4;
+      border: 1px solid transparent;
+    }
+    .event-row:hover { background: #191c24; }
+    .event-row.selected { background: #1d2333; border-color: #364e85; }
+    .badge {
+      display: inline-block; min-width: 74px; text-align: center;
+      padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 700;
+      font-family: var(--mono); letter-spacing: 0.3px; flex-shrink: 0;
+    }
+    .b-USER { background: #1d355e; color: #79b8ff; }
+    .b-CONTEXT { background: #163826; color: #56d364; }
+    .b-ASSISTANT { background: #311f57; color: #d2a8ff; }
+    .b-TOOL { background: #4a2d12; color: #ffa657; }
+    .b-KVCACHE { background: #123b42; color: #56d4dd; }
+    .b-KVSTORE { background: #473211; color: #e3b341; }
+    .b-FAULT { background: #521a1e; color: #ff7b72; }
+    .b-DREAM { background: #26215c; color: #a5b4fc; }
+    .ev-summary {
+      flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-family: var(--mono); font-size: 12px; color: #d6dae6;
+    }
+    .ev-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); flex-shrink: 0; }
+    .ev-meta.err { color: #ff7b72; }
+    .ev-meta.ok { color: #7ee787; }
+
+    /* Inspector */
+    .inspector {
+      width: 390px; border-left: 1px solid var(--border); background: #13151b;
+      display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0;
+    }
+    .inspector-head {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+      font-weight: 600; font-size: 12px;
+    }
+    .inspector-body { flex: 1; overflow-y: auto; padding: 12px 14px; }
+    pre.json {
+      background: #0c0d11; border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px; font-family: var(--mono); font-size: 11px; color: #c9d1d9;
+      overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+    }
+
+    /* Cards & Grids for Chaos / Dream / Chat */
+    .scroll-pad { flex: 1; overflow-y: auto; padding: 16px 20px 32px 20px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .card h3 { margin: 0 0 8px 0; font-size: 13px; color: #fff; display: flex; justify-content: space-between; align-items: center; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .kpi { font-size: 20px; font-weight: 700; font-family: var(--mono); margin: 4px 0; }
+    .progress { height: 6px; background: #232734; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+    .progress > div { height: 100%; background: var(--cyan); transition: width 0.2s; }
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .md-box {
+      background: #0d0f14; border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+      white-space: pre-wrap; max-height: 300px; overflow-y: auto;
+    }
+    .chat-box { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    textarea.prompt-input {
+      width: 100%; min-height: 76px; background: #12141a; border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); padding: 10px; font-family: var(--mono); font-size: 12px;
+      resize: vertical; outline: none;
+    }
+    textarea.prompt-input:focus { border-color: var(--blue); }
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; background: #1d2638; border: 1px solid #3c65b8;
+      color: #fff; padding: 9px 14px; border-radius: 8px; font-size: 12px; display: none; z-index: 100;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="tabs">
+      <div class="tab" data-tab="chat">Chat</div>
+      <div class="tab active" data-tab="trajectory">Trajectory</div>
+      <div class="tab" data-tab="chaos">Chaos &amp; Bench</div>
+      <div class="tab" data-tab="memory">Dream Memory</div>
+    </div>
+    <div class="status-bar">
+      <span id="pill-llm" class="pill">LLM: --</span>
+      <span id="pill-nodes" class="pill">L4 Remote: --</span>
+      <span id="pill-cb" class="pill">CB: --</span>
+      <span id="pill-mem" class="pill">MEMORY.md: --</span>
+      <button id="btn-run-compare" class="btn primary">一键跑通对比实验 (Cold → Dream → Fast)</button>
+      <button id="btn-refresh" class="btn">刷新</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- TAB 1: TRAJECTORY (DSH Style + KVCache / KVCacheStore Overlay) -->
+    <div id="view-trajectory" class="view active">
+      <div class="traj-toolbar">
+        <div class="toolbar-left">
+          <button class="toggle-btn active" id="mode-duration">◷ Duration</button>
+          <button class="toggle-btn" id="mode-turns">⊟ Turns</button>
+          <button class="toggle-btn" id="mode-calls">≡ Calls</button>
+          <span class="pill" style="margin-left:4px;">泳道叠加: Input · Model(TTFT+Decode) · Tools · KVCache · KVCacheStore</span>
+          <button class="btn sm" id="btn-clear-brush" style="display:none;">清除时间刷选</button>
+          <button class="btn sm" id="btn-quick-burst">+ 发送 3 条共享前缀请求</button>
+          <button class="btn sm danger" id="btn-clear-traj">清空轨迹</button>
+        </div>
+        <input id="traj-search" class="search-box" placeholder="Search trace / fault / block..." />
+      </div>
+
+      <div class="overview-wrap">
+        <div class="overview-header">
+          <span id="overview-summary">Overview · 拖拽任意泳道刷选时间窗口，点击事件条定位详情</span>
+          <span id="overview-span">Span: 0 ms</span>
+        </div>
+        <div class="swimlanes" id="swimlanes">
+          <div class="lane-row"><div class="lane-label">Input</div><div class="lane-track" data-lane="input"></div></div>
+          <div class="lane-row"><div class="lane-label">Model</div><div class="lane-track" data-lane="model"></div></div>
+          <div class="lane-row"><div class="lane-label">Tools</div><div class="lane-track" data-lane="tools"></div></div>
+          <div class="lane-row"><div class="lane-label" style="color:#56d4dd;">KVCache</div><div class="lane-track" data-lane="kvcache"></div></div>
+          <div class="lane-row"><div class="lane-label" style="color:#e3b341;">KVCacheStore</div><div class="lane-track" data-lane="kvstore"></div></div>
+          <div class="brush-box" id="brush-box"></div>
+        </div>
+      </div>
+
+      <div class="traj-body">
+        <div class="ledger" id="ledger"></div>
+        <div class="inspector">
+          <div class="inspector-head">
+            <span>Event Inspector</span>
+            <span id="insp-badge" class="pill">未选中</span>
+          </div>
+          <div class="inspector-body" id="inspector-body">
+            <div class="muted">点击左侧任意事件行，或点击顶部泳道条，查看完整 OTel Trace、四级 KV 耗时拆解与缓存净收益。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: CHAOS & BENCH -->
+    <div id="view-chaos" class="view">
+      <div class="scroll-pad">
+        <div class="grid-4" id="tier-cards"></div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>
+              <span>混沌故障注入台 (6 类真实 OS I/O &amp; TCP 故障)</span>
+              <span style="display:flex;gap:6px;">
+                <button class="btn sm" id="btn-warmup">预热前缀</button>
+                <button class="btn sm" id="btn-burst">发压测包 (4 req)</button>
+                <button class="btn sm primary" id="btn-diag">Copilot 诊断自愈</button>
+                <button class="btn sm danger" id="btn-clear-faults">清除故障</button>
+              </span>
+            </h3>
+            <div id="fault-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+
+          <div class="card">
+            <h3>
+              <span>受控实验：OTel 低开销观测压测</span>
+              <button class="btn sm primary" id="btn-otel-bench">运行开销对比压测 (400 iter)</button>
+            </h3>
+            <div class="muted" style="margin-bottom:8px;">定量对比 关闭观测 vs 无锁 RingBuffer 尾部采样 vs 100% 全量采样 对 P50/P99 延迟的影响。</div>
+            <div id="otel-bench-out"><div class="muted">点击右上角按钮运行实测基准...</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>
+            <span>核心对比实验报告：Cold Start → Anthropic Dreaming 纠偏 → Post-Dream Fast Path</span>
+            <span class="pill ok" id="compare-status">就绪</span>
+          </h3>
+          <div id="compare-report"><div class="muted">点击顶部蓝色「一键跑通对比实验」按钮，自动执行：冷启动故障排查(含错误假设笔记) → 离线 Dreaming 对照 Layer 1 Transcript 纠偏并构建 Wiki/提升 MEMORY.md → 二次同类故障 2 步快速收敛。</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: DREAM MEMORY (Anthropic 4-Layer Architecture) -->
+    <div id="view-memory" class="view">
+      <div class="scroll-pad">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div>
+            <strong style="font-size:14px;">Anthropic 四层 Agent Memory 金字塔 + Offline Dreaming</strong>
+            <div class="muted">严格遵循 The components of agent memory：Layer 1 Transcripts → Layer 2 Notes → Layer 3 Linked Wiki → Layer 4 Injected MEMORY.md (&lt;=200行/25KB)</div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn primary" id="btn-trigger-dream">执行 Offline Dreaming 归并</button>
+            <button class="btn danger" id="btn-reset-mem">重置记忆</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>
+              <span>Layer 4 · Injected Context (MEMORY.md)</span>
+              <span id="mem-budget-pill" class="pill ok">--</span>
+            </h3>
+            <div class="md-box" id="mem-l4-content"></div>
+          </div>
+
+          <div class="card">
+            <h3>
+              <span>Layer 3 · Linked Knowledge Wiki</span>
+              <span id="mem-wiki-count" class="pill">0 pages</span>
+            </h3>
+            <div id="mem-wiki-tabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
+            <div class="md-box" id="mem-wiki-content">选择上方 Wiki 页面查看...</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>
+              <span>Layer 2 · Memory Notes (含 Dreaming 纠偏记录)</span>
+              <span id="mem-notes-count" class="pill">0 notes</span>
+            </h3>
+            <div id="mem-notes-list" style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;"></div>
+          </div>
+
+          <div class="card">
+            <h3>
+              <span>Layer 1 + Layer 3 · Wiki + Transcript 联合检索</span>
+              <span id="mem-l1-count" class="pill">0 events</span>
+            </h3>
+            <div style="display:flex;gap:8px;margin-bottom:8px;">
+              <input id="mem-search-input" class="search-box" style="flex:1;" placeholder="输入关键词如 remote-kv-1 / negative / fallback..." />
+              <button class="btn" id="btn-mem-search">联合检索</button>
+            </div>
+            <pre class="json" id="mem-search-out" style="max-height:220px;">输入关键词执行 Wiki + Transcripts 混合检索...</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: CHAT / LIVE INFERENCE -->
+    <div id="view-chat" class="view">
+      <div class="scroll-pad">
+        <div class="chat-box">
+          <div class="card">
+            <h3>在线推理请求 &amp; Copilot 排障控制台</h3>
+            <div class="muted" style="margin-bottom:8px;">发送真实推理请求以观察四级 KVCacheStore 命中路径与 TTFT，或直接让 Copilot 诊断当前集群状态。所有交互会实时写入 Trajectory 与 Layer 1 Transcript。</div>
+            <textarea id="chat-prompt" class="prompt-input">You are Alibaba Cloud KVCacheStore inference copilot analyzing distributed tiered prefix cache latency across HBM DRAM NVMe and remote TCP KV store nodes with OpenTelemetry span correlation and automatic circuit breaking for production LLM serving stability please inspect current cache efficiency</textarea>
+            <div style="display:flex;gap:8px;margin-top:10px;align-items:center;">
+              <button class="btn primary" id="btn-send-infer">发送推理请求 (走四级 KVCacheStore)</button>
+              <button class="btn" id="btn-chat-diag">让 Copilot 诊断当前集群</button>
+              <label class="muted" style="margin-left:auto;"><input type="checkbox" id="chk-use-llm" checked /> 使用真实 DeepSeek API 生成证据根因总结</label>
+            </div>
+          </div>
+          <div class="card">
+            <h3>最近执行结果</h3>
+            <pre class="json" id="chat-output">等待请求...</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = {
+  events: [],
+  filteredEvents: [],
+  selectedEventId: null,
+  brushMin: null,
+  brushMax: null,
+  collapsedTurns: new Set(),
+  selectedWikiSlug: null,
+  memorySnapshot: null,
+};
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+
+async function api(path, method = 'GET', body = null) {
+  const opts = { method, headers: {} };
+  if (body !== null) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+// Tab switching
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('view-' + tab.dataset.tab).classList.add('active');
+    if (tab.dataset.tab === 'memory') loadMemory();
+    if (tab.dataset.tab === 'chaos') loadHealthAndCatalog();
+  });
+});
+
+// Trajectory rendering
+function renderSwimlanes(events, timeRange) {
+  const tracks = document.querySelectorAll('.lane-track');
+  tracks.forEach(t => { t.innerHTML = ''; });
+  if (!events.length) {
+    document.getElementById('overview-span').textContent = 'Span: 0 ms';
+    return;
+  }
+  const minT = timeRange.start;
+  const span = Math.max(timeRange.span, 10);
+  document.getElementById('overview-span').textContent = `Span: ${span.toFixed(1)} ms · ${events.length} events`;
+
+  events.forEach(ev => {
+    const track = document.querySelector(`.lane-track[data-lane="${ev.lane}"]`);
+    if (!track) return;
+    const leftPct = Math.max(0, Math.min(99.2, ((ev.start_ms - minT) / span) * 100));
+    const widthPct = Math.max(0.5, Math.min(100 - leftPct, (Math.max(ev.duration_ms, 1.5) / span) * 100));
+
+    if (ev.lane === 'model' && ev.ttft_ms != null && ev.decode_ms != null && ev.duration_ms > 0) {
+      const ttftPct = widthPct * (ev.ttft_ms / ev.duration_ms);
+      const b1 = document.createElement('div');
+      b1.className = 'bar model-ttft' + (ev.status === 'error' ? ' err' : '');
+      b1.style.left = leftPct + '%';
+      b1.style.width = Math.max(0.3, ttftPct) + '%';
+      b1.title = `[Turn ${ev.turn}] TTFT=${ev.ttft_ms}ms | ${ev.summary}`;
+      b1.onclick = () => selectEvent(ev.event_id);
+      track.appendChild(b1);
+
+      const b2 = document.createElement('div');
+      b2.className = 'bar model';
+      b2.style.left = (leftPct + ttftPct) + '%';
+      b2.style.width = Math.max(0.3, widthPct - ttftPct) + '%';
+      b2.title = `[Turn ${ev.turn}] Decode=${ev.decode_ms}ms | ${ev.summary}`;
+      b2.onclick = () => selectEvent(ev.event_id);
+      track.appendChild(b2);
+    } else {
+      const b = document.createElement('div');
+      const isErr = ev.status === 'error' || (ev.cache_net_gain_ms != null && ev.cache_net_gain_ms < 0);
+      b.className = `bar ${ev.lane}` + (isErr ? ' err' : '');
+      b.style.left = leftPct + '%';
+      b.style.width = widthPct + '%';
+      b.title = `[Turn ${ev.turn}][${ev.badge}] ${ev.duration_ms}ms · ${ev.summary}`;
+      b.onclick = () => selectEvent(ev.event_id);
+      track.appendChild(b);
+    }
+  });
+}
+
+function renderLedger(events) {
+  const ledger = document.getElementById('ledger');
+  if (!events.length) {
+    ledger.innerHTML = '<div class="muted" style="padding:20px;">暂无 Trajectory 事件。点击顶部「一键跑通对比实验」或「+ 发送 3 条共享前缀请求」开始生成真实分层 KV 轨迹。</div>';
+    return;
+  }
+  const byTurn = new Map();
+  events.forEach(e => {
+    if (!byTurn.has(e.turn)) byTurn.set(e.turn, []);
+    byTurn.get(e.turn).push(e);
+  });
+
+  let html = '';
+  for (const [turn, list] of byTurn.entries()) {
+    const collapsed = state.collapsedTurns.has(turn);
+    const totalDur = list.reduce((a, b) => a + (b.duration_ms || 0), 0);
+    html += `<div class="turn-group">`;
+    html += `<div class="turn-sep" data-turn="${turn}"><span>Turn ${turn} (${list.length} events)</span><span>${totalDur.toFixed(1)} ms ${collapsed ? '▸' : '▾'}</span></div>`;
+    if (!collapsed) {
+      for (const ev of list) {
+        const sel = ev.event_id === state.selectedEventId ? ' selected' : '';
+        const metaCls = ev.status === 'error' || (ev.cache_net_gain_ms != null && ev.cache_net_gain_ms < 0) ? ' err' : (ev.cache_net_gain_ms > 0 ? ' ok' : '');
+        const gainTxt = ev.cache_net_gain_ms != null ? ` · gain ${ev.cache_net_gain_ms > 0 ? '+' : ''}${ev.cache_net_gain_ms}ms` : '';
+        html += `<div class="event-row${sel}" data-id="${ev.event_id}">
+          <span class="badge b-${ev.badge}">${ev.badge}</span>
+          <span class="ev-summary">${escapeHtml(ev.summary)}</span>
+          <span class="ev-meta${metaCls}">${ev.duration_ms.toFixed(1)}ms${gainTxt}</span>
+        </div>`;
+      }
+    }
+    html += `</div>`;
+  }
+  ledger.innerHTML = html;
+  ledger.querySelectorAll('.turn-sep').forEach(el => {
+    el.onclick = () => {
+      const t = Number(el.dataset.turn);
+      if (state.collapsedTurns.has(t)) state.collapsedTurns.delete(t);
+      else state.collapsedTurns.add(t);
+      renderLedger(state.filteredEvents);
+    };
+  });
+  ledger.querySelectorAll('.event-row').forEach(el => {
+    el.onclick = () => selectEvent(el.dataset.id);
+  });
+}
+
+function selectEvent(id) {
+  state.selectedEventId = id;
+  const ev = state.events.find(e => e.event_id === id);
+  renderLedger(state.filteredEvents);
+  if (!ev) return;
+  document.getElementById('insp-badge').textContent = `${ev.badge} · Turn ${ev.turn}`;
+  const body = document.getElementById('inspector-body');
+  let kpiHtml = `<div style="margin-bottom:10px;font-family:var(--mono);font-size:12px;">
+    <div><strong>Summary:</strong> ${escapeHtml(ev.summary)}</div>
+    <div style="margin-top:6px;color:var(--muted);">Lane: ${ev.lane} · Duration: ${ev.duration_ms} ms · Status: ${ev.status}</div>
+    ${ev.trace_id ? `<div style="color:var(--muted);">OTel TraceID: ${ev.trace_id}</div>` : ''}
+    ${ev.ttft_ms != null ? `<div style="color:#d2a8ff;">TTFT: ${ev.ttft_ms} ms · Decode: ${ev.decode_ms} ms</div>` : ''}
+    ${ev.cache_net_gain_ms != null ? `<div style="color:${ev.cache_net_gain_ms < 0 ? '#ff7b72' : '#7ee787'};">Cache Net Gain: ${ev.cache_net_gain_ms} ms (${ev.tier || ''})</div>` : ''}
+  </div>`;
+  body.innerHTML = kpiHtml + `<pre class="json">${escapeHtml(JSON.stringify(ev.details, null, 2))}</pre>`;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Brush selection on swimlanes
+(function initBrush() {
+  const wrap = document.getElementById('swimlanes');
+  const box = document.getElementById('brush-box');
+  let dragging = false, startX = 0, trackRect = null;
+  wrap.addEventListener('mousedown', e => {
+    const track = e.target.closest('.lane-track');
+    if (!track || !state.events.length) return;
+    dragging = true;
+    trackRect = track.getBoundingClientRect();
+    startX = e.clientX;
+    box.style.display = 'block';
+    box.style.left = (startX - wrap.getBoundingClientRect().left) + 'px';
+    box.style.width = '1px';
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging || !trackRect) return;
+    const wrapRect = wrap.getBoundingClientRect();
+    const curX = Math.max(trackRect.left, Math.min(trackRect.right, e.clientX));
+    const l = Math.min(startX, curX);
+    const w = Math.abs(curX - startX);
+    box.style.left = (l - wrapRect.left) + 'px';
+    box.style.width = w + 'px';
+  });
+  window.addEventListener('mouseup', e => {
+    if (!dragging || !trackRect) return;
+    dragging = false;
+    const curX = Math.max(trackRect.left, Math.min(trackRect.right, e.clientX));
+    const w = Math.abs(curX - startX);
+    if (w < 6) { box.style.display = 'none'; return; }
+    const p1 = (Math.min(startX, curX) - trackRect.left) / trackRect.width;
+    const p2 = (Math.max(startX, curX) - trackRect.left) / trackRect.width;
+    const tr = window._lastTimeRange || { start: 0, span: 1 };
+    state.brushMin = tr.start + p1 * tr.span;
+    state.brushMax = tr.start + p2 * tr.span;
+    document.getElementById('btn-clear-brush').style.display = 'inline-block';
+    loadTrajectory();
+  });
+})();
+
+document.getElementById('btn-clear-brush').onclick = () => {
+  state.brushMin = null;
+  state.brushMax = null;
+  document.getElementById('brush-box').style.display = 'none';
+  document.getElementById('btn-clear-brush').style.display = 'none';
+  loadTrajectory();
+};
+
+async function loadTrajectory() {
+  const q = document.getElementById('traj-search').value.trim();
+  const params = new URLSearchParams({ limit: '400' });
+  if (q) params.set('search', q);
+  if (state.brushMin != null) params.set('start_ms_min', String(state.brushMin));
+  if (state.brushMax != null) params.set('start_ms_max', String(state.brushMax));
+  const data = await api('/api/trajectory?' + params.toString());
+  state.events = data.events;
+  state.filteredEvents = data.events;
+  window._lastTimeRange = data.time_range_ms;
+  renderSwimlanes(data.events, data.time_range_ms);
+  renderLedger(data.events);
+}
+
+async function loadHealthAndCatalog() {
+  const [health, cat] = await Promise.all([api('/api/health'), api('/api/chaos/catalog')]);
+  const tiers = health.storage.tiers;
+  const remotes = Object.entries(tiers.L4_REMOTE || {});
+  const healthyRemotes = remotes.filter(([, s]) => s.reachable && !s.isolated).length;
+
+  const pNodes = document.getElementById('pill-nodes');
+  pNodes.textContent = `L4 Remote: ${healthyRemotes}/${remotes.length}`;
+  pNodes.className = 'pill ' + (healthyRemotes === remotes.length ? 'ok' : (healthyRemotes > 0 ? 'warn' : 'err'));
+
+  const cbOpen = health.storage.circuit_breaker.open;
+  const pCb = document.getElementById('pill-cb');
+  pCb.textContent = `CB: ${cbOpen ? 'OPEN' : 'CLOSED'}`;
+  pCb.className = 'pill ' + (cbOpen ? 'err' : 'ok');
+
+  const llmInfo = health.llm || { configured: false, model: 'offline' };
+  const pLlm = document.getElementById('pill-llm');
+  pLlm.textContent = `LLM: ${llmInfo.model}`;
+  pLlm.className = 'pill ' + (llmInfo.configured ? 'ok' : 'warn');
+
+  const im = health.injected_memory;
+  const pMem = document.getElementById('pill-mem');
+  pMem.textContent = `MEMORY.md: ${im.lines}/${im.max_lines}L`;
+  pMem.className = 'pill ' + (im.within_budget ? 'ok' : 'err');
+
+  // Tier cards
+  const tc = document.getElementById('tier-cards');
+  const m = health.storage.metrics;
+  const hbmPct = Math.round((tiers.L1_HBM.used_blocks / tiers.L1_HBM.max_blocks) * 100);
+  const dramPct = Math.round((tiers.L2_DRAM.used_blocks / tiers.L2_DRAM.max_blocks) * 100);
+  const nvmePct = Math.round((tiers.L3_NVME.used_blocks / tiers.L3_NVME.max_blocks) * 100);
+
+  let remoteHtml = remotes.map(([nid, s]) => {
+    const pid = s.remote_stats ? `pid=${s.remote_stats.pid}` : 'offline';
+    const st = s.isolated ? '<span style="color:#f2cc60;">ISOLATED</span>' : (s.reachable ? '<span style="color:#7ee787;">UP</span>' : '<span style="color:#ff7b72;">DOWN</span>');
+    return `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;font-family:var(--mono);font-size:11px;">
+      <span>${nid} (${pid}) ${st}</span>
+      <button class="btn sm" onclick="toggleIsolate('${nid}', ${!s.isolated})">${s.isolated ? '恢复' : '隔离'}</button>
+    </div>`;
+  }).join('');
+
+  tc.innerHTML = `
+    <div class="card"><h3><span>L1 HBM (页表)</span><span class="pill">${tiers.L1_HBM.used_blocks}/${tiers.L1_HBM.max_blocks}</span></h3>
+      <div class="kpi">${m.hbm_hits} <span class="muted">hits</span></div>
+      <div class="progress"><div style="width:${hbmPct}%"></div></div></div>
+    <div class="card"><h3><span>L2 Host DRAM</span><span class="pill">${tiers.L2_DRAM.used_blocks}/${tiers.L2_DRAM.max_blocks}</span></h3>
+      <div class="kpi">${m.dram_hits} <span class="muted">hits · lock ${m.lock_wait_total_ms.toFixed(1)}ms</span></div>
+      <div class="progress"><div style="width:${dramPct}%;background:#a371f7"></div></div></div>
+    <div class="card"><h3><span>L3 Local NVMe</span><span class="pill">${tiers.L3_NVME.used_blocks}/${tiers.L3_NVME.max_blocks}</span></h3>
+      <div class="kpi">${m.nvme_hits} <span class="muted">hits · q ${m.queue_wait_total_ms.toFixed(1)}ms</span></div>
+      <div class="progress"><div style="width:${nvmePct}%;background:#f0883e"></div></div></div>
+    <div class="card"><h3><span>L4 Remote TCP 进程</span><span class="pill">${m.remote_hits} hits</span></h3>
+      ${remoteHtml}</div>
+  `;
+
+  // Fault list
+  const fl = document.getElementById('fault-list');
+  fl.innerHTML = Object.entries(cat.catalog).map(([fname, meta]) => {
+    const active = cat.active_faults.includes(fname);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#111319;border:1px solid ${active ? '#8c2d2e' : 'var(--border)'};border-radius:6px;">
+      <div>
+        <div style="font-weight:600;color:${active ? '#ff7b72' : '#fff'};">${meta.title} <span class="pill">${meta.target_component}</span></div>
+        <div class="muted" style="margin-top:2px;">${meta.description}</div>
+      </div>
+      <button class="btn sm ${active ? 'danger' : ''}" onclick="injectFault('${fname}')">${active ? '已注入(重注)' : '注入故障'}</button>
+    </div>`;
+  }).join('');
+}
+
+window.toggleIsolate = async (nid, isolate) => {
+  await api('/api/ops/isolate', 'POST', { node_id: nid, isolate });
+  toast(`${nid} ${isolate ? '已隔离' : '已恢复'}`);
+  await refreshAll();
+};
+
+window.injectFault = async (fname) => {
+  await api('/api/chaos/inject', 'POST', { fault_name: fname, auto_demote: true });
+  toast(`已注入故障: ${fname}，正在发包复现...`);
+  await api('/api/chaos/burst', 'POST', { count: 3, label: fname });
+  await refreshAll();
+};
+
+async function loadMemory() {
+  const snap = await api('/api/memory/snapshot');
+  state.memorySnapshot = snap;
+  const l4 = snap.layers.L4_injected_context;
+  document.getElementById('mem-budget-pill').textContent = `${l4.lines}/${l4.max_lines} 行 · ${l4.bytes} B`;
+  document.getElementById('mem-l4-content').textContent = l4.content;
+
+  const pages = snap.layers.L3_wiki_pages;
+  document.getElementById('mem-wiki-count').textContent = `${pages.length} pages`;
+  const tabsEl = document.getElementById('mem-wiki-tabs');
+  if (!state.selectedWikiSlug && pages.length) state.selectedWikiSlug = pages[0].slug;
+  tabsEl.innerHTML = pages.map(p => `<button class="btn sm ${p.slug === state.selectedWikiSlug ? 'primary' : ''}" onclick="selectWiki('${p.slug}')">${p.slug}</button>`).join('');
+  const curPage = pages.find(p => p.slug === state.selectedWikiSlug) || pages[0];
+  document.getElementById('mem-wiki-content').textContent = curPage ? curPage.content : '暂无 Wiki 页面';
+
+  const notes = snap.layers.L2_memory_notes;
+  document.getElementById('mem-notes-count').textContent = `${notes.length} notes`;
+  const nl = document.getElementById('mem-notes-list');
+  nl.innerHTML = notes.length ? notes.map(n => {
+    const cls = n.status === 'corrected' ? 'ok' : (n.status === 'confirmed' ? 'ok' : 'warn');
+    return `<div style="padding:8px 10px;background:#111319;border:1px solid var(--border);border-radius:6px;font-family:var(--mono);font-size:11.5px;">
+      <div style="display:flex;justify-content:space-between;"><strong>${escapeHtml(n.title)}</strong><span class="pill ${cls}">${n.status}</span></div>
+      <div class="muted" style="margin-top:4px;">Suspected: ${escapeHtml(n.suspected_root_cause)}</div>
+      ${n.verified_root_cause ? `<div style="color:#7ee787;margin-top:2px;">Verified: ${escapeHtml(n.verified_root_cause)}</div>` : ''}
+      ${n.correction_log ? `<div style="color:#a5b4fc;margin-top:4px;background:#1c1a38;padding:5px 7px;border-radius:4px;">Dreaming Correction: ${escapeHtml(n.correction_log)}</div>` : ''}
+    </div>`;
+  }).join('') : '<div class="muted">暂无在线笔记。运行排障或对比实验后将自动写入。</div>';
+
+  document.getElementById('mem-l1-count').textContent = `${snap.layers.L1_transcripts.event_count} events`;
+}
+
+window.selectWiki = (slug) => {
+  state.selectedWikiSlug = slug;
+  if (state.memorySnapshot) loadMemory();
+};
+
+function renderCompareReport(res) {
+  const c = res.comparison;
+  document.getElementById('compare-status').textContent = `步数 ${c.tool_steps_before} → ${c.tool_steps_after} · 纠偏 ${c.false_notes_corrected_by_dreaming} 条`;
+  document.getElementById('compare-report').innerHTML = `
+    <div class="grid-4" style="margin-top:8px;">
+      <div class="card"><div class="muted">排查步数收敛</div><div class="kpi" style="color:#7ee787;">${c.tool_steps_before} → ${c.tool_steps_after}</div><div class="muted">节省 ${c.steps_saved} 步探索</div></div>
+      <div class="card"><div class="muted">Token 消耗收敛</div><div class="kpi" style="color:#56d4dd;">${c.tokens_before} → ${c.tokens_after}</div><div class="muted">节省 ${c.tokens_saved} tokens</div></div>
+      <div class="card"><div class="muted">Dreaming 纠偏与补链</div><div class="kpi" style="color:#a5b4fc;">${c.false_notes_corrected_by_dreaming} / ${c.broken_wiki_links_repaired}</div><div class="muted">纠偏误判笔记 / 修复断链</div></div>
+      <div class="card"><div class="muted">P99 TTFT 自愈恢复</div><div class="kpi" style="color:#f2cc60;">${c.p99_ttft_during_fault_ms} → ${c.p99_ttft_after_heal_ms}ms</div><div class="muted">回归验证通过</div></div>
+    </div>
+    <pre class="json" style="max-height:240px;">${escapeHtml(JSON.stringify({ phase_2_dreaming: res.phase_2_dreaming, comparison: c }, null, 2))}</pre>
+  `;
+}
+
+async function refreshAll() {
+  await Promise.all([loadTrajectory(), loadHealthAndCatalog()]);
+}
+
+// Button bindings
+document.getElementById('btn-refresh').onclick = refreshAll;
+document.getElementById('traj-search').oninput = () => loadTrajectory();
+document.getElementById('btn-quick-burst').onclick = async () => {
+  await api('/api/chaos/burst', 'POST', { count: 3, label: 'quick' });
+  toast('已发送 3 条共享前缀请求');
+  await refreshAll();
+};
+document.getElementById('btn-clear-traj').onclick = async () => {
+  await api('/api/trajectory/clear', 'POST');
+  await refreshAll();
+};
+document.getElementById('btn-warmup').onclick = async () => {
+  await api('/api/chaos/warmup', 'POST');
+  toast('共享前缀已预热至四级存储');
+  await refreshAll();
+};
+document.getElementById('btn-burst').onclick = async () => {
+  const r = await api('/api/chaos/burst', 'POST', { count: 4, label: 'manual_burst' });
+  toast(`压测完成: P99 TTFT=${r.p99_ttft_ms}ms, 净收益=${r.avg_cache_net_gain_ms}ms`);
+  await refreshAll();
+};
+document.getElementById('btn-diag').onclick = async () => {
+  const r = await api('/api/copilot/diagnose', 'POST', { symptom: 'Manual trigger', auto_remediate: true });
+  toast(`Copilot 诊断完成 (${r.mode}): ${r.tool_steps_count} 步`);
+  await refreshAll();
+};
+document.getElementById('btn-clear-faults').onclick = async () => {
+  await api('/api/chaos/clear', 'POST');
+  toast('已清除全部故障并恢复远端节点');
+  await refreshAll();
+};
+document.getElementById('btn-otel-bench').onclick = async () => {
+  const b = await api('/api/otel/benchmark?iterations=400', 'POST');
+  document.getElementById('otel-bench-out').innerHTML = `
+    <table>
+      <thead><tr><th>观测模式</th><th>P50 (ms)</th><th>P99 (ms)</th><th>新增 P99 开销</th><th>保留 Spans</th></tr></thead>
+      <tbody>
+        <tr><td>Observability OFF</td><td>${b.observability_off.p50_ms}</td><td>${b.observability_off.p99_ms}</td><td>baseline</td><td>0</td></tr>
+        <tr><td style="color:#7ee787;">Tail-Sampled RingBuffer</td><td>${b.tail_sampled_ringbuffer.p50_ms}</td><td>${b.tail_sampled_ringbuffer.p99_ms}</td><td>+${b.tail_sampled_ringbuffer.added_p99_ms} ms</td><td>${b.tail_sampled_ringbuffer.spans_kept} / ${b.iterations}</td></tr>
+        <tr><td style="color:#f2cc60;">Full 100% Sampling</td><td>${b.full_sampling.p50_ms}</td><td>${b.full_sampling.p99_ms}</td><td>+${b.full_sampling.added_p99_ms} ms</td><td>${b.full_sampling.spans_kept} / ${b.iterations}</td></tr>
+      </tbody>
+    </table>`;
+  toast('观测开销压测完成');
+};
+document.getElementById('btn-run-compare').onclick = async (e) => {
+  e.target.disabled = true;
+  e.target.textContent = '对比实验运行中...';
+  try {
+    const res = await api('/api/copilot/compare-experiment', 'POST', { fault_name: 'remote_slow_disk_negative_gain' });
+    renderCompareReport(res);
+    await refreshAll();
+    await loadMemory();
+    toast(`对比实验完成！步数 ${res.comparison.tool_steps_before}→${res.comparison.tool_steps_after}，Dream 纠偏 ${res.comparison.false_notes_corrected_by_dreaming} 条`);
+  } finally {
+    e.target.disabled = false;
+    e.target.textContent = '一键跑通对比实验 (Cold → Dream → Fast)';
+  }
+};
+document.getElementById('btn-trigger-dream').onclick = async () => {
+  const r = await api('/api/memory/dream', 'POST');
+  toast(`Dreaming 完成: 纠偏 ${r.corrections.length} 条, 更新 ${r.wiki_pages_updated.length} 页 Wiki`);
+  await loadMemory();
+  await loadTrajectory();
+};
+document.getElementById('btn-reset-mem').onclick = async () => {
+  await api('/api/memory/reset', 'POST');
+  toast('记忆已重置为冷启动状态');
+  await loadMemory();
+  await loadHealthAndCatalog();
+};
+document.getElementById('btn-mem-search').onclick = async () => {
+  const q = document.getElementById('mem-search-input').value.trim();
+  if (!q) return;
+  const r = await api('/api/memory/search?q=' + encodeURIComponent(q));
+  document.getElementById('mem-search-out').textContent = JSON.stringify(r, null, 2);
+};
+document.getElementById('btn-send-infer').onclick = async () => {
+  const prompt = document.getElementById('chat-prompt').value.trim();
+  if (!prompt) return;
+  const r = await api('/api/infer', 'POST', { prompt, output_tokens: 24 });
+  document.getElementById('chat-output').textContent = JSON.stringify(r, null, 2);
+  toast(`推理完成: TTFT=${r.ttft_ms}ms, Hit=${Math.round(r.hit_ratio*100)}%, Gain=${r.cache_net_gain_ms}ms`);
+  await refreshAll();
+};
+document.getElementById('btn-chat-diag').onclick = async () => {
+  const useLlm = document.getElementById('chk-use-llm').checked;
+  const r = await api('/api/copilot/diagnose', 'POST', { symptom: 'Chat console diagnostic request', auto_remediate: true, use_llm: useLlm });
+  document.getElementById('chat-output').textContent = JSON.stringify(r, null, 2);
+  toast(`诊断完成: ${r.mode}`);
+  await refreshAll();
+};
+
+refreshAll();
+</script>
+</body>
+</html>

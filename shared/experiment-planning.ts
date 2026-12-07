@@ -4,24 +4,34 @@ import type { ExperimentGraph, ExperimentMethod, ExperimentNode, ExperimentPlan 
 const id = z.string().regex(/^[\w-]{1,100}$/);
 const text = (max: number) => z.string().trim().min(1).max(max);
 export const experimentLevels = [
-  { level: 0, name: 'Native', title: '自主完成', description: '用现有能力选一条合适路线，直接开始。', candidateLimit: 3, maxRoutes: 1 },
-  { level: 1, name: '探索', title: '比较做法', description: '比较不同做法、提示词和素材，再选路线。', candidateLimit: 8, maxRoutes: 4 },
-  { level: 3, name: '研究', title: '深入研究', description: '查阅相关 Skill、开源项目与专业方法，深入研究路线。', candidateLimit: 12, maxRoutes: 6 },
+  { level: 0, name: '轻度', title: '快速探索', description: '快速对比 2–3 条差异化路线，自动选定推荐方案并直接执行。', candidateLimit: 3, maxRoutes: 1 },
+  { level: 1, name: '标准', title: '对比探索', description: '比较不同做法、提示词和素材，由你选择路线后再执行。', candidateLimit: 8, maxRoutes: 4 },
+  { level: 3, name: '深度', title: '深入研究', description: '查阅相关 Skill、开源项目与专业方法，系统深入研究路线。', candidateLimit: 12, maxRoutes: 6 },
 ] as const;
 // Keep persisted research ID 3; the retired experiment ID 2 aliases exploration.
 export function experimentLevel(level: number) {
-  return experimentLevels.find(preset => preset.level === (level === 2 ? 1 : level)) || experimentLevels[0];
+  return experimentLevels.find(preset => preset.level === (level === 2 ? 1 : level)) || experimentLevels[1];
 }
 export const experimentPolicySchema = z.object({
-  level: z.number().int().min(0).max(3), decision: z.enum(['auto', 'choose']), maxRoutes: z.number().int().min(1).max(6),
+  enabled: z.boolean().default(true),
+  level: z.number().int().min(0).max(3),
+  decision: z.enum(['auto', 'choose']),
+  maxRoutes: z.number().int().min(1).max(6),
 });
 export type ExperimentPolicy = z.infer<typeof experimentPolicySchema>;
-export function defaultExperimentPolicy(level = 0): ExperimentPolicy {
+export function defaultExperimentPolicy(level = 1, enabled = true): ExperimentPolicy {
   const preset = experimentLevel(level);
-  return { level: preset.level, decision: preset.level === 0 ? 'auto' : 'choose', maxRoutes: preset.maxRoutes };
+  return { enabled, level: preset.level, decision: preset.level === 0 ? 'auto' : 'choose', maxRoutes: preset.maxRoutes };
 }
-export function normalizeExperimentPolicy(policy?: ExperimentPolicy): ExperimentPolicy {
-  return policy ? { ...policy, level: experimentLevel(policy.level).level } : defaultExperimentPolicy();
+export function normalizeExperimentPolicy(policy?: Partial<ExperimentPolicy>): ExperimentPolicy {
+  if (!policy) return defaultExperimentPolicy();
+  const preset = experimentLevel(policy.level ?? 1);
+  return {
+    enabled: policy.enabled ?? true,
+    level: preset.level,
+    decision: policy.decision ?? (preset.level === 0 ? 'auto' : 'choose'),
+    maxRoutes: policy.maxRoutes ?? preset.maxRoutes,
+  };
 }
 export const routeReadinessLabels = { ready: '可开始', 'needs-input': '待补素材', 'needs-setup': '待准备环境', unverified: '待核实', unavailable: '暂不可用' } as const;
 export const BUILTIN_ROUTE_TOOLS = [
@@ -159,10 +169,12 @@ export function applyExperimentPlanning(graph: ExperimentGraph, operation: Plann
 
 /** A saved proposal is a decision boundary; a graph step alone does not select a route. */
 export function assertExperimentRouteExecution(graph: ExperimentGraph, stepId?: string, tool?: string, requireProposal = false) {
+  const policy = normalizeExperimentPolicy(graph.policy);
+  if (!policy.enabled) return;
   const proposal = activeExperimentProposal(graph);
   if (!proposal) {
-    if ((graph.policy || defaultExperimentPolicy()).decision === 'choose') throw new ExperimentPlanningError('请先让 Agent 提出路线，并在实验台选择后再执行。');
-    if (requireProposal) throw new ExperimentPlanningError('请先使用 update_experiment（op: "propose-routes"）提出 2–3 条差异化候选路线（Native 档会自动选定推荐路线并生成执行步骤），再携带返回的 stepId 执行生成。');
+    if (policy.decision === 'choose') throw new ExperimentPlanningError('当前处于科学探索模式，请先让 Agent 提出路线并在实验台选择后再执行（或关闭科学探索以快速直出）。');
+    if (requireProposal) throw new ExperimentPlanningError('请先使用 update_experiment（op: "propose-routes"）提出 2–3 条差异化候选路线（轻度探索会自动选定推荐路线并生成执行步骤），再携带返回的 stepId 执行生成。');
     return;
   }
   const step = graph.nodes.find(node => node.id === stepId && node.kind === 'step');

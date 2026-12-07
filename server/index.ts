@@ -24,7 +24,7 @@ import { isAgentAdaptation } from '../shared/agent-adaptation';
 import { isAgentPresentation } from '../shared/agent-presentation';
 import { MINIMAX_RESOLUTIONS, minimaxVideoRecoverable, videoFailureMessage, VIDEO_GENERATION_FAILED } from '../shared/minimax-video';
 import { applyExperimentOperation, emptyExperiment, experimentAgentContext, experimentOperation, ExperimentError } from '../shared/experiment';
-import { assertExperimentRouteExecution, ExperimentPlanningError } from '../shared/experiment-planning';
+import { assertExperimentRouteExecution, ExperimentPlanningError, normalizeExperimentPolicy } from '../shared/experiment-planning';
 import { prepareExperimentProposal } from './experiment-planner';
 import { importExperimentSkillInput, bindExperimentInput, readGitHubSkill, attachExperimentSkill, bindExperimentSource, experimentSources, syncExperimentSources } from './experiment-workbench';
 import { skillSelectionSchema } from '../shared/skill-assets';
@@ -388,6 +388,37 @@ function trackGenerationExperiment(req: Request, p: Project, sourceId: string) {
   const current = getProject(p.id)!;
   setAgentExperiment(p.id, bindExperimentSource(getAgentState(p.id).experiment, current, { stepId: req.body.stepId, sourceId, runId: req.get('X-SOP-Experiment-Run') }));
 }
+function trackFastImageExperiment(p: Project, image: { id: string; prompt: string; model: string; referenceIds: string[] }) {
+  const current = getProject(p.id)!;
+  const graph = getAgentState(p.id).experiment || emptyExperiment();
+  const stepId = randomUUID();
+  const methodId = randomUUID();
+  const title = `图片生成 · ${image.prompt.replace(/\s+/g, ' ').trim().slice(0, 28)}`.slice(0, 120);
+  const withPlan = applyExperimentOperation(graph, { op: 'plan', title: '快速图片生成', goal: image.prompt.slice(0, 500) }, randomUUID);
+  const planId = withPlan.plans!.at(-1)!.id;
+  const offsetY = withPlan.nodes.length ? Math.max(...withPlan.nodes.map(node => node.position.y)) + 300 : 0;
+  const withStep = applyExperimentOperation(withPlan, {
+    op: 'upsert',
+    nodes: [{
+      id: stepId,
+      planId,
+      kind: 'step',
+      title,
+      description: '',
+      prompt: image.prompt,
+      content: '',
+      method: image.model,
+      status: 'running',
+      inputs: [],
+      methods: [{ id: methodId, title: image.model, description: '', prompt: image.prompt, inputs: [], referenceIds: image.referenceIds, model: image.model, parameters: { tool: 'generate_image' } }],
+      activeMethodId: methodId,
+      position: { x: 0, y: offsetY },
+    }],
+  }, randomUUID);
+  const withRun = applyExperimentOperation(withStep, { op: 'start-run', stepId, prompt: image.prompt, referenceIds: image.referenceIds, model: image.model, parameters: { tool: 'generate_image' } }, randomUUID);
+  const runId = withRun.runs?.at(-1)?.id;
+  setAgentExperiment(p.id, bindExperimentSource(withRun, current, { stepId, sourceId: image.id, runId }));
+}
 function startAgentImage(req: Request, res: Response) {
   const p = record(req);
   if (!req.path.includes('/production/') || req.body?.stepId) checkGenerationExperiment(req, p, 'generate_image');
@@ -419,7 +450,10 @@ function startAgentImage(req: Request, res: Response) {
   const image = { id: randomUUID(), prompt, model: imageGenerationStatus().model, aspectRatio, size, quality, referenceIds, status: 'running' as const, createdAt: new Date().toISOString(),
     ...(sceneIndex ? { productionSceneIndex: sceneIndex, productionPlanUpdatedAt: p.videoProductionPlan?.updatedAt } : {}) };
   const updated = saveProject({ ...p, agentImages: [...(p.agentImages || []), image] });
-  trackGenerationExperiment(req, p, image.id);
+  if (req.body?.stepId) trackGenerationExperiment(req, p, image.id);
+  else if (req.path.startsWith('/api/agent-internal/') && !normalizeExperimentPolicy(getAgentState(p.id).experiment?.policy).enabled) {
+    trackFastImageExperiment(p, image);
+  }
   void (async () => {
     try {
       const result = await generateImage({ idempotencyKey: image.id, prompt, model: image.model, aspectRatio, size, quality, prefix: 'agent-image', references, projectId: p.id, label: 'Agent 图片' });
@@ -1083,7 +1117,7 @@ function attachAsset(current: Project, asset: Asset) {
     return saveProject({ ...current, assets: [...current.assets, asset] });
   }
   const video = asset.kind === 'video';
-  if (!video && current.assets.filter(item => item.kind === 'product').length >= 3) throw new HttpError(400, '最多上传 3 张产品参考图。');
+  if (!video && current.assets.filter(item => item.kind === 'product').length >= 20) throw new HttpError(400, '最多上传 20 张参考图片。');
   const updated = saveProject({ ...current, assets: video ? [...current.assets.filter(item => item.kind !== 'video'), asset] : [...current.assets, asset],
     ttsTimingNotice: undefined, isDemo: video ? false : current.isDemo, analysis: video ? null : current.analysis,
     analysisReview: video ? { pendingIds: [], suggestions: {} } : current.analysisReview, analysisMeta: video ? null : current.analysisMeta,
@@ -1133,7 +1167,7 @@ app.post('/api/projects/:id/assets/:kind', (req, res, next) => {
   try {
     const p = record(req); editable(p);
     if (!['video', 'product', 'audio'].includes(String(req.params.kind))) throw new HttpError(400, '不支持的素材类型。');
-    if (req.params.kind === 'product' && p.assets.filter(a => a.kind === 'product').length >= 3) throw new HttpError(400, '最多上传 3 张产品参考图。');
+    if (req.params.kind === 'product' && p.assets.filter(a => a.kind === 'product').length >= 20) throw new HttpError(400, '最多上传 20 张参考图片。');
     uploadsInProgress.add(p.id);
     uploader.single('file')(req, res, async error => {
       try {

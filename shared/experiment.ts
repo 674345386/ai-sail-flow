@@ -103,7 +103,7 @@ export const experimentOperation = z.discriminatedUnion('op', [
 ]);
 export type ExperimentOperation = z.infer<typeof experimentOperation>;
 export class ExperimentError extends Error { status = 400; }
-export const emptyExperiment = (): ExperimentGraph => ({ version: 1, organizationVersion: 1, revision: 0, title: '视频创作实验台', nodes: [], plans: [], runs: [], templates: [], updatedAt: new Date().toISOString() });
+export const emptyExperiment = (): ExperimentGraph => ({ version: 1, organizationVersion: 1, revision: 0, title: '创作实验台', nodes: [], plans: [], runs: [], templates: [], updatedAt: new Date().toISOString() });
 
 /** Keep routine Agent reads bounded; a node's full method/content is read on demand. */
 export function experimentAgentContext(graph: ExperimentGraph) {

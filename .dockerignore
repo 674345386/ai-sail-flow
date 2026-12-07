@@ -5,6 +5,14 @@ node_modules
 data
 caddy
 .git
+.venv
+__pycache__
+*.py[cod]
+kvcache-dreamops/.env
+kvcache-dreamops/.venv
+kvcache-dreamops/.pytest_cache
+kvcache-dreamops/runtime_data
+kvcache-dreamops/vendor/deepseek-harness
 .DS_Store
 *.log
 assets/*

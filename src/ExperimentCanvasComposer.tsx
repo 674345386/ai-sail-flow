@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, ImagePlus, LoaderCircle, Maximize2, MoreHorizontal, Plus, RefreshCw, Save, Search, Sparkles, Star, Upload, X, XCircle } from 'lucide-react';
 import { activeExperimentMethod, experimentMethodInput, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { imageRequestSize } from '../shared/image-generation-options';
@@ -47,6 +47,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
   const [baseline, setBaseline] = useState(() => originMethod ? cache.current[key]?.baseline || JSON.stringify(originMethod) : '');
   const [collapsed, setCollapsed] = useState(false), [picker, setPicker] = useState(false), [query, setQuery] = useState('');
   const [error, setError] = useState(''), [savedHint, setSavedHint] = useState('');
+  const [uploading, setUploading] = useState(false), [dragOver, setDragOver] = useState(false);
   const [localSources, setLocalSources] = useState<WorkbenchSource[]>([]);
   const [offset, setOffset] = useState<{ left: number; top: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), replaceFile = useRef<HTMLInputElement>(null);
@@ -203,17 +204,60 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
     setError(''); setSavedHint('已还原');
   };
 
-  const upload = async (selectedFile: File) => {
-    if (!onUpload || busy || !draft) return;
-    if (!/^(image\/(png|jpeg|webp))$/.test(selectedFile.type) || selectedFile.size > 10 * 1024 * 1024) { setError('请选择 10 MB 以内的 JPG、PNG 或 WebP 图片。'); return; }
-    const source = await onUpload(selectedFile);
-    if (source) { setLocalSources(previous => [source, ...previous]); addReference(source); }
+  const isSupportedImage = (candidate: File) => /^(image\/(png|jpeg|jpg|webp))$/i.test(candidate.type) || (!candidate.type && /\.(png|jpe?g|webp)$/i.test(candidate.name));
+
+  const uploadFiles = async (incoming: FileList | File[]) => {
+    if (!onUpload || !draft || uploading) return;
+    const list = Array.from(incoming);
+    if (!list.length) return;
+    const invalid = list.find(candidate => !isSupportedImage(candidate) || candidate.size > 10 * 1024 * 1024);
+    if (invalid) { setError('请选择 10 MB 以内的 JPG、PNG 或 WebP 图片。'); return; }
+    setUploading(true);
+    setError('');
+    try {
+      let currentDraft = draft;
+      let uploadedCount = 0;
+      for (const selectedFile of list) {
+        const source = await onUpload(selectedFile);
+        if (!source) continue;
+        setLocalSources(previous => [source, ...previous.filter(item => item.id !== source.id)]);
+        currentDraft = addCanvasReference(currentDraft, { source });
+        update(currentDraft);
+        uploadedCount++;
+      }
+      if (uploadedCount > 0) {
+        setPicker(false);
+        setQuery('');
+        setSavedHint(uploadedCount > 1 ? `已上传 ${uploadedCount} 张参考图` : '已上传参考图');
+        requestAnimationFrame(() => input.current?.focus());
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '图片上传失败，请重试。');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handlePaste = (event: ReactClipboardEvent<HTMLElement>) => {
+    if (!onUpload || !draft || uploading) return;
+    const files = Array.from(event.clipboardData?.files || []).filter(isSupportedImage);
+    if (!files.length) return;
+    if (!event.clipboardData.getData('text/plain')) event.preventDefault();
+    void uploadFiles(files);
   };
 
   const replaceCurrentAsset = async (selectedFile: File) => {
-    if (!onReplaceAsset || busy) return;
-    if (!/^(image\/(png|jpeg|webp))$/.test(selectedFile.type) || selectedFile.size > 10 * 1024 * 1024) { setError('请选择 10 MB 以内的 JPG、PNG 或 WebP 图片。'); return; }
-    await onReplaceAsset(selected.id, selectedFile);
+    if (!onReplaceAsset || uploading) return;
+    if (!isSupportedImage(selectedFile) || selectedFile.size > 10 * 1024 * 1024) { setError('请选择 10 MB 以内的 JPG、PNG 或 WebP 图片。'); return; }
+    setUploading(true);
+    setError('');
+    try {
+      await onReplaceAsset(selected.id, selectedFile);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '替换图片失败，请重试。');
+    } finally {
+      setUploading(false);
+    }
   };
 
   const applyDiagnosticSuggestion = () => {
@@ -279,10 +323,12 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         ? '已修改'
         : savedHint || (isArtifactOrigin ? `v${currentVersionNumber} 配方` : '就绪');
 
-  return <div className={`lab-floating-composer${collapsed ? ' is-collapsed' : ''}${isSourceCard ? ' is-source-card' : ''}`} ref={panel} data-composer-step={step?.id} role="region" aria-label={isSourceCard ? '素材快捷面板' : '画布创作面板'}
+  return <div className={`lab-floating-composer${collapsed ? ' is-collapsed' : ''}${isSourceCard ? ' is-source-card' : ''}${dragOver ? ' is-drag-over' : ''}`} ref={panel} data-composer-step={step?.id} role="region" aria-label={isSourceCard ? '素材快捷面板' : '画布创作面板'}
     style={offset ? { left: offset.left, top: offset.top, right: 'auto', bottom: 'auto' } : undefined}
-    onDragOver={event => { if (step && (event.dataTransfer.types.includes(CANVAS_REFERENCE_MIME) || event.dataTransfer.types.includes('Files'))) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
-    onDrop={event => { event.preventDefault(); event.stopPropagation(); const nodeId = event.dataTransfer.getData(CANVAS_REFERENCE_MIME); if (nodeId) { const reference = canvasReference(graph, nodeId, availableSources); if (reference) addReference(reference.source, reference.node); else setError('只能引用已完成的图片。'); } else if (event.dataTransfer.files[0]) void upload(event.dataTransfer.files[0]); }}>
+    onPaste={handlePaste}
+    onDragOver={event => { if (step && (event.dataTransfer.types.includes(CANVAS_REFERENCE_MIME) || event.dataTransfer.types.includes('Files'))) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragOver(true); } }}
+    onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false); }}
+    onDrop={event => { event.preventDefault(); event.stopPropagation(); setDragOver(false); const nodeId = event.dataTransfer.getData(CANVAS_REFERENCE_MIME); if (nodeId) { const reference = canvasReference(graph, nodeId, availableSources); if (reference) addReference(reference.source, reference.node); else setError('只能引用已完成的图片。'); } else if (event.dataTransfer.files.length) void uploadFiles(event.dataTransfer.files); }}>
     <header onPointerDown={moveStart} onPointerMove={movePanel} onPointerUp={finishMove} onPointerCancel={finishMove} onLostPointerCapture={() => { drag.current = null; }}>
       <GripHorizontal size={15} /><strong>{step ? step.title : selected.title}</strong>
       <span className={`lab-composer-save-state${isSourceCard ? ` is-status-${selected.status}` : dirty && isArtifactOrigin ? ' is-branching' : ''}`}>{headerStatusText}</span>
@@ -336,14 +382,12 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
                 </button>
               )}
               {onPreview && <button type="button" title="放大预览" onClick={onPreview}><Maximize2 size={11} />放大</button>}
-              <button type="button" disabled={!canContinueImage} title="基于此图继续创作图片" onClick={() => onNext(selected.id, 'image')}><Image size={11} />续画</button>
-              <button type="button" disabled={!canMakeVideo} title="基于此图制作视频" onClick={() => onNext(selected.id, 'video')}><Film size={11} />制视频</button>
             </div>
           )}
         </div>
       )}
 
-      <div className="lab-composer-reference-toolbar"><button type="button" disabled={busy} onClick={() => { setPicker(value => !value); setQuery(''); }}><ImagePlus size={13} />引用素材<span>@</span></button>{onUpload && <button type="button" disabled={busy} onClick={() => file.current?.click()}><ImagePlus size={13} />上传</button>}<small>从画布拖入图片，或输入 @ 选择</small></div>
+      <div className="lab-composer-reference-toolbar"><button type="button" disabled={uploading} onClick={() => { setPicker(value => !value); setQuery(''); }}><ImagePlus size={13} />引用素材<span>@</span></button>{onUpload && <button type="button" disabled={uploading} onClick={() => file.current?.click()}>{uploading ? <LoaderCircle size={13} className="lab-spin" /> : <Upload size={13} />}{uploading ? '上传中…' : '上传图片'}</button>}<small>支持上传、粘贴或拖入图片，输入 @ 引用</small></div>
       {!!draft.referenceIds.length && <div className="lab-composer-references" aria-label="本次生成的输入参考素材">
         {draft.referenceIds.map((id, index) => {
           const source = availableSources.find(item => item.id === id);
@@ -365,7 +409,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
               <em className="lab-composer-ref-index">{slotLabel}</em>
             )}
             <span>{title}</span>
-            <button type="button" disabled={busy} aria-label={`移除 ${slotLabel} ${source?.title || id}`} onClick={() => update({ ...draft, referenceIds: draft.referenceIds.filter(value => value !== id) })}><X size={10} /></button>
+            <button type="button" disabled={uploading} aria-label={`移除 ${slotLabel} ${source?.title || id}`} onClick={() => update({ ...draft, referenceIds: draft.referenceIds.filter(value => value !== id) })}><X size={10} /></button>
           </div>;
         })}
       </div>}
@@ -392,7 +436,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         </div>
       )}
 
-      {picker && <div className="lab-composer-reference-picker"><label><Search size={13} /><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索当前创意里的参考图片" /></label><div>{pictures.filter(source => source.title.toLowerCase().includes(query.toLowerCase())).map(source => <button type="button" key={source.id} disabled={busy || draft.referenceIds.includes(source.id)} onClick={() => addReference(source, graph.nodes.find(node => node.sourceId === source.id && node.mediaType === 'image' && node.status === 'completed'))}><img src={source.url} alt="" loading="lazy" /><span>{source.title}</span>{draft.referenceIds.includes(source.id) && <Check size={12} />}</button>)}{!pictures.length && <p>上传图片，或等待当前图片生成完成后再引用。</p>}</div><button type="button" className="lab-composer-picker-close" onClick={() => setPicker(false)}>关闭素材列表</button></div>}
+      {picker && <div className="lab-composer-reference-picker"><label><Search size={13} /><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索当前创意里的参考图片" /></label><div>{pictures.filter(source => source.title.toLowerCase().includes(query.toLowerCase())).map(source => <button type="button" key={source.id} disabled={uploading || draft.referenceIds.includes(source.id)} onClick={() => addReference(source, graph.nodes.find(node => node.sourceId === source.id && node.mediaType === 'image' && node.status === 'completed'))}><img src={source.url} alt="" loading="lazy" /><span>{source.title}</span>{draft.referenceIds.includes(source.id) && <Check size={12} />}</button>)}{!pictures.length && <p>暂无可引用图片，可直接点击下方上传本地图片。</p>}</div><div className="lab-composer-picker-footer">{onUpload && <button type="button" disabled={uploading} onClick={() => file.current?.click()}><Upload size={12} />{uploading ? '上传中…' : '上传本地图片'}</button>}<button type="button" className="lab-composer-picker-close" onClick={() => setPicker(false)}>关闭</button></div></div>}
 
       {/* Diagnostic / QC Repair Strip right above the Prompt box */}
       {(hasFailureDiagnostic || hasQcDiagnostic) && (
@@ -415,42 +459,36 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         </div>
       )}
 
-      <textarea ref={input} className="lab-composer-prompt" aria-label="当前步骤的创作要求" rows={4} maxLength={16000} disabled={busy} value={draft.prompt} placeholder="描述你想生成的画面内容，输入 @ 引用素材…" onChange={event => update({ ...draft, prompt: event.target.value })} onKeyDown={event => {
+      <textarea ref={input} className="lab-composer-prompt" aria-label="当前步骤的创作要求" rows={4} maxLength={16000} value={draft.prompt} placeholder="描述你想生成的画面内容，输入 @ 引用素材，或直接粘贴图片…" onChange={event => update({ ...draft, prompt: event.target.value })} onKeyDown={event => {
         if (event.key === '@' && !event.nativeEvent.isComposing) { event.preventDefault(); setPicker(true); setQuery(''); }
-        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void save(true); }
+        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !busy && !uploading) { event.preventDefault(); void save(true); }
       }} />
       {conflict && <p className="lab-composer-conflict">步骤已在其他位置更新，当前修改仍保留。<button type="button" onClick={reset}>读取最新版本</button></p>}
       {error && <p className="lab-composer-error" role="alert">{error}</p>}
-      <div className="lab-composer-options"><label><span>模型</span><select disabled={busy} aria-label="创作模型" value={draft.model} onChange={event => {
+      <div className="lab-composer-options"><label><span>模型</span><select disabled={uploading} aria-label="创作模型" value={draft.model} onChange={event => {
         if (!event.target.value) { update({ ...draft, model: '' }); return; }
         const nextModel = models.find(item => item.id === event.target.value); if (!nextModel) return;
         const next = { ...draft.parameters };
         if (nextModel.kind === 'video') { delete next.size; delete next.quality; next.duration = nextModel.tool === 'generate_video' ? 10 : 6; next.resolution = nextModel.tool === 'generate_video' ? '720p' : MINIMAX_DEFAULT_RESOLUTION; }
         update({ ...draft, model: nextModel.id, parameters: next });
       }}><option value="">按路线选择</option>{draft.model && !choices.some(item => item.id === draft.model) && <option value={draft.model}>{draft.model}</option>}{choices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-        <label><span>比例</span><select aria-label="生成比例" disabled={busy} value={String(parameters.aspectRatio || '')} onChange={event => setParameter('aspectRatio', event.target.value || undefined)}><option value="">自动</option>{parameters.aspectRatio && !ratios.includes(String(parameters.aspectRatio)) && <option value={String(parameters.aspectRatio)}>{String(parameters.aspectRatio)}</option>}{ratios.map(ratio => <option key={ratio} value={ratio}>{ratio}</option>)}</select></label>
-        {actualKind === 'image' && <label><span>质量</span><select aria-label="图片质量" disabled={busy} value={String(parameters.quality || 'auto')} onChange={event => setParameter('quality', event.target.value)}>{['auto', 'low', 'medium', 'high', 'xhigh', 'max'].map(value => <option value={value} key={value}>{{ auto: '自动', low: '低', medium: '中', high: '高', xhigh: '更高', max: '最高' }[value]}</option>)}</select></label>}
+        <label><span>比例</span><select aria-label="生成比例" disabled={uploading} value={String(parameters.aspectRatio || '')} onChange={event => setParameter('aspectRatio', event.target.value || undefined)}><option value="">自动</option>{parameters.aspectRatio && !ratios.includes(String(parameters.aspectRatio)) && <option value={String(parameters.aspectRatio)}>{String(parameters.aspectRatio)}</option>}{ratios.map(ratio => <option key={ratio} value={ratio}>{ratio}</option>)}</select></label>
+        {actualKind === 'image' && <label><span>质量</span><select aria-label="图片质量" disabled={uploading} value={String(parameters.quality || 'auto')} onChange={event => setParameter('quality', event.target.value)}>{['auto', 'low', 'medium', 'high', 'xhigh', 'max'].map(value => <option value={value} key={value}>{{ auto: '自动', low: '低', medium: '中', high: '高', xhigh: '更高', max: '最高' }[value]}</option>)}</select></label>}
         {actualKind === 'video' && <>
-          <label><span>时长</span><select aria-label="视频时长" disabled={busy} value={parseCanvasDuration(parameters.duration) ?? (isOmni ? 10 : 6)} onChange={event => setParameter('duration', Number(event.target.value))}>{[...new Set([...(isOmni ? [8, 10] : [5, 6, 8, 10, 15]), parseCanvasDuration(parameters.duration) ?? (isOmni ? 10 : 6)])].sort((a, b) => a - b).map(value => <option value={value} key={value}>{value} 秒</option>)}</select></label>
-          <label><span>清晰度</span><select aria-label="视频清晰度" disabled={busy} value={videoResolution} onChange={event => setParameter('resolution', event.target.value)}>
+          <label><span>时长</span><select aria-label="视频时长" disabled={uploading} value={parseCanvasDuration(parameters.duration) ?? (isOmni ? 10 : 6)} onChange={event => setParameter('duration', Number(event.target.value))}>{[...new Set([...(isOmni ? [8, 10] : [5, 6, 8, 10, 15]), parseCanvasDuration(parameters.duration) ?? (isOmni ? 10 : 6)])].sort((a, b) => a - b).map(value => <option value={value} key={value}>{value} 秒</option>)}</select></label>
+          <label><span>清晰度</span><select aria-label="视频清晰度" disabled={uploading} value={videoResolution} onChange={event => setParameter('resolution', event.target.value)}>
             {!videoResolution && <option value="" disabled hidden>重新选择清晰度</option>}
             {videoResolutions.map(value => <option value={value} key={value}>{value}</option>)}
           </select></label>
         </>}
       </div>
       <footer>
-        <span>{draft.prompt.length} 字 · {(() => {
-          const videoCount = draft.referenceIds.filter(id => availableSources.find(item => item.id === id)?.mediaType === 'video').length;
-          const imageCount = draft.referenceIds.length - videoCount;
-          if (videoCount > 0 && imageCount > 0) return `${imageCount} 张参考图 · ${videoCount} 条参考视频`;
-          if (videoCount > 0) return `${videoCount} 条参考视频`;
-          return `${draft.referenceIds.length} 张参考图`;
-        })()}</span>
-        {dirty && !isArtifactOrigin && <button type="button" disabled={busy || conflict} onClick={() => void save()}><Save size={13} />仅保存</button>}
-        {dirty && isArtifactOrigin && <button type="button" disabled={busy} onClick={reset}>还原 v{currentVersionNumber}</button>}
-        <button type="button" className="lab-composer-generate" disabled={busy || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}{primaryActionLabel}<ArrowUpRight size={14} /></button>
+        <span>{uploading ? '正在上传参考图…' : draft.prompt.length > 10000 ? `${draft.prompt.length} / 12000 字` : '⌘↵ 生成'}</span>
+        {dirty && !isArtifactOrigin && <button type="button" disabled={busy || uploading || conflict} onClick={() => void save()}><Save size={13} />仅保存</button>}
+        {dirty && isArtifactOrigin && <button type="button" disabled={uploading} onClick={reset}>还原 v{currentVersionNumber}</button>}
+        <button type="button" className="lab-composer-generate" disabled={busy || uploading || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}{primaryActionLabel}<ArrowUpRight size={14} /></button>
       </footer>
-      <input type="file" ref={file} hidden style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" onChange={event => { const selectedFile = event.target.files?.[0]; event.target.value = ''; if (selectedFile) void upload(selectedFile); }} />
+      <input type="file" ref={file} multiple hidden style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" onChange={event => { const selectedFiles = event.target.files ? Array.from(event.target.files) : []; event.target.value = ''; if (selectedFiles.length) void uploadFiles(selectedFiles); }} />
     </> : <div className="lab-composer-source">
       <div className="lab-composer-source-hero">
         {selected.url && selected.mediaType === 'image' ? (

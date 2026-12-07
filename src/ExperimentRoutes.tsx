@@ -7,31 +7,46 @@ type Mutate = (operation: ExperimentOperation) => Promise<ExperimentGraph | unde
 export function ExperimentPolicyControl({ graph, busy, mutate }: { graph: ExperimentGraph; busy: boolean; mutate: Mutate }) {
   const policy = normalizeExperimentPolicy(graph.policy);
   const [level, setLevel] = useState(policy.level);
+  const [enabled, setEnabled] = useState(policy.enabled);
   const saving = useRef(false);
   const labelId = useId(), hintId = useId();
-  useEffect(() => setLevel(policy.level), [policy.level]);
+  useEffect(() => { setLevel(policy.level); setEnabled(policy.enabled); }, [policy.level, policy.enabled]);
   const save = async (next: ExperimentPolicy) => {
     if (busy || saving.current) return;
     saving.current = true;
     const updated = await mutate({ op: 'policy', policy: next });
-    if (!updated) setLevel(policy.level);
+    if (!updated) { setLevel(policy.level); setEnabled(policy.enabled); }
     saving.current = false;
   };
-  const commitLevel = () => { if (level !== policy.level) void save(defaultExperimentPolicy(level)); };
+  const toggleEnabled = (nextEnabled: boolean) => {
+    setEnabled(nextEnabled);
+    void save({ ...policy, enabled: nextEnabled });
+  };
+  const commitLevel = () => { if (enabled && level !== policy.level) void save(defaultExperimentPolicy(level, true)); };
   const preset = experimentLevel(level);
   const sliderIndex = experimentLevels.findIndex(item => item.level === preset.level);
-  return <section className="lab-experiment-policy" aria-labelledby={labelId}>
-    <div className="lab-policy-heading"><SlidersHorizontal size={15} /><strong id={labelId}>实验深度</strong><span>{preset.title}</span></div>
-    <div className="lab-policy-slider">
-      <input type="range" min={0} max={experimentLevels.length - 1} step={1} value={sliderIndex} disabled={busy} aria-labelledby={labelId} aria-describedby={hintId} aria-valuetext={`${preset.name}，${preset.title}`} onChange={event => setLevel(experimentLevels[Number(event.target.value)].level)} onPointerUp={commitLevel} onBlur={commitLevel} onKeyUp={event => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) commitLevel(); }} />
-      <div className="lab-policy-stops">{experimentLevels.map(item => <button type="button" key={item.level} aria-pressed={level === item.level} disabled={busy} onClick={() => { setLevel(item.level); if (item.level !== policy.level) void save(defaultExperimentPolicy(item.level)); }}>{item.name}</button>)}</div>
+  return <section className={`lab-experiment-policy${enabled ? '' : ' is-fast-mode'}`} aria-labelledby={labelId}>
+    <div className="lab-policy-heading">
+      <SlidersHorizontal size={15} />
+      <strong id={labelId}>科学探索</strong>
+      <span>{enabled ? preset.title : '已关闭 · 快速出结果'}</span>
+      <label className="lab-policy-toggle" title={enabled ? '关闭科学探索以快速出结果' : '开启科学探索以对比多条路线'}>
+        <input type="checkbox" checked={enabled} disabled={busy} onChange={event => toggleEnabled(event.target.checked)} />
+        <span>{enabled ? '开启' : '关闭'}</span>
+      </label>
     </div>
-    <p id={hintId}>{preset.description}</p>
-    <details className="lab-policy-options"><summary>执行方式<ChevronDown size={12} /></summary><div>
-      <label>路线决策<select value={policy.decision} disabled={busy} onChange={event => void save({ ...policy, decision: event.target.value as ExperimentPolicy['decision'] })}><option value="auto">Agent 自动选一条</option><option value="choose">由我选择，可多选</option></select></label>
-      <label>每次最多选择<select value={policy.maxRoutes} disabled={busy} onChange={event => void save({ ...policy, maxRoutes: Number(event.target.value) })}>{[1, 2, 3, 4, 5, 6].map(count => <option key={count} value={count}>{count} 条路线</option>)}</select></label>
-      <small>保存在当前空间，对下一次路线提案生效。已提出的方案保留当时设置。</small>
-    </div></details>
+    {enabled ? <>
+      <div className="lab-policy-slider">
+        <input type="range" min={0} max={experimentLevels.length - 1} step={1} value={sliderIndex} disabled={busy} aria-labelledby={labelId} aria-describedby={hintId} aria-valuetext={`${preset.name}，${preset.title}`} onChange={event => setLevel(experimentLevels[Number(event.target.value)].level)} onPointerUp={commitLevel} onBlur={commitLevel} onKeyUp={event => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) commitLevel(); }} />
+        <div className="lab-policy-stops">{experimentLevels.map(item => <button type="button" key={item.level} aria-pressed={level === item.level} disabled={busy} onClick={() => { setLevel(item.level); if (item.level !== policy.level) void save(defaultExperimentPolicy(item.level, true)); }}>{item.name}</button>)}</div>
+      </div>
+      <p id={hintId}>{preset.description}</p>
+      <details className="lab-policy-options"><summary>执行方式<ChevronDown size={12} /></summary><div>
+        <label>路线决策<select value={policy.decision} disabled={busy} onChange={event => void save({ ...policy, decision: event.target.value as ExperimentPolicy['decision'] })}><option value="auto">Agent 自动选一条</option><option value="choose">由我选择，可多选</option></select></label>
+        <label>每次最多选择<select value={policy.maxRoutes} disabled={busy} onChange={event => void save({ ...policy, maxRoutes: Number(event.target.value) })}>{[1, 2, 3, 4, 5, 6].map(count => <option key={count} value={count}>{count} 条路线</option>)}</select></label>
+        <small>保存在当前空间，对下一次探索生效。日常问答与 A2UI 展示默认直接响应。</small>
+      </div></details>
+    </> : <p id={hintId}>已关闭科学探索：生图、问答等请求将跳过路线对比，直接快速出结果。</p>}
   </section>;
 }
 

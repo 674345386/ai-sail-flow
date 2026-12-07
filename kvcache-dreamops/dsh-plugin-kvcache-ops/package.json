@@ -1,0 +1,22 @@
+{
+  "name": "dsh-plugin-kvcache-ops",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness (Cordis) plugin for KVCacheStore observability, Trajectory KVCache/KVCacheStore overlay, chaos engineering, and Anthropic 4-layer Dream Memory.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "cordis",
+    "kvcache",
+    "observability",
+    "trajectory",
+    "agent-memory"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  }
+}
