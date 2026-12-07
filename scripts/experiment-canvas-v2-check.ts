@@ -13,7 +13,7 @@ import { experimentNodePresentation } from '../src/experiment-status';
 let sequence = 0; const uid = () => `canvas-${++sequence}`;
 const source: ExperimentNode = { ...experimentNodeInput.parse({ id: 'source', kind: 'asset', title: '原始图片', sourceId: 'picture', status: 'completed' }),
   revision: 4, inputRevisions: {}, position: { x: 20, y: 40 }, mediaType: 'image', url: '/media/source.png' };
-const initial: ExperimentGraph = { ...emptyExperiment(), policy: { level: 1, decision: 'choose', maxRoutes: 4 }, nodes: [source] };
+const initial: ExperimentGraph = { ...emptyExperiment(), policy: { enabled: true, level: 1, decision: 'choose', maxRoutes: 4 }, nodes: [source] };
 const create = experimentOperation.parse({ op: 'canvas-next', sourceId: source.id, kind: 'video', model: 'h3-video', aspectRatio: '9:16' });
 const created = applyExperimentOperation(initial, create, uid);
 const step = created.nodes.find(node => node.kind === 'step')!, output = created.nodes.find(node => node.kind === 'artifact')!;
