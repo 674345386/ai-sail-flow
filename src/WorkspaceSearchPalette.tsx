@@ -46,7 +46,7 @@ export default function WorkspaceSearchPalette({ creatives, groups, busy, onChoo
         {!matches.length && normalized && <p className="workspace-search-empty">没有找到匹配的创意或工作空间</p>}
       </div>
       <div className="workspace-search-actions">
-        <button type="button" className={`workspace-search-result${active === matches.length ? ' is-active' : ''}`} disabled={busy} onMouseEnter={() => setActive(matches.length)} onClick={() => chooseActive(matches.length)}><span className="workspace-search-result-icon"><Plus size={16} /></span><span className="workspace-search-copy"><strong>新建创意</strong><small>在当前工作空间中创建</small></span></button>
+        <button type="button" className={`workspace-search-result${active === matches.length ? ' is-active' : ''}`} disabled={busy} onMouseEnter={() => setActive(matches.length)} onClick={() => chooseActive(matches.length)}><span className="workspace-search-result-icon"><Plus size={16} /></span><span className="workspace-search-copy"><strong>新建会话</strong><small>在当前工作空间中创建</small></span></button>
         <button type="button" className={`workspace-search-result${active === matches.length + 1 ? ' is-active' : ''}`} disabled={busy} onMouseEnter={() => setActive(matches.length + 1)} onClick={() => chooseActive(matches.length + 1)}><span className="workspace-search-result-icon"><FolderOpen size={16} /></span><span className="workspace-search-copy"><strong>新建工作空间</strong><small>创建工作空间并添加创意</small></span></button>
       </div>
       <footer className="workspace-search-footer"><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 打开</span><span><kbd>⌘</kbd><kbd>K</kbd> 搜索与创建</span></footer>

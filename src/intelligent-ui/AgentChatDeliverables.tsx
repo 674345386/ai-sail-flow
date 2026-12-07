@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, LayoutDashboard, Maximize2, Play, Sparkles, X } from 'lucide-react';
+import { ExternalLink, Play, Sparkles, X } from 'lucide-react';
 import type { AgentDeliverable, MessageDeliverableGroup } from '../agentMediaTimeline';
-import type { AgentAnswerPanel } from '../../shared/agent-answer';
+import type { ExperimentGraph } from '../../shared/experiment';
+import type { ExperimentProposal, ExperimentRoute } from '../../shared/experiment-planning';
 import { VIDEO_GENERATION_FAILED, VIDEO_STATUS_UNCONFIRMED } from '../../shared/minimax-video';
 import { AgentArtifactIcon } from './AgentArtifacts';
 
@@ -52,16 +53,39 @@ function StripThumb({ item, index, active, onSelect, onOpenRight }: {
   </div>;
 }
 
+function findMatchingProposal(
+  group: MessageDeliverableGroup,
+  experiment?: ExperimentGraph,
+  isLatestDeliverable?: boolean,
+): ExperimentProposal | undefined {
+  if (!experiment?.proposals?.length) return undefined;
+  const planIds = new Set(group.items.map(item => item.planId).filter(Boolean));
+  if (planIds.size) {
+    const matchedPlan = (experiment.plans || []).find(plan => planIds.has(plan.id) && plan.proposalId);
+    if (matchedPlan?.proposalId) {
+      return experiment.proposals.find(proposal => proposal.id === matchedPlan.proposalId);
+    }
+  }
+  if (isLatestDeliverable && experiment.activeProposalId) {
+    return experiment.proposals.find(proposal => proposal.id === experiment.activeProposalId);
+  }
+  return undefined;
+}
+
 export function AgentChatDeliverables({
   group,
-  panels = [],
+  experiment,
+  isLatestDeliverable = false,
+  disabled = false,
   onOpenArtifact,
-  onOpenUI,
+  onRunAlternativeRoute,
 }: {
   group: MessageDeliverableGroup;
-  panels?: AgentAnswerPanel[];
+  experiment?: ExperimentGraph;
+  isLatestDeliverable?: boolean;
+  disabled?: boolean;
   onOpenArtifact: (artifactId: string) => void;
-  onOpenUI?: (index: number) => void;
+  onRunAlternativeRoute?: (proposal: ExperimentProposal, route: ExperimentRoute) => void;
 }) {
   const stagePool = [...group.primary, ...group.milestones];
   const fallbackItem = stagePool[0] || group.supporting[0];
@@ -90,75 +114,50 @@ export function AgentChatDeliverables({
   const showParallel = group.layout === 'parallel' && group.primary.length > 1;
   const showStrip = !showParallel && stagePool.length > 1;
 
+  const proposal = findMatchingProposal(group, experiment, isLatestDeliverable);
+  const selectedRoutes = proposal ? proposal.routes.filter(route => proposal.selectedRouteIds.includes(route.id)) : [];
+  const alternativeRoutes = proposal
+    ? proposal.routes.filter(route => !proposal.selectedRouteIds.includes(route.id) && route.readiness === 'ready')
+    : [];
+  const showAlternatives = !!proposal && alternativeRoutes.length > 0 && !!onRunAlternativeRoute && (isLatestDeliverable || proposal.id === experiment?.activeProposalId);
+
   return <section className={`iua-deliverables iua-deliverables-${group.layout}`} aria-label="本轮创作产物">
-    {!showParallel && active && <header className="iua-deliv-header">
-      <div className="iua-deliv-title">
-        <span className={`iua-deliv-badge is-${active.role}`}>
-          {active.role === 'primary' && <AgentArtifactIcon kind={active.kind} size={11} />}
-          {active.badge}
-        </span>
-        <strong title={active.title}>{active.title}</strong>
-        {active.meta && <small>{active.meta}</small>}
-      </div>
-      <div className="iua-deliv-actions">
-        {active.url && active.kind !== 'text' && (
-          <button type="button" onClick={() => setLightboxItem(active)} title="全屏大播放 / 放大查看">
-            <Maximize2 size={13} aria-hidden="true" />
-            <span>大播放</span>
-          </button>
-        )}
-        <button type="button" onClick={() => onOpenArtifact(active.artifactId)} title="在右侧打开详情">
-          <ExternalLink size={13} aria-hidden="true" />
-          <span>右侧详情</span>
-        </button>
-        {panels.length > 0 && onOpenUI && (
-          <button type="button" className="is-accent" onClick={() => onOpenUI(0)} title="在右侧打开完整汇总界面">
-            <LayoutDashboard size={13} aria-hidden="true" />
-            <span>{panels[0].format === 'html' ? '汇总页' : '完整视图'}</span>
-          </button>
-        )}
-      </div>
-    </header>}
+    {!showParallel && active && <div className="iua-deliv-inline-bar">
+      <button type="button" className="iua-deliv-inline-link" onClick={() => onOpenArtifact(active.artifactId)} title="在右侧打开详情">
+        <ExternalLink size={13} aria-hidden="true" />
+        <span>右侧详情</span>
+      </button>
+      <span className="iua-deliv-inline-sep" aria-hidden="true">·</span>
+      <span className="iua-deliv-inline-meta" title={active.title}>
+        {active.title}{active.meta ? ` · ${active.meta}` : ''}
+      </span>
+    </div>}
 
     {showParallel ? (
       <>
-        <header className="iua-deliv-header">
-          <div className="iua-deliv-title">
-            <span className="iua-deliv-badge is-primary"><Sparkles size={11} aria-hidden="true" />平行方案对比</span>
-            <strong>共 {group.primary.length} 条独立产物</strong>
-          </div>
-          {panels.length > 0 && onOpenUI && (
-            <div className="iua-deliv-actions">
-              <button type="button" className="is-accent" onClick={() => onOpenUI(0)}>
-                <LayoutDashboard size={13} aria-hidden="true" />
-                <span>完整视图</span>
-              </button>
-            </div>
-          )}
-        </header>
+        <div className="iua-deliv-inline-bar">
+          <span className="iua-deliv-inline-meta">共 {group.primary.length} 条平行方案产物</span>
+        </div>
         <div className="iua-deliv-parallel">
           {group.primary.map(item => (
             <figure className="iua-deliv-parallel-card" key={item.id}>
-              <div className="iua-deliv-stage">
+              <div className={`iua-deliv-stage is-${item.kind}`}>
                 <DeliverableMedia item={item} onExpand={item.url ? () => setLightboxItem(item) : undefined} />
               </div>
               <figcaption>
-                <div>
-                  <span className="iua-deliv-badge is-primary">{item.badge}</span>
-                  <strong title={item.title}>{item.title}</strong>
-                  {item.meta && <small>{item.meta}</small>}
-                </div>
-                <div className="iua-deliv-actions">
-                  {item.url && item.kind !== 'text' && <button type="button" aria-label="全屏大播放" onClick={() => setLightboxItem(item)}><Maximize2 size={12} /></button>}
-                  <button type="button" onClick={() => onOpenArtifact(item.artifactId)}>详情</button>
-                </div>
+                <button type="button" className="iua-deliv-inline-link" onClick={() => onOpenArtifact(item.artifactId)} title="在右侧打开详情">
+                  <ExternalLink size={12} aria-hidden="true" />
+                  <span>右侧详情</span>
+                </button>
+                <span className="iua-deliv-inline-sep" aria-hidden="true">·</span>
+                <span className="iua-deliv-inline-meta" title={item.title}>{item.title}</span>
               </figcaption>
             </figure>
           ))}
         </div>
       </>
     ) : active && (
-      <div className="iua-deliv-stage">
+      <div className={`iua-deliv-stage is-${active.kind}`}>
         <DeliverableMedia item={active} onExpand={active.url ? () => setLightboxItem(active) : undefined} />
       </div>
     )}
@@ -167,7 +166,7 @@ export function AgentChatDeliverables({
       <div className="iua-deliv-strip-wrap">
         <div className="iua-deliv-strip-label">
           <span>{group.primary.length ? `主产物 + ${group.milestones.length} 个阶段产物` : `${stagePool.length} 个产物`}</span>
-          <small>点击就地切播 · 右角跳右侧详情</small>
+          <small>点击就地切换 · 右角查看详情</small>
         </div>
         <div className="iua-deliv-strip" role="group" aria-label="产物切换轨">
           {stagePool.map((item, idx) => (
@@ -205,6 +204,32 @@ export function AgentChatDeliverables({
       </div>
     )}
 
+    {showAlternatives && (
+      <div className="iua-deliv-alternatives" role="region" aria-label="换一种感觉">
+        <strong className="iua-deliv-alternatives-title">换一种感觉</strong>
+        <p className="iua-deliv-alternatives-desc">
+          {selectedRoutes.length === 1
+            ? `当前采用的是「${selectedRoutes[0].title}」方案。另外 ${alternativeRoutes.length} 个方案同样已就绪，点选后我再单独生成一版。`
+            : `另外 ${alternativeRoutes.length} 个备选方案已就绪，点选后直接生成。`}
+        </p>
+        <div className="iua-deliv-alternatives-actions">
+          {alternativeRoutes.map(route => (
+            <button
+              key={route.id}
+              type="button"
+              className="iua-deliv-alt-btn"
+              disabled={disabled}
+              title={route.description || route.expectedOutcome}
+              onClick={() => onRunAlternativeRoute(proposal, route)}
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>{route.title}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
+
     {lightboxItem?.url && (
       <dialog
         ref={dialogRef}
@@ -226,7 +251,7 @@ export function AgentChatDeliverables({
           <div className="iua-deliv-actions">
             <button type="button" onClick={() => { const id = lightboxItem.artifactId; setLightboxItem(null); onOpenArtifact(id); }}>
               <ExternalLink size={14} aria-hidden="true" />
-              <span>右侧查看详情</span>
+              <span>右侧详情</span>
             </button>
             <button type="button" aria-label="关闭大屏预览" onClick={() => setLightboxItem(null)}>
               <X size={16} aria-hidden="true" />

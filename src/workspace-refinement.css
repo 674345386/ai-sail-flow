@@ -185,6 +185,8 @@
 .app-shell .sidebar .sidebar-footer-row > .sidebar-config,
 .app-shell .sidebar .sidebar-footer-row > .iua-theme-picker > summary { display: flex; align-items: center; flex: none; gap: 10px; min-height: 36px; height: 36px; padding: 0 8px; font-size: var(--sidebar-utility-size); line-height: 20px; }
 .app-shell .sidebar .sidebar-footer-row > .sidebar-config { margin: 0; }
+.app-shell .sidebar .sidebar-utility-count { margin-left: auto; font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; }
+.app-shell.sidebar-collapsed .sidebar .sidebar-utility-count { display: none; }
 .app-shell:not(.sidebar-collapsed) .sidebar > .workspace-picker { flex: 0 0 36px; min-height: 36px; height: 36px; margin-top: 6px; padding: 0 8px; }
 .app-shell .sidebar > .workspace-picker > span:nth-child(2) { font-size: var(--sidebar-utility-size); line-height: 20px; }
 @media (min-width: 781px) {
@@ -235,7 +237,14 @@
 
 /* Match the tighter top navigation rhythm in the reference workspace. */
 .app-shell .topbar { height: 52px; min-height: 52px; }
-.app-shell .main-shell > main.canvas-workspace-main { height: calc(100dvh - 52px); }
+.app-shell:not(.component-library-page) .main-shell > main.canvas-workspace-main,
+.app-shell:not(.component-library-page) .main-shell > main.media-workspace-main,
+.app-shell:not(.component-library-page) .main-shell > main.generation-workspace-main { height: 100dvh; }
+.app-shell .mobile-menu-fab { display: none; }
+@media (max-width: 780px) {
+  .app-shell .mobile-menu-fab { position: fixed; top: 10px; left: 10px; z-index: 40; display: inline-flex; width: 34px; height: 34px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--studio-paper, #fff); box-shadow: 0 2px 8px rgba(0,0,0,.1); }
+  .app-shell.workflow-dark .mobile-menu-fab { background: #181a20; border-color: rgba(255,255,255,.14); color: #f4f3ef; }
+}
 .app-shell .topbar-actions .btn, .app-shell .account-chip, .app-shell .topbar-actions .lang-switch button { min-height: 32px; }
 .app-shell .sidebar-brand-row .brand strong { font-size: 16px; }
 .app-shell .sidebar-search-create { min-height: 34px; height: 34px; margin-bottom: 6px; border-radius: 8px; }

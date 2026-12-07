@@ -76,3 +76,10 @@ html[lang="en"] .landing-page .ls-tools-head h2 { font-size: clamp(28px, 3vw, 42
 .topbar-actions .lang-switch-menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text, #111); font-size: 13px; line-height: 1.2; text-align: left; cursor: pointer; }
 .topbar-actions .lang-switch-menu button:hover { background: #f2f2f2; }
 @media (max-width: 780px) { .topbar-actions .lang-switch-button { padding: 0 8px; } }
+
+/* Language switch inside Configuration Modal */
+.modal .lang-switch-button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px; border: 1px solid var(--line, rgba(0,0,0,.14)); border-radius: 8px; background: transparent; color: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s; }
+.modal .lang-switch-button:hover { background: rgba(128,128,128,.1); }
+.modal .lang-switch-menu { top: calc(100% + 6px); right: 0; left: auto; z-index: 90; border-color: rgba(0,0,0,.12); background: #fff; box-shadow: 0 12px 32px rgba(0,0,0,.16); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.modal .lang-switch-menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: #181818; font-size: 13px; line-height: 1.2; text-align: left; cursor: pointer; }
+.modal .lang-switch-menu button:hover { background: #f2f2f2; }

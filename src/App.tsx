@@ -1,6 +1,6 @@
 import { DEFAULT_IMAGE_MODEL, IMAGE_MODELS } from '../shared/image-generation-options';
 import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from 'react';
-import { Archive, ArchiveRestore, ArrowUpRight, Check, ChevronRight, Clapperboard, ClipboardList, Compass, FolderOpen, ImagePlus, Images, Info, ListChecks, LoaderCircle, Package, PanelLeftClose, PanelLeftOpen, ShieldCheck, SlidersHorizontal, Sparkles, SquarePen, Terminal, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowUpRight, Check, ChevronRight, Clapperboard, ClipboardList, Compass, FolderOpen, ImagePlus, Images, Info, LoaderCircle, Package, PanelLeftClose, PanelLeftOpen, ShieldCheck, SlidersHorizontal, Sparkles, SquarePen, Terminal, X } from 'lucide-react';
 import { defaultWorkspace, type Project, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { api } from './api';
 import { promptMediaKind } from '../shared/prompt-media';
@@ -75,7 +75,7 @@ function OrganizationForm({ dialog, groups, busy, error, onSubmit, onClose }: { 
   const creative = dialog.kind.startsWith('creative');
   const parentId = dialog.parentLocked ? dialog.parentId : selectedParentId;
   const lockedParent = dialog.parentLocked ? groups.find(group => group.id === parentId) : undefined;
-  const heading = { 'project-new': '新建工作空间', 'project-edit': '重命名工作空间', 'creative-new': '新建创意', 'creative-edit': '编辑创意' }[dialog.kind];
+  const heading = { 'project-new': '新建工作空间', 'project-edit': '重命名工作空间', 'creative-new': '新建会话', 'creative-edit': '编辑创意' }[dialog.kind];
   return <Modal title={heading} onClose={onClose}><form onSubmit={event => { event.preventDefault(); onSubmit(title.trim(), parentId, skills); }}>
     <p className="modal-description">{creative ? '每个创意独立保存参考素材、镜头拆解、Prompt 与生成结果。' : '工作空间用于归类相关创意，例如“夏装”。一个工作空间可以包含多个创意。'}</p>
     {lockedParent && <div className="field"><span className="field-label">所属工作空间</span><span style={{ overflowWrap: 'anywhere' }}>{lockedParent.title}</span></div>}
@@ -726,7 +726,6 @@ export default function App() {
   const workspaceHref = returnCreativeId ? routePath({ kind: 'creative', id: returnCreativeId }) : '/agent';
   const sidebarIsCollapsed = !componentLibrary && sidebarCollapsed && !sidebarOpen;
   const editParentProject = (group: WorkspaceProject) => { setError(''); setOrganizationDialog({ kind: 'project-edit', parentId: group.id, title: group.title }); };
-  const editCreative = () => { if (!project) return; setError(''); setOrganizationDialog({ kind: 'creative-edit', parentId: project.parentProjectId || '', title: project.title }); };
   const shellTheme = agentTheme.chatTheme;
   const studioWhiteShell = shellTheme === 'studio-white';
   const shellThemeClass = shellTheme && !studioWhiteShell ? 'agent-shell-surface intelligent-ui-surface' : '';
@@ -756,29 +755,31 @@ export default function App() {
       <ProjectNavigation collapsed={sidebarIsCollapsed} onExpand={() => { setSidebarCollapsed(false); }} onSearch={() => setSearchPaletteOpen(true)} groups={projectGroups} creatives={projects} currentId={showGenerationTasks || showLangfuseDev ? '' : project.id} currentParentId={project.parentProjectId} busy={!!busy} running={running} showArchived={showArchived} onShowArchived={setShowArchived}
         agentActivities={agentActivity.activities} unreadIds={agentActivity.unreadIds}
         onNewProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onRenameProject={editParentProject} onNewCreative={openNewCreative} onSelect={switchProject} onArchive={setProjectArchived} />
-      <div className="sidebar-footer-row"><AgentThemePicker theme={agentTheme} backgroundControlsOpen={backgroundControlsOpen} onOpenBackgroundControls={() => { setBackgroundControlsOpen(true); setSidebarOpen(false); }} /><button className="sidebar-config" title="配置" aria-label="配置" onClick={openConfiguration}><SlidersHorizontal size={16} strokeWidth={1.7} aria-hidden="true" /><span>配置</span></button></div>
+      <div className="sidebar-footer-row">
+        {agentConversationVisible && project && taskAssetSummary?.projectId === project.id && <button type="button" className={`sidebar-config sidebar-utility-btn${taskAssetsProjectId === project.id ? ' active' : ''}`} title="当前任务素材" aria-label="当前任务素材" aria-expanded={taskAssetsProjectId === project.id} aria-controls="iua-task-assets" onClick={() => setTaskAssetsProjectId(current => current === project.id ? null : project.id)}><Package size={16} strokeWidth={1.7} aria-hidden="true" /><span>当前任务素材</span><small className="sidebar-utility-count">{taskAssetSummary.count}</small></button>}
+        <button type="button" className="sidebar-config sidebar-utility-btn" disabled={disabled} onClick={publicAuthRequired && !auth.session ? openAuth : () => openAssetLibrary()} title="素材库" aria-label="素材库"><FolderOpen size={16} strokeWidth={1.7} aria-hidden="true" /><span>素材库</span></button>
+        <AgentThemePicker theme={agentTheme} backgroundControlsOpen={backgroundControlsOpen} onOpenBackgroundControls={() => { setBackgroundControlsOpen(true); setSidebarOpen(false); }} />
+        <button className="sidebar-config" title="配置" aria-label="配置" onClick={openConfiguration}><SlidersHorizontal size={16} strokeWidth={1.7} aria-hidden="true" /><span>配置</span></button>
+        <div className="sidebar-account-row">
+          <AccountMenu variant="workspace" theme={studioWhiteShell && !isLaunchpadDark ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={openConfiguration} onSignOut={() => { void signOut(); }} />
+        </div>
+      </div>
     </aside>
     {searchPaletteOpen && <WorkspaceSearchPalette creatives={projects} groups={projectGroups} busy={!!busy} onChoose={id => { setShowArchived(false); void switchProject(id); }} onCreateCreative={openNewCreative} onCreateProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onClose={() => setSearchPaletteOpen(false)} />}
     </>}
     <div className="main-shell">
-      <header className={`topbar ${chatBackground ? 'agent-shell-surface intelligent-ui-surface' : shellThemeClass}`} data-theme={isLaunchpadDark ? 'launchpad-dark' : shellTheme} data-region-background={chatBackground && !isLaunchpadDark ? 'on' : undefined} style={chatBackground && !isLaunchpadDark ? agentTheme.backgroundStyle : undefined}><div className="topbar-leading">
-        {!componentLibrary && <><button className="icon-btn sidebar-toggle mobile-menu" aria-label={sidebarOpen ? '关闭导航' : '打开导航'} title={sidebarOpen ? '关闭导航' : '打开导航'} aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(!sidebarOpen)}><SidebarToggleIcon expanded={sidebarOpen} /></button><span className="topbar-leading-divider" aria-hidden="true" /></>}
-        <div className="breadcrumbs">{componentLibrary ? <>
+      {!componentLibrary && <button className="icon-btn sidebar-toggle mobile-menu mobile-menu-fab" aria-label={sidebarOpen ? '关闭导航' : '打开导航'} title={sidebarOpen ? '关闭导航' : '打开导航'} aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(!sidebarOpen)}><SidebarToggleIcon expanded={sidebarOpen} /></button>}
+      {componentLibrary && <header className={`topbar ${chatBackground ? 'agent-shell-surface intelligent-ui-surface' : shellThemeClass}`} data-theme={shellTheme} data-region-background={chatBackground ? 'on' : undefined} style={chatBackground ? agentTheme.backgroundStyle : undefined}><div className="topbar-leading">
+        <div className="breadcrumbs">
           <FolderOpen size={16} /><span>{defaultWorkspace.title}</span><ChevronRight size={14} />
           {workspaceVisible && project && project.id === returnCreativeId && <>
             {parentProject && <><span>{parentProject.title}</span><ChevronRight size={14} /></>}
             <a className="breadcrumb-project" href={workspaceHref} onClick={returnFromComponentLibrary}>{project.title}</a><ChevronRight size={14} />
           </>}
           <span className="breadcrumb-current">组件配置中心</span>
-        </> : showLangfuseDev ? <><Terminal size={16} /><span>{defaultWorkspace.title}</span><ChevronRight size={14} /><span className="breadcrumb-current">Langfuse 开发者监控后台</span></> : showGenerationTasks ? <><ListChecks size={16} /><span>{defaultWorkspace.title}</span><ChevronRight size={14} /><span className="breadcrumb-current">任务进度</span></> : <><FolderOpen size={16} /><span>{defaultWorkspace.title}</span><ChevronRight size={14} /><button className="breadcrumb-project" onClick={() => parentProject && editParentProject(parentProject)} disabled={!!busy} title="重命名工作空间">{parentProject?.title || '默认项目'}</button><ChevronRight size={14} /><button className="breadcrumb-current breadcrumb-creative" onClick={editCreative} disabled={disabled} title="编辑创意名称与所属工作空间">{project?.title}</button></>}</div></div><div className="topbar-actions">
-        {agentConversationVisible && project && taskAssetSummary?.projectId === project.id && <button type="button" className="btn small topbar-task-assets" title="当前任务素材" aria-label="当前任务素材" aria-expanded={taskAssetsProjectId === project.id} aria-controls="iua-task-assets" onClick={() => setTaskAssetsProjectId(current => current === project.id ? null : project.id)}>
-          <Package size={15} aria-hidden="true" /><span>当前任务素材</span><span className="task-assets-count" aria-hidden="true">{taskAssetSummary.count}</span>
-        </button>}
-        <button type="button" className="btn small topbar-assets" disabled={disabled} onClick={publicAuthRequired && !auth.session ? openAuth : () => openAssetLibrary()} title="素材库" aria-label="素材库"><FolderOpen size={15} /><span>素材库</span></button>
-        <span className="topbar-divider" />
-        <LanguageSwitch />
-        <AccountMenu variant="workspace" theme={isLaunchpadDark ? 'dark' : studioWhiteShell ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={openConfiguration} onSignOut={() => { void signOut(); }} />
-      </div></header>
+        </div></div><div className="topbar-actions">
+        <AccountMenu variant="workspace" theme={studioWhiteShell ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={openConfiguration} onSignOut={() => { void signOut(); }} />
+      </div></header>}
       {componentLibrary && <div className="component-library-scroll"><Suspense fallback={<div role="status">正在打开组件配置中心…</div>}>
         <ComponentStudio workspaceHref={workspaceHref} />
       </Suspense></div>}
@@ -798,6 +799,9 @@ export default function App() {
     {busy && <div className="busy-indicator" role="status"><LoaderCircle className="spin" size={14} />{busy}</div>}
     {organizationDialog && <OrganizationForm key={`${organizationDialog.kind}:${organizationDialog.parentId}`} dialog={organizationDialog} groups={projectGroups} busy={!!busy} error={error} onSubmit={submitOrganization} onClose={() => { if (!busy) setOrganizationDialog(null); }} />}
     {modal === 'config' && <Modal title="配置" onClose={() => setModal(null)}>
+      <section className="configuration-analysis configuration-language" aria-labelledby="configuration-language-title">
+        <div className="configuration-analysis-heading"><strong id="configuration-language-title">界面语言</strong><LanguageSwitch /></div>
+      </section>
       <section className="configuration-analysis" aria-labelledby="configuration-analysis-title">
         <div className="configuration-analysis-heading"><strong id="configuration-analysis-title">视频拆解模型</strong><small>跟随当前创意的 Agent</small></div>
         <p>从 Agent 对话的模型菜单切换。参考视频在本地抽帧，再由所选模型分析。</p>

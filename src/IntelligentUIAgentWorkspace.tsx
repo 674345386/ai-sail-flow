@@ -1,6 +1,6 @@
-import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
-import { Activity, ArrowUp, Check, ChevronDown, CornerUpRight, Film, FlaskConical, FolderOpen, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, Package, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
+import { Activity, ArrowUp, Check, ChevronDown, CornerUpRight, Film, FlaskConical, FolderOpen, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, PanelRightClose, PanelRightOpen, Pin, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
 import { BloubAvatar } from './bloub/BloubAvatar';
 import { BloubCustomizer } from './bloub/BloubCustomizer';
 import { DEFAULT_BLOUB_CONFIG, readStoredBloubConfig, resolveAgentBloubState, writeStoredBloubConfig, type BloubAvatarConfig } from './bloub/bloubConfig';
@@ -18,6 +18,7 @@ import { AGENT_PRESENTATIONS, normalizeAgentPresentation, type AgentPresentation
 import type { SkillAssetSummary } from '../shared/skill-assets';
 import type { LibraryMedia } from '../shared/media-library';
 import type { ExperimentGraph } from '../shared/experiment';
+import { experimentRoutePrompt, type ExperimentProposal, type ExperimentRoute } from '../shared/experiment-planning';
 import { api } from './api';
 import { openComponentLibrary, routePath } from './useUrlSync';
 import { libraryFile, mediaChanged } from './mediaLibrary';
@@ -36,6 +37,7 @@ import { AgentChatDeliverables } from './intelligent-ui/AgentChatDeliverables';
 import { AgentAdaptationControl } from './intelligent-ui/AgentAdaptationControl';
 import { AgentPresentationControl } from './intelligent-ui/AgentPresentationControl';
 import { AgentMentionPopover, type AgentMentionPopoverHandle } from './intelligent-ui/AgentMentionPopover';
+import { LaunchpadColorPlayground, launchpadCssVars, readLaunchpadPalette, writeLaunchpadPalette, type LaunchpadPalette } from './intelligent-ui/LaunchpadColorPlayground';
 import { SandboxedHtml } from './intelligent-ui/components/html-view';
 import { AgentArtifacts, AgentArtifactIcon, AgentArtifactPreview, AgentTaskAssets, collectAgentArtifacts, type AgentArtifact } from './intelligent-ui/AgentArtifacts';
 import { useAgentWorkspaceSplit } from './intelligent-ui/useAgentWorkspaceSplit';
@@ -283,10 +285,23 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const [rightPaneOpen, setRightPaneOpen] = useState<boolean>(() => sessionMode === 'task');
   const isLaunchpad = historyLoaded && !historyError && messages.length === 0 && !running;
   const isSingleColumn = isLaunchpad || (sessionMode === 'chat' && !rightPaneOpen && !taskAssetsOpen);
+  const [launchpadPalette, setLaunchpadPalette] = useState<LaunchpadPalette>(() => readLaunchpadPalette());
+  const updateLaunchpadPalette = useCallback((next: LaunchpadPalette) => {
+    setLaunchpadPalette(next);
+    writeLaunchpadPalette(next);
+  }, []);
   useEffect(() => {
     onLaunchpadChange?.(isLaunchpad);
     return () => { onLaunchpadChange?.(false); };
   }, [isLaunchpad, onLaunchpadChange]);
+  useEffect(() => {
+    if (!isLaunchpad) {
+      document.documentElement.style.removeProperty('--launchpad-base');
+      return;
+    }
+    document.documentElement.style.setProperty('--launchpad-base', launchpadPalette.base);
+    return () => { document.documentElement.style.removeProperty('--launchpad-base'); };
+  }, [isLaunchpad, launchpadPalette.base]);
   const [mountedSkills, setMountedSkills] = useState<SkillAssetSummary[]>([]);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionFilter, setMentionFilter] = useState<'all' | 'skills'>('all');
@@ -710,10 +725,41 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     setLocalBloub(next);
     writeStoredBloubConfig(next);
   };
+  const latestDeliverableMessageId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (deliverablesByMessage.get(messages[i].id)?.items.length) return messages[i].id;
+    }
+    return undefined;
+  }, [messages, deliverablesByMessage]);
+  const runAlternativeRoute = async (proposal: ExperimentProposal, route: ExperimentRoute) => {
+    if (disabled || running || sendingRef.current) return;
+    try {
+      const updated = await api<ExperimentGraph>(`/api/projects/${project.id}/agent/experiment`, {
+        method: 'POST',
+        body: JSON.stringify({
+          op: 'select-routes',
+          proposalId: proposal.id,
+          routeIds: [route.id],
+          expectedRevision: agent.experiment?.revision ?? 0,
+        }),
+      });
+      setAgent(current => ({ ...current, experiment: updated }));
+      const updatedProposal = updated.proposals?.find(item => item.id === proposal.id) || { ...proposal, selectedRouteIds: [route.id] };
+      void send(experimentRoutePrompt(updatedProposal, updated.plans || []), false);
+    } catch {
+      void send(`请用「${route.title}」方案再单独生成一版。`, false);
+    }
+  };
   const renderDeliverables = (group?: MessageDeliverableGroup, message?: AgentMessage) => {
     if (!group?.items.length) return null;
-    const messagePanels = message?.role === 'assistant' ? parseAgentAnswer(message.text).panels : [];
-    return <AgentChatDeliverables group={group} panels={messagePanels} onOpenArtifact={id => activate(id)} onOpenUI={message ? index => activate(agentPanelId(message.id, index)) : undefined} />;
+    return <AgentChatDeliverables
+      group={group}
+      experiment={agent.experiment}
+      isLatestDeliverable={!!message && message.id === latestDeliverableMessageId}
+      disabled={disabled || running}
+      onOpenArtifact={id => activate(id)}
+      onRunAlternativeRoute={(proposal, route) => { void runAlternativeRoute(proposal, route); }}
+    />;
   };
   const chatRegion = theme.regionProps('chat', workspaceBackgroundAvailable);
   const composerRegion = theme.regionProps('composer', workspaceBackgroundAvailable);
@@ -722,8 +768,9 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const conversationError = error || agent.error || '';
   return <section className="intelligent-agent" aria-label="Open Intelligent UI 创作工作区">
     <div className={`iua-workspace${split.resizing ? ' is-resizing' : ''}${isLaunchpad ? ' is-launchpad' : ''}${isSingleColumn ? ' is-single-column' : ''}`} data-session-mode={sessionMode} ref={split.workspace} style={split.style}>
-      <div className="iua-conversation intelligent-ui-surface" {...(isLaunchpad ? {} : chatRegion)} data-composer-background={isLaunchpad ? undefined : composerRegion['data-region-background']} ref={split.conversation} id="iua-conversation">
+      <div className="iua-conversation intelligent-ui-surface" {...(isLaunchpad ? { style: launchpadCssVars(launchpadPalette) as CSSProperties } : chatRegion)} data-composer-background={isLaunchpad ? undefined : composerRegion['data-region-background']} ref={split.conversation} id="iua-conversation">
         <div className="iua-chat-backdrop" aria-hidden="true" />
+        {isLaunchpad && <LaunchpadColorPlayground palette={launchpadPalette} onChange={updateLaunchpadPalette} />}
         <header className="iua-agent-presence" aria-label={sessionMode === 'chat' && !mediaTask ? 'AI 助手动态状态' : '创作 Agent 动态状态'}>
           <div className="iua-agent-presence-main">
             <BloubAvatar
@@ -862,7 +909,6 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             <textarea ref={composerText} aria-label="发送给创作 Agent 的消息" aria-description={queueByDefault ? 'Enter 加入队列，Alt + Enter 立即调整，Shift + Enter 换行' : steering ? 'Enter 立即调整，Alt + Enter 加入队列，Shift + Enter 换行' : '输入 @ 挂载技能或素材，Enter 发送，Shift + Enter 换行'} placeholder={queueByDefault ? '继续输入，消息将在当前任务结束后发送…' : steering ? '补充要求，立即调整当前任务…' : isLaunchpad ? (sessionMode === 'chat' ? '随便问点什么，或输入 @ 挂载技能…' : '输入 @ 挂载 Skills、素材库，或直接描述创作目标…') : '描述你想创作的图片、视频，或输入 @ 挂载技能…'} maxLength={6000} rows={isLaunchpad ? 1 : 3} value={draft} onChange={event => { const next = event.target.value; setDraft(next); syncMentionFromText(next, event.target.selectionStart); }} onKeyDown={event => { if (mentionOpen) { if (event.key === 'ArrowDown') { event.preventDefault(); mentionRef.current?.move(1); return; } if (event.key === 'ArrowUp') { event.preventDefault(); mentionRef.current?.move(-1); return; } if ((event.key === 'Enter' || event.key === 'Tab') && !event.nativeEvent.isComposing) { if (mentionRef.current?.selectActive()) { event.preventDefault(); return; } } if (event.key === 'Escape') { event.preventDefault(); setMentionOpen(false); setMentionRange(null); return; } } if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (steering && (queueEnabled ? !event.altKey : event.altKey)) void queueDraft(); else void send(draft); } }} />
             <div className="iua-composer-actions">
               <button type="button" className="iua-attach-button" aria-label={media.working ? '正在处理附件' : '添加视频、图片或音频'} title="添加视频、图片或音频，也可拖入或粘贴" disabled={mediaDisabled} onClick={() => mediaInput.current?.click()}>{media.working ? <LoaderCircle size={18} className="spin" /> : <Plus size={20} />}</button>
-              {(!isLaunchpad || sessionMode === 'task') && <button type="button" className="iua-composer-tool-btn" aria-label="选择 Skills 技能" aria-expanded={mentionOpen && mentionFilter === 'skills'} disabled={mediaDisabled} onClick={() => { setMentionRange(null); setMentionQuery(''); setMentionFilter('skills'); setMentionOpen(open => !(open && mentionFilter === 'skills')); }}><Package size={15} aria-hidden="true" /><span>Skills</span><ChevronDown size={12} aria-hidden="true" /></button>}
               {isLaunchpad && onOpenAssetLibrary && <button type="button" className="iua-composer-tool-btn" aria-label="打开素材库" disabled={mediaDisabled} onClick={() => onOpenAssetLibrary()}><FolderOpen size={15} aria-hidden="true" /><span>素材库</span></button>}
               {!isLaunchpad && <button type="button" className="iua-preferences-toggle" ref={preferencesToggle} aria-label={`回答设置，${preferencesTitle}`} title={preferencesTitle} aria-expanded={preferencesOpen} aria-controls={preferencesId} onClick={() => { setPreferencesOpen(open => !open); setModelMenu(false); }}><SlidersHorizontal size={16} aria-hidden="true" /><span>回答设置</span></button>}
               {showReconnecting && <span role="status">正在重新连接…</span>}

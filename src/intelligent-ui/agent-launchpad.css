@@ -5,11 +5,11 @@
 
 /* Seamless edge-to-edge dark topbar & canvas when empty launchpad is active */
 .app-shell.is-launchpad-dark .unified-workspace {
-  background: #0b0c0f !important;
+  background: var(--launchpad-base, #0b0c0f) !important;
 }
 .app-shell.is-launchpad-dark .main-shell > .topbar,
 .app-shell:has(.unified-workspace).is-launchpad-dark .topbar {
-  background: #0b0c0f !important;
+  background: var(--launchpad-base, #0b0c0f) !important;
   border-bottom: 1px solid transparent !important;
   box-shadow: none !important;
   color: rgba(255, 255, 255, 0.84);
@@ -75,10 +75,12 @@
   align-items: center;
   justify-content: center;
   padding: 20px 24px 88px;
-  background:
+  background: var(
+    --launchpad-bg,
     radial-gradient(680px 440px at 52% 56%, rgba(44, 52, 168, 0.56) 0%, rgba(28, 34, 118, 0.32) 38%, rgba(16, 19, 54, 0.12) 66%, transparent 84%),
     radial-gradient(460px 300px at 58% 48%, rgba(74, 68, 212, 0.24) 0%, transparent 72%),
-    #0b0c0f !important;
+    #0b0c0f
+  ) !important;
   color: rgba(255, 255, 255, 0.94);
   --iua-bg: #151722;
   --iua-raised: #1e2132;
@@ -93,14 +95,6 @@
   --iui-focus: rgba(129, 140, 248, 0.6);
   overflow-y: auto;
   transition: background 280ms ease;
-}
-
-/* Slightly cooler cobalt glow when Chat mode is active */
-.intelligent-agent .iua-workspace.is-launchpad[data-session-mode="chat"] .iua-conversation {
-  background:
-    radial-gradient(680px 440px at 52% 56%, rgba(34, 52, 152, 0.54) 0%, rgba(22, 34, 104, 0.30) 38%, rgba(13, 19, 48, 0.12) 66%, transparent 84%),
-    radial-gradient(460px 300px at 58% 48%, rgba(56, 82, 204, 0.22) 0%, transparent 72%),
-    #0b0c0f !important;
 }
 
 /* Hide legacy backdrop & chat elements on empty launchpad so the glow is unobstructed */
@@ -262,17 +256,17 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: #4f5bd5;
+  background: var(--launchpad-accent, #4f5bd5);
   color: #ffffff;
-  box-shadow: 0 2px 12px rgba(79, 91, 213, 0.42);
-  transition: background 150ms ease, transform 120ms ease, opacity 150ms ease;
+  box-shadow: 0 2px 12px var(--launchpad-accent-glow, rgba(79, 91, 213, 0.42));
+  transition: background 150ms ease, transform 120ms ease, opacity 150ms ease, filter 150ms ease;
 }
 .intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > button[type="submit"]:hover:not(:disabled) {
-  background: #6366f1;
+  filter: brightness(1.12);
   transform: translateY(-1px);
 }
 .intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions > button[type="submit"]:disabled {
-  background: rgba(79, 91, 213, 0.32);
+  background: var(--launchpad-accent-muted, rgba(79, 91, 213, 0.32));
   color: rgba(255, 255, 255, 0.5);
   box-shadow: none;
   opacity: 1;
@@ -607,4 +601,223 @@
 .iua-pane-toggle-btn:hover {
   border-color: var(--iui-border-strong);
   background: var(--iui-hover);
+}
+
+/* Launchpad Top-Right Color Playground */
+.iua-launchpad-playground {
+  position: absolute;
+  top: 14px;
+  right: 20px;
+  z-index: 30;
+}
+.iua-launchpad-playground-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.iua-launchpad-playground-btn:hover,
+.iua-launchpad-playground-btn[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+.iua-launchpad-playground-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 292px;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 16px;
+  background: rgba(18, 20, 30, 0.94);
+  color: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.58);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.iua-lp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.iua-lp-head strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #ffffff;
+}
+.iua-lp-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.52);
+}
+.iua-lp-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+}
+.iua-lp-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+.iua-lp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.iua-lp-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.52);
+}
+.iua-lp-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.iua-lp-preset {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.iua-lp-preset:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.iua-lp-preset.is-active {
+  border-color: rgba(165, 180, 252, 0.65);
+  background: rgba(129, 140, 248, 0.16);
+  color: #ffffff;
+}
+.iua-lp-swatch {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.iua-lp-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.iua-lp-color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+}
+.iua-lp-color-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.iua-lp-color-control input[type="color"] {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.iua-lp-color-control input[type="text"] {
+  width: 72px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.9);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+.iua-lp-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+}
+.iua-lp-slider-row > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.iua-lp-slider-row small {
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+.iua-lp-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--launchpad-accent, #4f5bd5);
+}
+.iua-lp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.iua-lp-footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 12px;
+  cursor: pointer;
+}
+.iua-lp-footer button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+.iua-lp-footer button.is-primary {
+  border-color: transparent;
+  background: var(--launchpad-accent, #4f5bd5);
+  color: #ffffff;
+}
+.iua-lp-footer button.is-primary:hover {
+  filter: brightness(1.12);
 }

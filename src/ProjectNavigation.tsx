@@ -66,14 +66,14 @@ function NewCreativeButton({ group, current, busy, onCreate }: {
     return () => { window.removeEventListener('scroll', hide, true); window.removeEventListener('resize', hide); };
   }, [tooltip]);
   return <>
-    <button type="button" className="project-tree-action project-tree-new-creative" aria-label={`在${group.title}下新建创意`}
+    <button type="button" className="project-tree-action project-tree-new-creative" aria-label={`在${group.title}下新建会话`}
       aria-describedby={tooltip ? tooltipId : undefined} aria-keyshortcuts={current ? 'Meta+N Control+N' : undefined} disabled={busy}
       onMouseEnter={event => showTooltip(event.currentTarget)} onMouseLeave={() => setTooltip(null)}
       onFocus={event => showTooltip(event.currentTarget)} onBlur={() => setTooltip(null)}
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setTooltip(null); } }}
       onClick={() => { setTooltip(null); onCreate(group.id); }}><SquarePen size={17} strokeWidth={1.7} aria-hidden="true" /></button>
     {tooltip && createPortal(<div id={tooltipId} role="tooltip" className="sidebar-new-creative-tooltip" style={tooltip}>
-      <span>新建创意</span>{current && <span className="sidebar-new-creative-shortcut" aria-hidden="true"><kbd>{modifier}</kbd><kbd>N</kbd></span>}
+      <span>新建会话</span>{current && <span className="sidebar-new-creative-shortcut" aria-hidden="true"><kbd>{modifier}</kbd><kbd>N</kbd></span>}
     </div>, document.body)}
   </>;
 }

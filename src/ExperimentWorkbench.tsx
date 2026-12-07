@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Background, BackgroundVariant, Handle, MiniMap, Position, ReactFlow, applyNodeChanges, type Node, type NodeProps, type NodeChange, type OnMove, type ReactFlowInstance } from '@xyflow/react';
-import { AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookOpen, Boxes, Check, CheckCheck, ChevronDown, ChevronRight, Clapperboard, Code2, Ellipsis, ExternalLink, FileText, Film, FlaskConical, GitBranch, GitFork as Github, Image, Layers, LayoutGrid, Link2, LoaderCircle, Map as MapIcon, Maximize2, Minus, Play, Plus, Save, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Workflow, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookOpen, Boxes, Check, CheckCheck, ChevronDown, ChevronRight, Clapperboard, Code2, Ellipsis, ExternalLink, FileText, Film, FlaskConical, GitBranch, GitFork as Github, Image, LayoutGrid, Link2, LoaderCircle, Map as MapIcon, Maximize2, Minus, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Workflow, X, XCircle } from 'lucide-react';
 import type { Project } from '../shared/domain';
 import { minimaxResolution } from '../shared/minimax-video';
 import { activeExperimentMethod, assetRoleLabels, assetRoles, emptyExperiment, normalizeExperimentGraph, experimentKindLabels, experimentRecipes, experimentStatusLabels, type AssetRole, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
@@ -432,7 +432,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const showNextMenu = (id: string, point: { x: number; y: number }) => {
     if (busy) return;
     const bounds = viewportElement.current?.getBoundingClientRect(); if (!bounds) return;
-    setNextMenu({ id, left: Math.max(8, Math.min(bounds.width - 256, point.x - bounds.left)), top: Math.max(8, Math.min(bounds.height - 340, point.y - bounds.top)) });
+    setNextMenu({ id, left: Math.max(8, Math.min(bounds.width - 256, point.x - bounds.left)), top: Math.max(8, Math.min(bounds.height - 180, point.y - bounds.top)) });
   };
   const nextFrom = async (id: string, kind: 'image' | 'video' | 'step') => {
     setNextMenu(null);
@@ -808,15 +808,16 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
             </>
           );
         })()}
-        {nextMenu && <div className="lab-next-menu" style={{ left: nextMenu.left, top: nextMenu.top }} role="region" aria-label="选择下一步"><header><strong>下一步做什么</strong><button type="button" aria-label="关闭下一步菜单" onClick={() => setNextMenu(null)}><X size={13} /></button></header>
-          <button type="button" disabled={busy} onClick={() => proposeFromNode(nextMenu.id)}><Sparkles size={17} /><span>发起新一轮路线提案<small>让 Agent 基于此产物探索多种往下做法</small></span></button>
-          <button type="button" disabled={busy || !models.some(model => model.kind === 'image') || graph.nodes.find(node => node.id === nextMenu.id)?.mediaType === 'video'} onClick={() => void nextFrom(nextMenu.id, 'image')}><Image size={17} /><span>继续创作图片<small>带入当前图片与输入关系</small></span></button>
-          <button type="button" disabled={busy || !models.some(model => model.kind === 'video')} onClick={() => void nextFrom(nextMenu.id, 'video')}><Film size={17} /><span>制作视频<small>创建视频步骤与结果占位</small></span></button>
-          <button type="button" disabled={busy} onClick={() => { const node = graph.nodes.find(item => item.id === nextMenu.id); const step = node?.kind === 'step' ? node : graph.nodes.find(item => item.kind === 'step' && node?.inputs.includes(item.id)); const recorded = graph.runs?.find(run => run.id === node?.runId); setNextMenu(null); if (step) void mutate(recorded ? { op: 'method', stepId: step.id, method: { ...structuredClone(recorded.method), id: crypto.randomUUID(), title: `v${(step.methods?.length || 0) + 1}` } } : { op: 'branch-method', stepId: step.id }).then(updated => { if (updated) { selectNode(step.id); setOverviewFocus(step.id); } }); else void nextFrom(nextMenu.id, 'step'); }}><GitBranch size={17} /><span>再生成一版<small>沿用这一轮输入，保留已有结果</small></span></button>
-          {!!graph.proposals?.length && <button type="button" disabled={busy} onClick={() => void backtrackProposalForNode(nextMenu.id)}><Workflow size={17} /><span>回溯路线提案<small>回到提案面板尝试其他未选做法</small></span></button>}
-          <button type="button" onClick={() => { const node = graph.nodes.find(item => item.id === nextMenu.id); const step = node?.kind === 'step' ? node : graph.nodes.find(item => item.kind === 'step' && node?.inputs.includes(item.id)); setPlanId(node?.planId || ''); setNextMenu(null); if (step) { selectNode(step.id); setDrawer('methods'); } else setDrawer('compare'); }}><Layers size={17} /><span>比较方案与结果<small>并排查看真实产物</small></span></button>
-          <details><summary>连接到已有步骤<ChevronDown size={12} /></summary><div>{graph.nodes.filter(node => node.kind === 'step' && node.id !== nextMenu.id).map(node => <button type="button" key={node.id} disabled={busy} onClick={() => void connectFrom(nextMenu.id, node.id).then(() => setNextMenu(null)).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。'))}><Link2 size={12} /><span>{node.title}</span></button>)}{!graph.nodes.some(node => node.kind === 'step' && node.id !== nextMenu.id) && <p>先添加一个制作步骤。</p>}</div></details>
-        </div>}
+        {nextMenu && (() => {
+          const targetNode = graph.nodes.find(item => item.id === nextMenu.id);
+          const editKind = targetNode?.mediaType === 'video'
+            ? (models.some(model => model.kind === 'video') ? 'video' : 'step')
+            : (models.some(model => model.kind === 'image') ? 'image' : 'step');
+          return <div className="lab-next-menu" style={{ left: nextMenu.left, top: nextMenu.top }} role="region" aria-label="选择操作"><header><strong>选择操作</strong><button type="button" aria-label="关闭操作菜单" onClick={() => setNextMenu(null)}><X size={13} /></button></header>
+            <button type="button" disabled={busy} onClick={() => { const node = graph.nodes.find(item => item.id === nextMenu.id); const step = node?.kind === 'step' ? node : graph.nodes.find(item => item.kind === 'step' && node?.inputs.includes(item.id)); const recorded = graph.runs?.find(run => run.id === node?.runId); setNextMenu(null); if (step) void mutate(recorded ? { op: 'method', stepId: step.id, method: { ...structuredClone(recorded.method), id: crypto.randomUUID(), title: `v${(step.methods?.length || 0) + 1}` } } : { op: 'branch-method', stepId: step.id }).then(updated => { if (updated) { selectNode(step.id); setOverviewFocus(step.id); } }); else void nextFrom(nextMenu.id, 'step'); }}><RotateCcw size={16} /><span>重新生成<small>沿用原输入再生成一版，保留当前结果</small></span></button>
+            <button type="button" disabled={busy} onClick={() => void nextFrom(nextMenu.id, editKind)}><Pencil size={16} /><span>编辑<small>基于当前结果继续修改或二次创作</small></span></button>
+          </div>;
+        })()}
         {!bracketMode && selected && composerOpen && !inspectorOpen && !drawer && <ExperimentCanvasComposer projectId={project.id} selected={selected} step={composerTarget} graph={graph} sources={sources} models={models} busy={busy || !!graph.runs?.some(run => run.stepId === composerTarget?.id && run.status === 'running')} dropped={droppedReference} mutate={mutate} onExecute={(id, updated) => requestStep(false, id, updated)} onDetails={() => { setInspectorOpen(true); setComposerOpen(false); }} onPreview={selected.url ? () => setPreview(selectedInstance || selected.id) : undefined} onPreviewReference={setPreview} onClose={() => setComposerOpen(false)} onNext={(id, kind) => void nextFrom(id, kind)} onUpload={uploadReference} onReplaceAsset={replaceAsset} onSelectArtifact={id => { selectNode(id); setSelectedInstance(''); }} onRepairQualityCheck={repairFromQualityCheck} onDirty={setMethodDirty} />}
         {!bracketMode && selected && !composerOpen && !inspectorOpen && <button type="button" className="lab-open-composer" onClick={() => setComposerOpen(true)}><Sparkles size={14} />打开创作面板</button>}
       </div>
