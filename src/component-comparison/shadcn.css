@@ -352,6 +352,25 @@
   background: var(--sh-bg);
 }
 
+/* Editorial borderless media tiles in shadcn kit: strip box chrome on photo-first cards/pressables inside grids */
+:is(.iui-grid, .iui-carousel-item) > [data-ui-kit="shadcn"] > :is(.iui-card:not(.is-soft):not(.iui-card-soft), .iui-pressable):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image, .iui-col:first-child > .iui-kit-slot:first-child > .iui-image, .iui-kit-slot:first-child > .iui-col > .iui-kit-slot:first-child > .iui-image)) {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:is(.iui-grid, .iui-carousel-item) > [data-ui-kit="shadcn"] > .iui-pressable:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image, .iui-col:first-child > .iui-kit-slot:first-child > .iui-image, .iui-kit-slot:first-child > .iui-col > .iui-kit-slot:first-child > .iui-image)):hover {
+  background: transparent;
+  border-color: transparent;
+}
+:is(.iui-grid, .iui-carousel-item) > [data-ui-kit="shadcn"] > .iui-pressable:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image, .iui-col:first-child > .iui-kit-slot:first-child > .iui-image, .iui-kit-slot:first-child > .iui-col > .iui-kit-slot:first-child > .iui-image))::after {
+  display: none;
+}
+:is(.iui-grid, .iui-carousel-item) > [data-ui-kit="shadcn"] > .iui-pressable.is-selected:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image, .iui-col:first-child > .iui-kit-slot:first-child > .iui-image, .iui-kit-slot:first-child > .iui-col > .iui-kit-slot:first-child > .iui-image)) .iui-image {
+  box-shadow: 0 0 0 2px var(--sh-primary);
+}
+
 /* Table (shadcn DataTable style) */
 [data-ui-kit="shadcn"] > .iui-table-wrap {
   border: 1px solid var(--sh-border);

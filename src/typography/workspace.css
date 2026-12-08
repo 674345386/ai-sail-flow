@@ -30,11 +30,11 @@
    the prose tokens as well as the surrounding conversation's font stack. */
 .app-shell .iua-generated {
   --iui-font: var(--sail-font-prose);
-  --iui-body-size: 16px;
+  --iui-body-size: 14px;
   --iui-body-leading: 1.5;
-  --iui-text-sm-size: 16px;
-  --iui-text-md-size: 16px;
-  --iui-prose-leading: 1.5;
+  --iui-text-sm-size: 13.5px;
+  --iui-text-md-size: 15.5px;
+  --iui-prose-leading: 1.6;
 }
 
 .app-shell .iua-generated .iui-card {

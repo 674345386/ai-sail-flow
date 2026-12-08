@@ -68,10 +68,14 @@ export function appendAgentWorkDetail(
     work.steps.push(step);
     if (work.steps.length > 100) work.steps.splice(1, work.steps.length - 100);
   }
-  const combined = `${step.detail || ''}${delta}`.replace(/\s+/g, ' ');
-  step.detail = combined.length > MAX_STEP_DETAIL_LENGTH
-    ? combined.slice(-MAX_STEP_DETAIL_LENGTH)
+  const previous = step.detail || '';
+  if (previous.length >= MAX_STEP_DETAIL_LENGTH) return false;
+  const combined = `${previous}${delta}`.replace(/\s+/g, ' ');
+  const next = combined.length > MAX_STEP_DETAIL_LENGTH
+    ? combined.slice(0, MAX_STEP_DETAIL_LENGTH)
     : combined;
+  if (next === previous) return false;
+  step.detail = next;
   return true;
 }
 

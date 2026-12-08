@@ -434,7 +434,7 @@ const workToolLabels: Record<string, string> = {
   discover_experiment_methods: '寻找创作方法', read_experiment_method: '阅读方法与运行条件',
   get_creative: '读取当前工作区', analyze_reference: '读取参考视频画面', save_reference_analysis: '保存场景表与分镜',
   save_video_production: '保存视频制作方案', build_video_storyboard: '生成制作故事板',
-  build_animatic_preview: '生成 Animatic 动态预演', inspect_artifact_quality: '抽帧执行 VLM 质检',
+  build_animatic_preview: '生成 Animatic 动态预演', inspect_artifact_quality: '执行 VLM 画面质检',
   compose_video: '拼接视频片段', ffmpeg_skill: '使用 FFmpeg Skill 处理成片',
   generate_image: '生成图片', generate_video: '生成视频', generate_minimax_video: '使用 MiniMax H3 生成视频',
   generate_first_last_frame_video: '生成首尾帧视频', generate_grid_video: '生成分镜视频',

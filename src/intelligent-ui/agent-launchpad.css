@@ -70,17 +70,14 @@
  * Fixed Dark Launchpad Layout (Matches Gemini Desktop / DeepSeek Harness)
  * ============================================================================ */
 .intelligent-agent .iua-workspace.is-launchpad .iua-conversation {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 20px 24px 88px;
-  background: var(
-    --launchpad-bg,
-    radial-gradient(680px 440px at 52% 56%, rgba(44, 52, 168, 0.56) 0%, rgba(28, 34, 118, 0.32) 38%, rgba(16, 19, 54, 0.12) 66%, transparent 84%),
-    radial-gradient(460px 300px at 58% 48%, rgba(74, 68, 212, 0.24) 0%, transparent 72%),
-    #0b0c0f
-  ) !important;
+  background: var(--launchpad-base, #070708) !important;
   color: rgba(255, 255, 255, 0.94);
   --iua-bg: #151722;
   --iua-raised: #1e2132;
@@ -580,7 +577,7 @@
 .iua-agent-presence-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   flex: none;
 }
 .iua-pane-toggle-btn {
@@ -588,19 +585,122 @@
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--iua-line);
-  border-radius: 999px;
-  background: var(--iua-raised);
-  color: var(--iua-text);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--iua-header-radius, 7px);
+  background: transparent;
+  color: var(--iua-muted);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease;
+  transition: background 140ms ease, color 140ms ease;
 }
 .iua-pane-toggle-btn:hover {
-  border-color: var(--iui-border-strong);
   background: var(--iui-hover);
+  color: var(--iua-text);
+}
+
+/* Launchpad Live Background Host + Docked Background Palette Drawer */
+.iua-launchpad-bg-host {
+  display: contents;
+}
+.iua-launchpad-bg-host > .lbg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--lbg-base);
+  pointer-events: none;
+  contain: strict;
+}
+.iua-launchpad-bg-host > .lbg-panel.is-docked {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  width: min(336px, 100vw);
+  max-height: none;
+  overflow: hidden;
+  pointer-events: auto;
+  color: #e9e8e4;
+  font: 12.5px/1.4 var(--sail-font-ui, "Sail Workspace Inter", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif);
+  background: rgb(18 18 20 / 92%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  border: 0;
+  border-left: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 0;
+  box-shadow: -12px 0 36px rgb(0 0 0 / 32%);
+}
+.iua-launchpad-bg-host > .lbg-panel.is-docked .lbg-body {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Light surface adaptation when 浅色流光 or light 氛围渐变 is selected */
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-conversation {
+  color: rgba(18, 20, 26, 0.92);
+  --iua-bg: rgba(255, 255, 255, 0.86);
+  --iua-raised: rgba(255, 255, 255, 0.94);
+  --iua-text: rgba(18, 20, 26, 0.92);
+  --iua-muted: rgba(18, 20, 26, 0.56);
+  --iua-line: rgba(18, 20, 26, 0.14);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-title {
+  color: rgba(18, 20, 26, 0.92);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer {
+  border-color: rgba(18, 20, 26, 0.12) !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer textarea {
+  color: rgba(18, 20, 26, 0.92);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer textarea::placeholder {
+  color: rgba(18, 20, 26, 0.44);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer-actions > .iua-composer-tool-btn,
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer-actions > .iua-attach-button,
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer .iua-model-picker > button {
+  color: rgba(18, 20, 26, 0.82);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer .iua-model-picker > button small {
+  color: rgba(18, 20, 26, 0.48);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-mode-toggle {
+  border-color: rgba(18, 20, 26, 0.12);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-mode-toggle button {
+  color: rgba(18, 20, 26, 0.56);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-mode-toggle button[aria-pressed="true"] {
+  background: rgba(18, 20, 26, 0.88);
+  color: #ffffff;
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-starter {
+  color: rgba(18, 20, 26, 0.84);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-starter svg {
+  color: rgba(18, 20, 26, 0.56);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-starter:hover {
+  background: rgba(18, 20, 26, 0.06);
+  color: #0f172a;
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-playground-btn {
+  border-color: rgba(18, 20, 26, 0.14);
+  background: rgba(255, 255, 255, 0.72);
+  color: rgba(18, 20, 26, 0.86);
+}
+.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-playground-btn:hover {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
 }
 
 /* Launchpad Top-Right Color Playground */

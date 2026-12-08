@@ -31,13 +31,14 @@ import { buildMixedRuntimeLibrary } from './component-comparison/shadcn-kit';
 import { comparisonChangeEvent, comparisonStorageKey, type ComparisonSelection } from './component-comparison/preferences';
 import { comparisonSamples } from './component-comparison/samples';
 import type { AgentThemeController } from './intelligent-ui/useAgentTheme';
+import { agentContrastColor } from './intelligent-ui/theme';
 import { AgentWorkSummary } from './intelligent-ui/AgentWorkSummary';
 import { AgentConversationText } from './intelligent-ui/AgentConversationText';
 import { AgentChatDeliverables } from './intelligent-ui/AgentChatDeliverables';
 import { AgentAdaptationControl } from './intelligent-ui/AgentAdaptationControl';
 import { AgentPresentationControl } from './intelligent-ui/AgentPresentationControl';
 import { AgentMentionPopover, type AgentMentionPopoverHandle } from './intelligent-ui/AgentMentionPopover';
-import { LaunchpadColorPlayground, launchpadCssVars, readLaunchpadPalette, writeLaunchpadPalette, type LaunchpadPalette } from './intelligent-ui/LaunchpadColorPlayground';
+import { LaunchpadColorPlayground } from './intelligent-ui/LaunchpadColorPlayground';
 import { SandboxedHtml } from './intelligent-ui/components/html-view';
 import { AgentArtifacts, AgentArtifactIcon, AgentArtifactPreview, AgentTaskAssets, collectAgentArtifacts, type AgentArtifact } from './intelligent-ui/AgentArtifacts';
 import { useAgentWorkspaceSplit } from './intelligent-ui/useAgentWorkspaceSplit';
@@ -285,23 +286,20 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const [rightPaneOpen, setRightPaneOpen] = useState<boolean>(() => sessionMode === 'task');
   const isLaunchpad = historyLoaded && !historyError && messages.length === 0 && !running;
   const isSingleColumn = isLaunchpad || (sessionMode === 'chat' && !rightPaneOpen && !taskAssetsOpen);
-  const [launchpadPalette, setLaunchpadPalette] = useState<LaunchpadPalette>(() => readLaunchpadPalette());
-  const updateLaunchpadPalette = useCallback((next: LaunchpadPalette) => {
-    setLaunchpadPalette(next);
-    writeLaunchpadPalette(next);
-  }, []);
+  const [launchpadBaseColor, setLaunchpadBaseColor] = useState('#070708');
+  const launchpadIsLight = agentContrastColor(launchpadBaseColor) === '#000000';
   useEffect(() => {
-    onLaunchpadChange?.(isLaunchpad);
+    onLaunchpadChange?.(isLaunchpad && !launchpadIsLight);
     return () => { onLaunchpadChange?.(false); };
-  }, [isLaunchpad, onLaunchpadChange]);
+  }, [isLaunchpad, launchpadIsLight, onLaunchpadChange]);
   useEffect(() => {
     if (!isLaunchpad) {
       document.documentElement.style.removeProperty('--launchpad-base');
       return;
     }
-    document.documentElement.style.setProperty('--launchpad-base', launchpadPalette.base);
+    document.documentElement.style.setProperty('--launchpad-base', launchpadBaseColor);
     return () => { document.documentElement.style.removeProperty('--launchpad-base'); };
-  }, [isLaunchpad, launchpadPalette.base]);
+  }, [isLaunchpad, launchpadBaseColor]);
   const [mountedSkills, setMountedSkills] = useState<SkillAssetSummary[]>([]);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionFilter, setMentionFilter] = useState<'all' | 'skills'>('all');
@@ -767,14 +765,14 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const agentLogoBackground = localBloub.color === 'creme' ? undefined : '#fff';
   const conversationError = error || agent.error || '';
   return <section className="intelligent-agent" aria-label="Open Intelligent UI 创作工作区">
-    <div className={`iua-workspace${split.resizing ? ' is-resizing' : ''}${isLaunchpad ? ' is-launchpad' : ''}${isSingleColumn ? ' is-single-column' : ''}`} data-session-mode={sessionMode} ref={split.workspace} style={split.style}>
-      <div className="iua-conversation intelligent-ui-surface" {...(isLaunchpad ? { style: launchpadCssVars(launchpadPalette) as CSSProperties } : chatRegion)} data-composer-background={isLaunchpad ? undefined : composerRegion['data-region-background']} ref={split.conversation} id="iua-conversation">
+    <div className={`iua-workspace${split.resizing ? ' is-resizing' : ''}${isLaunchpad ? ' is-launchpad' : ''}${isSingleColumn ? ' is-single-column' : ''}`} data-session-mode={sessionMode} data-launchpad-surface={isLaunchpad ? (launchpadIsLight ? 'light' : 'dark') : undefined} ref={split.workspace} style={split.style}>
+      <div className="iua-conversation intelligent-ui-surface" {...(isLaunchpad ? { style: { '--launchpad-base': launchpadBaseColor } as CSSProperties } : chatRegion)} data-composer-background={isLaunchpad ? undefined : composerRegion['data-region-background']} ref={split.conversation} id="iua-conversation">
         <div className="iua-chat-backdrop" aria-hidden="true" />
-        {isLaunchpad && <LaunchpadColorPlayground palette={launchpadPalette} onChange={updateLaunchpadPalette} />}
+        {isLaunchpad && <LaunchpadColorPlayground onBaseColorChange={setLaunchpadBaseColor} />}
         <header className="iua-agent-presence" aria-label={sessionMode === 'chat' && !mediaTask ? 'AI 助手动态状态' : '创作 Agent 动态状态'}>
-          <div className="iua-agent-presence-main">
+          <div className="iua-agent-presence-main" title={bloubStatus.detail}>
             <BloubAvatar
-              size={42}
+              size={26}
               shape={localBloub.shape}
               color={localBloub.color}
               expression={localBloub.expression}
@@ -785,12 +783,9 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               followPointer
               label={`${sessionMode === 'chat' && !mediaTask ? 'AI 助手' : '创作 Agent'}：${bloubStatus.label}`}
             />
-            <div className="iua-agent-presence-copy">
-              <div className="iua-agent-presence-title">
-                <strong>{sessionMode === 'chat' && !mediaTask ? 'AI 助手' : '创作 Agent'}</strong>
-                <span className={`iua-bloub-pill is-${bloubStatus.tone}`}>{bloubStatus.label}</span>
-              </div>
-              <p className="iua-bloub-detail" title={bloubStatus.detail}>{bloubStatus.detail}</p>
+            <div className="iua-agent-presence-title">
+              <strong>{sessionMode === 'chat' && !mediaTask ? 'AI 助手' : '创作 Agent'}</strong>
+              <span className={`iua-bloub-pill is-${bloubStatus.tone}`}>{bloubStatus.label}</span>
             </div>
           </div>
           <div className="iua-agent-presence-actions">
@@ -821,7 +816,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               title="自定义形状、颜色与默认神态"
               onClick={() => { setBloubOpen(open => !open); setPreferencesOpen(false); setModelMenu(false); }}
             >
-              <Sparkles size={13} aria-hidden="true" />
+              <Sparkles size={14} aria-hidden="true" />
               <span>形象</span>
             </button>
           </div>
@@ -960,7 +955,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       </div>
       <div className="iua-resizer intelligent-ui-surface" data-theme={chatRegion['data-theme']} data-region-background={chatRegion['data-region-background']} style={chatRegion.style} role="separator" aria-label="调整对话与工作区宽度" aria-orientation="vertical" aria-controls="iua-conversation" aria-valuemin={split.bounds.minimum} aria-valuemax={split.bounds.maximum} aria-valuenow={split.bounds.width} aria-valuetext={`对话区宽度 ${split.bounds.width} 像素`} title="左右拖拽调整宽度，双击恢复默认" tabIndex={0} {...split.separator} />
       <div className="iua-output intelligent-ui-surface" {...outputRegion} ref={output}>
-        <header className="iua-output-toolbar"><button type="button" className="iua-icon-button iua-summary-toggle" ref={summaryToggle} title="产物列表" aria-label={summaryOpen ? '收起产物' : '展开产物'} aria-expanded={!taskAssetsOpen && summaryOpen} aria-controls="iua-artifact-summary" onClick={() => { closeTaskAssets.current(); setSummaryOpen(open => !open); }}><ListFilter size={19} aria-hidden="true" /></button>
+        <header className="iua-output-toolbar"><button type="button" className="iua-icon-button iua-summary-toggle" ref={summaryToggle} title="产物列表" aria-label={summaryOpen ? '收起产物' : '展开产物'} aria-expanded={!taskAssetsOpen && summaryOpen} aria-controls="iua-artifact-summary" onClick={() => { closeTaskAssets.current(); setSummaryOpen(open => !open); }}><ListFilter size={16} aria-hidden="true" /></button>
           <div className="iua-workspace-views" role="group" aria-label="核心工作区视图">{coreTabs.map((tab, index) => {
             const Icon = tab.icon;
             const active = !taskAssetsOpen && rightView === tab.id;
@@ -975,9 +970,9 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             return <div className={`${active ? 'active' : ''}${isPreview ? ' is-preview' : ''}`} key={tab}><button type="button" className="iua-tab-title" aria-pressed={active} title={isPreview ? `${title}（预览标签 · 双击或点图钉固定）` : title} onClick={() => activate(tab)} onDoubleClick={() => pinTab(tab)}>{artifact && <AgentArtifactIcon kind={artifact.kind} />}<span>{title}</span></button>{isPreview && <button type="button" className="iua-tab-pin" aria-label={`固定${title}`} title="固定标签（不再被下次预览替换）" onClick={() => pinTab(tab)}><Pin size={12} aria-hidden="true" /></button>}<button type="button" className="iua-tab-close" aria-label={`关闭${title}`} title="关闭标签 (Alt+W)" onClick={() => closeTab(tab)}><X size={14} /></button></div>;
           })}</nav>
           <div className="iua-tab-actions" ref={tabMenuContainer}>
-            {openArtifactTabs.length > 0 && <button type="button" className="iua-icon-button iua-tabs-clear" aria-label="关闭所有产物标签" title={`关闭所有产物标签 (${openArtifactTabs.length})`} onClick={closeAllArtifactTabs}><ListX size={16} aria-hidden="true" /></button>}
+            {openArtifactTabs.length > 0 && <button type="button" className="iua-icon-button iua-tabs-clear" aria-label="关闭所有产物标签" title={`关闭所有产物标签 (${openArtifactTabs.length})`} onClick={closeAllArtifactTabs}><ListX size={15} aria-hidden="true" /></button>}
             <div className="iua-tab-add">
-              <button type="button" className="iua-icon-button" aria-label="更多标签页操作" aria-expanded={tabMenu} onClick={() => setTabMenu(open => !open)}><Plus size={19} /></button>
+              <button type="button" className="iua-icon-button" aria-label="更多标签页操作" aria-expanded={tabMenu} onClick={() => setTabMenu(open => !open)}><Plus size={16} /></button>
               {tabMenu && <div className="iua-menu">
                 {sceneTableArtifact && <button type="button" onClick={() => openArtifact(sceneTableArtifact, true)}>{sceneTableArtifact.title}</button>}
                 {productionPlanArtifact && <button type="button" onClick={() => openArtifact(productionPlanArtifact, true)}>{productionPlanArtifact.title}</button>}

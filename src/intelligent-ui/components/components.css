@@ -247,14 +247,15 @@
 
 /* Media and data */
 .iui-image { position: relative; display: grid; place-items: center; width: 100%; min-width: 0; overflow: hidden; background: var(--iui-photo-empty); }
+.iui-image::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iui-ink) 7%, transparent); pointer-events: none; z-index: 1; }
 .iui-image:not(.is-loaded)::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--iui-canvas) 55%, transparent) 50%, transparent 70%) 0 0 / 220% 100%; animation: iui-shimmer 1.4s linear infinite; }
 .iui-image:has(.iui-image-empty)::before { display: none; }
 @keyframes iui-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
-.iui-image > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s ease; }
+.iui-image > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s ease, transform 320ms cubic-bezier(.22, 1, .36, 1); }
 .iui-image.is-contain > img { object-fit: contain; }
 .iui-image.is-loaded > img { opacity: 1; }
 .iui-image-link { position: absolute; inset: 0; display: block; border-radius: inherit; }
-.iui-image-link > img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s ease; }
+.iui-image-link > img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s ease, transform 320ms cubic-bezier(.22, 1, .36, 1); }
 .iui-image.is-contain .iui-image-link > img { object-fit: contain; }
 .iui-image.is-loaded .iui-image-link > img { opacity: 1; }
 .iui-image-error { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; color: var(--iui-muted); font-size: 12px; text-align: center; }
@@ -393,12 +394,120 @@
 .iui-flow > .iui-title + :is(.iui-text, .iui-caption, .iui-row:has(> .iui-badge)) { margin-top: var(--iui-space-inner); }
 .iui-flow > .iui-caption + .iui-title { margin-top: var(--iui-space-tight); }
 
+/* Mirror .iui-flow spacing when children are wrapped in display:contents .iui-kit-slot
+   (margins on display:contents elements are ignored, so apply them to the slot's box). */
+.iui-flow > .iui-kit-slot + .iui-kit-slot > :first-child { margin-top: var(--iui-space-section); }
+.iui-flow > .iui-kit-slot:has(> .iui-title) + .iui-kit-slot > :first-child { margin-top: var(--iui-space-group); }
+:is(.iui-flow .iui-flow, .iui-card.iui-flow) > .iui-kit-slot + .iui-kit-slot > :first-child { margin-top: var(--iui-space-group); }
+.iui-flow > .iui-kit-slot:has(> .iui-text) + .iui-kit-slot:has(> .iui-text) > :first-child { margin-top: var(--iui-space-group); }
+.iui-flow > .iui-kit-slot:has(> .iui-title) + .iui-kit-slot:is(:has(> .iui-text), :has(> .iui-caption), :has(> .iui-row:has(.iui-badge)), :has(> .iui-row:has([data-slot="badge"]))) > :first-child { margin-top: var(--iui-space-inner); }
+.iui-flow > .iui-kit-slot:has(> .iui-caption) + .iui-kit-slot:has(> .iui-title) > :first-child { margin-top: var(--iui-space-tight); }
+
 /* Inside a card or a grid cell, titles are card-sized (18/24) and body text is 15/22. */
 :is(.iui-card, .iui-grid > .iui-flow, .iui-carousel-item > .iui-flow) > :is(.iui-title-lg, .iui-title-xl, .iui-title-2xl, .iui-title-3xl) { font-size: 18px; line-height: 24px; letter-spacing: -0.3px; }
 :is(.iui-card, .iui-grid > .iui-flow, .iui-carousel-item > .iui-flow) > .iui-text:not(.iui-text-xs, .iui-text-sm, .iui-text-lg, .iui-text-xl) { font-size: 15px; line-height: 22px; }
 
+/* Editorial borderless media grid (方案 1): photo-first cards inside a Grid or
+   Carousel drop the heavy 20px box frame, let the image bleed full-column with a
+   crisp 10px radius, and establish clear title / muted-summary / quiet-meta hierarchy. */
+.iui-grid:has(.iui-image) {
+  row-gap: 28px !important;
+  column-gap: 20px !important;
+}
+:is(.iui-grid, .iui-carousel-item) > .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+:is(.iui-grid, .iui-carousel-item) > .iui-kit-slot > .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+:is(.iui-grid, .iui-carousel-item) > .iui-kit-slot > [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  gap: 0;
+}
+:is(.iui-grid, .iui-carousel-item) > .iui-kit-slot > [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)) > [data-slot="card-content"] {
+  padding: 0;
+  gap: 6px;
+}
+:is(.iui-grid, .iui-carousel-item) > :is(.iui-card:not(.iui-card-soft), .iui-col, .iui-pressable):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+:is(.iui-grid, .iui-carousel-item) > .iui-kit-slot > :is(.iui-card:not(.iui-card-soft), .iui-col, .iui-pressable):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+:is(.iui-grid, .iui-carousel-item) > .iui-kit-slot > [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)) {
+  --iui-editorial-tile: 1;
+}
+:is(.iui-grid, .iui-carousel-item) > :is(.iui-card:not(.iui-card-soft), .iui-col, .iui-pressable):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)) > :is(* + *, .iui-kit-slot + .iui-kit-slot > :first-child),
+:is(.iui-grid, .iui-carousel-item) > .iui-kit-slot > :is(.iui-card:not(.iui-card-soft), .iui-col, .iui-pressable):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)) > :is(* + *, .iui-kit-slot + .iui-kit-slot > :first-child) {
+  margin-top: 6px;
+}
+:is(.iui-grid, .iui-carousel-item) :is(
+  .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-col:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-pressable:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image))
+) .iui-image {
+  border-radius: 10px !important;
+  margin-bottom: 4px;
+}
+:is(.iui-grid, .iui-carousel-item) :is(
+  .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-col:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-pressable:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image))
+):hover .iui-image img {
+  transform: scale(1.035);
+}
+:is(.iui-grid, .iui-carousel-item) :is(
+  .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-col:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-pressable:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image))
+) .iui-title {
+  font-size: 15.5px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--iui-ink);
+}
+:is(.iui-grid, .iui-carousel-item) :is(
+  .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-col:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-pressable:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image))
+) .iui-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--iui-muted);
+}
+:is(.iui-grid, .iui-carousel-item) :is(
+  .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-col:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-pressable:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image))
+) :is(.iui-badge, [data-slot="badge"]) {
+  min-height: 20px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border-color: transparent;
+  background: var(--iui-surface);
+  color: var(--iui-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+:is(.iui-grid, .iui-carousel-item) :is(
+  .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  [data-slot="card"]:has(> [data-slot="card-content"] > :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-col:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
+  .iui-pressable:has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image))
+) .iui-row {
+  gap: 6px;
+}
+
 /* Media row: a photo beside text. The photo is a fixed 4:3, a third of the row
    (120-200px), 16px from text that starts at the photo's top edge. */
-.iui-row:has(> :is(.iui-image, .iui-box:has(> .iui-image:only-child))) { align-items: flex-start !important; gap: var(--iui-space-group-lg) !important; }
-.iui-row > :is(.iui-image, .iui-box:has(> .iui-image:only-child)) { flex: none !important; width: clamp(120px, 33%, 200px) !important; }
-.iui-row > .iui-box:has(> .iui-image:only-child) > .iui-image, .iui-row > .iui-image { aspect-ratio: 4 / 3 !important; height: auto !important; }
+.iui-row:has(> :is(.iui-image, .iui-box:has(> .iui-image:only-child), .iui-kit-slot:has(> .iui-image), .iui-kit-slot:has(> .iui-box:has(> :is(.iui-image:only-child, .iui-kit-slot:only-child > .iui-image))))) { align-items: flex-start !important; gap: var(--iui-space-group-lg) !important; }
+.iui-row > :is(.iui-image, .iui-box:has(> .iui-image:only-child)),
+.iui-row > .iui-kit-slot > :is(.iui-image, .iui-box:has(> :is(.iui-image:only-child, .iui-kit-slot:only-child > .iui-image))) { flex: none !important; width: clamp(120px, 33%, 200px) !important; }
+.iui-row > .iui-box:has(> .iui-image:only-child) > .iui-image,
+.iui-row > .iui-image,
+.iui-row > .iui-kit-slot > .iui-box:has(> :is(.iui-image:only-child, .iui-kit-slot:only-child > .iui-image)) .iui-image,
+.iui-row > .iui-kit-slot > .iui-image { aspect-ratio: 4 / 3 !important; height: auto !important; }

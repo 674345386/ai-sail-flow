@@ -10,6 +10,9 @@ const UUID_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const SHORT_ID_PATTERN = /\b(?:stepId|videoId|audioId|projectId|itemId|proposalId|routeId)\s*[:=]?\s*[\w.-]+/gi;
 const CJK_PATTERN = /[\u4e00-\u9fff]/g;
 const RAW_SLUG_PATTERN = /^[a-z0-9_.:/-]+$/i;
+const OPENUI_OR_CODE_PATTERN = /(?:```|^\s*[{[]|\b(?:root|const|let|var|function|return)\s*=|\b(?:Col|Row|Card|Grid|Badge|Title|Text|Button|Table|Chart|Map|MapMarker|Slider|Pressable|SearchImage|Icon|Spacer|Box|Carousel|Form|RadioGroup|SegmentedControl|HtmlView|Svg|Caption|IconButton|Popover|Flashcard|Timer|Celebration|Pronunciation|Quote)\s*\(|\$[a-z_]\w*\s*=|@[A-Z][a-zA-Z]+\s*\(|\b(?:openui|viewBox|gap tier|className)\b|[a-zA-Z_$][\w$]*\s*=\s*[A-Z][\w]*\s*\()/i;
+const CODE_PUNCTUATION_PATTERN = /[{}[\]()=$@`]/;
+const STARTS_WITH_CJK_PATTERN = /^[“"（(【\[]?[\u4e00-\u9fff]/;
 
 const EXPERIMENT_ACTION_HEADLINES: Record<string, { zh: string; en: string }> = {
   'propose-routes': { zh: '规划并更新探索路线提案', en: 'Planning exploration routes' },
@@ -123,12 +126,21 @@ function extractReadableClause(text: string, maxLength: number) {
 }
 
 function summarizeThinkHeadline(detail: string | undefined, english: boolean) {
-  const cleaned = sanitizeInlineNoise(detail || '');
+  const raw = (detail || '').trim();
+  const cleaned = sanitizeInlineNoise(raw);
   if (!cleaned) return english ? 'Analyzing the request and context' : '分析当前需求与上下文';
 
-  const cjkCount = (cleaned.match(CJK_PATTERN) || []).length;
-  if (!english && cjkCount >= 4 && !/^\s*[{[]/.test(cleaned)) {
-    return extractReadableClause(cleaned, 32);
+  if (OPENUI_OR_CODE_PATTERN.test(raw)) {
+    return english ? 'Designing interactive UI layout' : '构思交互界面与组件布局';
+  }
+
+  if (!english && !CODE_PUNCTUATION_PATTERN.test(cleaned)) {
+    const clause = extractReadableClause(cleaned, 32);
+    const nonSpaceLen = clause.replace(/\s+/g, '').length;
+    const cjkInClause = (clause.match(CJK_PATTERN) || []).length;
+    if (STARTS_WITH_CJK_PATTERN.test(clause) && cjkInClause >= 6 && nonSpaceLen > 0 && cjkInClause / nonSpaceLen >= 0.5) {
+      return clause;
+    }
   }
 
   if (/blocked|doesn'?t match|mismatch|not selected|needs-setup|env check|fallback/i.test(cleaned)) {
@@ -158,8 +170,17 @@ function summarizeThinkHeadline(detail: string | undefined, english: boolean) {
   if (/quality|inspect|verify|check|review/i.test(cleaned)) {
     return english ? 'Inspecting generated outputs and quality' : '核验阶段产物与画面质量';
   }
+  if (/\b(?:openui|component|interactive|layout|widget|card|checklist|dashboard|chart|map)\b|组件|页面|交互|卡片/i.test(cleaned)) {
+    return english ? 'Designing interactive UI layout' : '构思交互界面与组件布局';
+  }
+  if (/\b(?:browse|web\s*search|look\s*up|verify|citation|source)\b|查询资料|检索|核验/i.test(cleaned)) {
+    return english ? 'Evaluating information lookup needs' : '梳理需要核验的参考信息';
+  }
+  if (/\b(?:markdown|summary|concise|answer|write|outline|structure|section)\b|结论|总结|梳理|大纲/i.test(cleaned)) {
+    return english ? 'Structuring the response and key points' : '梳理回答结构与核心要点';
+  }
 
-  if (english && !/^(User:|Step added\.|Now call\b)/i.test(cleaned)) {
+  if (english && !/^(User:|The user asks|Step added\.|Now call\b)/i.test(cleaned) && !CODE_PUNCTUATION_PATTERN.test(cleaned)) {
     return extractReadableClause(cleaned, 56);
   }
   return english ? 'Reasoning through the next execution step' : '推导当前上下文与下一步执行策略';

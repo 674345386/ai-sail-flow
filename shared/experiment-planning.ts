@@ -4,9 +4,9 @@ import type { ExperimentGraph, ExperimentMethod, ExperimentNode, ExperimentPlan 
 const id = z.string().regex(/^[\w-]{1,100}$/);
 const text = (max: number) => z.string().trim().min(1).max(max);
 export const experimentLevels = [
-  { level: 0, name: '轻度', title: '快速探索', description: '快速对比 2–3 条差异化路线，自动选定推荐方案并直接执行。', candidateLimit: 3, maxRoutes: 1 },
-  { level: 1, name: '标准', title: '对比探索', description: '比较不同做法、提示词和素材，由你选择路线后再执行。', candidateLimit: 8, maxRoutes: 4 },
-  { level: 3, name: '深度', title: '深入研究', description: '查阅相关 Skill、开源项目与专业方法，系统深入研究路线。', candidateLimit: 12, maxRoutes: 6 },
+  { level: 0, name: '轻度', title: '快速探索', description: '在成熟工具链内对比 2–3 个关键变量，自动选定推荐路线直接执行。', candidateLimit: 3, maxRoutes: 1 },
+  { level: 1, name: '标准', title: '对比探索', description: '从不同思路、模型与素材提出差异化路线，由你选择后平行对照。', candidateLimit: 8, maxRoutes: 4 },
+  { level: 3, name: '深度', title: '前沿研究', description: '立标尺、跨范式调研与低成本探针先行，产出后独立质检归因并沉淀配方。', candidateLimit: 12, maxRoutes: 6 },
 ] as const;
 // Keep persisted research ID 3; the retired experiment ID 2 aliases exploration.
 export function experimentLevel(level: number) {

@@ -138,15 +138,15 @@ export const ShadcnBadgeComponent = defineComponent({
   description: BaseBadge.description,
   component: ({ props }) => {
     const toneClass = props.color === 'success'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300'
+      ? 'border-emerald-200/70 bg-emerald-50/75 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300'
       : props.color === 'warning'
-        ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
+        ? 'border-amber-200/70 bg-amber-50/75 text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
         : props.color === 'info'
-          ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300'
+          ? 'border-border/70 bg-muted/70 text-foreground/80'
           : props.color === 'purple'
-            ? 'border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900 dark:bg-purple-950/60 dark:text-purple-300'
+            ? 'border-purple-200/70 bg-purple-50/70 text-purple-700 dark:border-purple-900 dark:bg-purple-950/60 dark:text-purple-300'
             : props.color === 'pink'
-              ? 'border-pink-200 bg-pink-50 text-pink-700 dark:border-pink-900 dark:bg-pink-950/60 dark:text-pink-300'
+              ? 'border-pink-200/70 bg-pink-50/70 text-pink-700 dark:border-pink-900 dark:bg-pink-950/60 dark:text-pink-300'
               : undefined;
     const variant = props.color === 'danger' ? 'destructive' : props.color === 'neutral' || !props.color ? 'secondary' : 'outline';
     return (
@@ -350,7 +350,7 @@ export const ShadcnRadioGroupComponent = defineComponent({
                 htmlFor={itemId}
                 className={
                   isPills
-                    ? `inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition-colors ${selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background hover:bg-muted'}`
+                    ? `inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px] transition-colors ${selected ? 'border-primary bg-primary text-primary-foreground' : 'border-transparent bg-muted/65 text-muted-foreground hover:bg-muted hover:text-foreground'}`
                     : isCards
                       ? `flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-sm transition-colors ${selected ? 'border-primary bg-muted/40' : 'border-border bg-card hover:bg-muted/40'}`
                       : 'flex cursor-pointer items-center gap-2.5 text-sm'
