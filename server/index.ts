@@ -34,6 +34,7 @@ import { agentThemeDefaultsSchema } from '../shared/agent-theme';
 import { summarizeAgentActivity, type AgentActivities } from '../shared/agent-activity';
 import { AGENT_FAILURE_MESSAGE, publicAgentState } from '../shared/intelligent-ui';
 import type { WorkspaceUpdate } from '../shared/workspace-updates';
+import { orcaBakeoffRequestSchema, orcaRuntimeReportSchema, publishCodingPreviewInput } from '../shared/orca';
 
 const root = resolveProjectRoot(import.meta.url);
 try { process.loadEnvFile(path.join(root, '.env')); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
@@ -60,7 +61,7 @@ const { ffmpegSkillAvailable, ffmpegSkillSource, renderFFmpegSkill } = await imp
 const { composeSelectedVideo, productionImages, productionSceneImage, productionScopeImages, saveVideoProductionPlan, startProductionVideo } = await import('./video-production');
 const { buildProductionStoryboard } = await import('./storyboard-grid');
 const { agentProvider, creativeAgentEnabled: agentEnabled } = await import('./agent-provider');
-const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentInputError, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment, prewarmAgentClient } = await import('./creative-agent');
+const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentInputError, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, getAgentOrcaOverview, publishAgentCodingPreview, reportAgentCodingRuntimeErrors, rerunAgentCodingJudge, adoptAgentCodingRun, launchAgentOrcaBakeoff, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment, prewarmAgentClient } = await import('./creative-agent');
 const { programmaticEnabled, experimentWorkspace, publishExperimentFile, publishExperimentFileInput } = await import('./experiment-runtime');
 const { registerSkillInternalRoutes, registerSkillExperimentRoutes, registerSkillAssetRoutes, applyInitialSkills, prepareSkillSelections, verifySkillAsset } = await import('./skill-asset-routes');
 const { officialJobFor, getSkillAsset, visibleSkillMedia } = await import('./skill-assets');
@@ -361,6 +362,26 @@ app.post('/api/agent-internal/:id/intelligent-ui', (req, res) => {
   if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
   const { title, source } = z.object({ title: z.string().trim().min(1).max(100), source: z.string().min(1).max(120000) }).parse(req.body);
   res.json(showAgentIntelligentUI(p.id, title, source));
+});
+app.get('/api/agent-internal/:id/orca', (req, res) => {
+  const p = record(req);
+  res.json(getAgentOrcaOverview(p.id));
+});
+app.post('/api/agent-internal/:id/orca/preview', async (req, res, next) => {
+  try {
+    const p = record(req);
+    if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+    const input = publishCodingPreviewInput.parse(req.body);
+    res.json(await publishAgentCodingPreview(p.id, input));
+  } catch (error) { next(error); }
+});
+app.post('/api/agent-internal/:id/orca/judge', async (req, res, next) => {
+  try {
+    const p = record(req);
+    if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+    const { runId } = z.object({ runId: z.string().trim().min(1).max(100) }).parse(req.body);
+    res.json(await rerunAgentCodingJudge(p.id, runId));
+  } catch (error) { next(error); }
 });
 app.post('/api/agent-internal/:id/web-fetch', async (req, res, next) => {
   try {
@@ -790,6 +811,46 @@ registerExperimentRoutes('/api/projects/:id/agent');
 app.get('/api/projects/:id/agent/models', async (req, res) => {
   res.json(await listAgentModels(String(req.params.id)));
 });
+app.get('/api/projects/:id/agent/orca', (req, res) => {
+  const p = record(req);
+  res.json(getAgentOrcaOverview(p.id));
+});
+app.post('/api/projects/:id/agent/orca/preview', async (req, res, next) => {
+  try {
+    const p = record(req);
+    if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+    const input = publishCodingPreviewInput.parse(req.body);
+    res.json(await publishAgentCodingPreview(p.id, input));
+  } catch (error) { next(error); }
+});
+app.post('/api/projects/:id/agent/orca/bakeoff', async (req, res, next) => {
+  try {
+    const p = record(req);
+    if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+    const input = orcaBakeoffRequestSchema.parse(req.body);
+    res.status(202).json(await launchAgentOrcaBakeoff(p.id, input));
+  } catch (error) { next(error); }
+});
+app.post('/api/projects/:id/agent/orca/runs/:runId/runtime-errors', async (req, res, next) => {
+  try {
+    const p = record(req);
+    const { errors } = orcaRuntimeReportSchema.parse(req.body);
+    res.json(await reportAgentCodingRuntimeErrors(p.id, String(req.params.runId), errors));
+  } catch (error) { next(error); }
+});
+app.post('/api/projects/:id/agent/orca/runs/:runId/judge', async (req, res, next) => {
+  try {
+    const p = record(req);
+    res.json(await rerunAgentCodingJudge(p.id, String(req.params.runId)));
+  } catch (error) { next(error); }
+});
+app.post('/api/projects/:id/agent/orca/runs/:runId/adopt', async (req, res, next) => {
+  try {
+    const p = record(req);
+    if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+    res.json(await adoptAgentCodingRun(p.id, String(req.params.runId)));
+  } catch (error) { next(error); }
+});
 app.post('/api/projects/:id/agent/intelligent-tool', async (req, res, next) => {
   try {
     const p = record(req);
@@ -807,6 +868,7 @@ app.post('/api/projects/:id/agent/intelligent-tool', async (req, res, next) => {
     const routes: Record<string, string> = {
       discover_experiment_methods: '/experiment/methods/search', read_experiment_method: '/experiment/methods/read',
       get_creative: '', fetch_webpage: '/web-fetch', show_intelligent_ui: '/intelligent-ui', show_canvas_component: '/canvas-components',
+      publish_coding_preview: '/orca/preview', run_coding_judge: '/orca/judge',
       generate_image: '/images', generate_video: '/videos', generate_first_last_frame_video: '/videos/first-last-frame', generate_minimax_video: '/videos/minimax',
       save_video_production: '/production', build_video_storyboard: '/production/storyboards', compose_video: '/production/compose', ffmpeg_skill: '/production/ffmpeg',
       recover_video: `/videos/${encodeURIComponent(String(args.videoId || ''))}/recover`,

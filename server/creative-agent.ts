@@ -27,6 +27,8 @@ import { syncExperimentSources } from './experiment-workbench';
 import { experimentWorkspace } from './experiment-runtime';
 import { officialJobFor } from './skill-assets';
 import { finishLangfuseTrace, recordLangfuseAssistantEnd, recordLangfuseAssistantStart, recordLangfuseToolEnd, recordLangfuseToolStart, startLangfuseTrace } from './langfuse';
+import type { OrcaBakeoffRequest, PublishCodingPreviewInput } from '../shared/orca';
+import { adoptCodingRun, getOrcaOverview, launchOrcaBakeoff, publishCodingPreview, reportCodingRuntimeErrors, rerunCodingJudge } from './orca/orchestrator';
 
 export type { AgentMessage } from '../shared/agent-message';
 export type { AgentState } from '../shared/intelligent-ui';
@@ -182,6 +184,29 @@ export function showAgentIntelligentUI(id: string, title: string, source: string
   state.intelligentPanel = { id: randomUUID(), title: title.trim().slice(0, 100) || 'Agent 界面', source, createdAt: new Date().toISOString() };
   save(id);
   return { id: state.intelligentPanel.id, title: state.intelligentPanel.title };
+}
+export function getAgentOrcaOverview(id: string) {
+  return getOrcaOverview(getAgentState(id));
+}
+export async function publishAgentCodingPreview(id: string, input: PublishCodingPreviewInput) {
+  const state = getAgentState(id);
+  return publishCodingPreview(id, state, input, () => save(id));
+}
+export async function reportAgentCodingRuntimeErrors(id: string, runId: string, runtimeErrors: string[]) {
+  const state = getAgentState(id);
+  return reportCodingRuntimeErrors(id, state, runId, runtimeErrors, () => save(id));
+}
+export async function rerunAgentCodingJudge(id: string, runId: string) {
+  const state = getAgentState(id);
+  return rerunCodingJudge(id, state, runId, () => save(id));
+}
+export async function adoptAgentCodingRun(id: string, runId: string) {
+  const state = getAgentState(id);
+  return adoptCodingRun(id, state, runId, () => save(id));
+}
+export async function launchAgentOrcaBakeoff(id: string, request: OrcaBakeoffRequest) {
+  const state = getAgentState(id);
+  return launchOrcaBakeoff(id, state, request, () => save(id));
 }
 export function updateAgentCanvasComponent(id: string, componentId: string, input: unknown) {
   const state = getAgentState(id);
@@ -440,6 +465,7 @@ const workToolLabels: Record<string, string> = {
   generate_first_last_frame_video: '生成首尾帧视频', generate_grid_video: '生成分镜视频',
   recover_video: '查询视频生成进度', edit_grid_prompt: '调整分镜提示词',
   show_canvas_component: '更新画布控制器', show_intelligent_ui: '更新交互界面',
+  publish_coding_preview: '发布实时代码预览与评测', run_coding_judge: '执行代码客观裁判',
   update_experiment: '更新创作实验台', import_experiment_skill: '读取 GitHub Skill', bind_experiment_source: '连接阶段产物',
 };
 

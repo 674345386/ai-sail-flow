@@ -1,6 +1,6 @@
 import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
-import { Activity, ArrowRight, Check, ChevronDown, ChevronRight, CornerUpRight, Film, FlaskConical, FolderOpen, GitBranch, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
+import { Activity, ArrowRight, Check, ChevronDown, ChevronRight, Code2, CornerUpRight, Film, FlaskConical, FolderOpen, GitBranch, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
 import { BloubAvatar } from './bloub/BloubAvatar';
 import { BloubCustomizer } from './bloub/BloubCustomizer';
 import { DEFAULT_BLOUB_CONFIG, readStoredBloubConfig, resolveAgentBloubState, writeStoredBloubConfig, type BloubAvatarConfig } from './bloub/bloubConfig';
@@ -41,6 +41,7 @@ import { AgentMentionPopover, type AgentMentionPopoverHandle } from './intellige
 import { AgentModelMenu, formatEffortLabel } from './intelligent-ui/AgentModelMenu';
 import { AgentSlashMenu, type AgentSlashMenuHandle, type SlashActionId } from './intelligent-ui/AgentSlashMenu';
 import { FrostCornerFiligree, GaugeMeterIcon, LiveWaveSparkleIcon, ProviderModelIcon, ShieldAlertOutlineIcon } from './intelligent-ui/AgentComposerIcons';
+import { AgentSeasonalSnow, useSeasonalSnow } from './intelligent-ui/AgentSeasonalSnow';
 import { LaunchpadColorPlayground } from './intelligent-ui/LaunchpadColorPlayground';
 import { SandboxedHtml } from './intelligent-ui/components/html-view';
 import { AgentArtifacts, AgentArtifactIcon, AgentArtifactPreview, AgentTaskAssets, collectAgentArtifacts, type AgentArtifact } from './intelligent-ui/AgentArtifacts';
@@ -63,6 +64,7 @@ import AgentCanvasUI from './AgentCanvasUI';
 import SkillAssetCenter from './SkillAssetCenter';
 import AgentQueuedMessages from './AgentQueuedMessages';
 import LangfuseUserPanel from './LangfuseUserPanel';
+import OrcaCodeLabPanel from './OrcaCodeLabPanel';
 import { useChatLayoutPreferences } from './chatLayoutPreferences';
 
 type AgentModelOption = { model: string; displayName?: string; provider?: string; supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[] };
@@ -70,6 +72,7 @@ let cachedAgentModels: AgentModelOption[] | null = null;
 
 const workspaceTabs = [
   { id: 'lab', title: '创作实验台', icon: FlaskConical },
+  { id: 'code', title: 'Code Lab', icon: Code2 },
   { id: 'assets', title: '资产中心', icon: Layers },
   { id: 'ui', title: '生成结果', icon: LayoutDashboard },
   { id: 'langfuse', title: 'Trajectory', icon: Activity },
@@ -129,18 +132,7 @@ const EXECUTION_MODES: { id: 'turbo' | 'balanced' | 'guided' | 'native'; label: 
   { id: 'native', label: 'Native', desc: '原生模型默认表达与行为', adaptation: 0 },
 ];
 
-const SNOW_DOTS = [
-  { left: '4%', size: 3, delay: '0s', dur: '6.8s', drift: '8px' },
-  { left: '13%', size: 2.5, delay: '1.4s', dur: '7.5s', drift: '-6px' },
-  { left: '22%', size: 3.5, delay: '0.6s', dur: '6.2s', drift: '10px' },
-  { left: '34%', size: 2.5, delay: '2.3s', dur: '8.1s', drift: '-8px' },
-  { left: '46%', size: 3, delay: '0.9s', dur: '7.2s', drift: '6px' },
-  { left: '58%', size: 3.5, delay: '1.8s', dur: '6.6s', drift: '-10px' },
-  { left: '69%', size: 2.5, delay: '0.3s', dur: '7.9s', drift: '8px' },
-  { left: '79%', size: 3, delay: '2.6s', dur: '6.9s', drift: '-5px' },
-  { left: '89%', size: 3.5, delay: '1.1s', dur: '7.4s', drift: '7px' },
-  { left: '95%', size: 2.5, delay: '2.0s', dur: '6.5s', drift: '-7px' },
-];
+
 
 export default function IntelligentUIAgentWorkspace({ theme, workspaceBackgroundAvailable = false, project, disabled, steerDisabled = disabled, onProjectUpdate, onActivity, liveAgent, cachedAgent, canvasStatus, connected, historyError, taskAssetsOpen: taskAssetsRequested, onOpenTaskAssets, onCloseTaskAssets, onTaskAssetCountChange, entryDraft, onEntryDraftConsumed, bloubConfig, onBloubChange, onOpenLangfuseDev, onOpenAssetLibrary, onFirstMessageSent, onLaunchpadChange }: {
   theme: AgentThemeController;
@@ -254,14 +246,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     setOrchestratorEnabledState(next);
     try { localStorage.setItem('sail-agent-orchestrator-enabled', String(next)); } catch { /* ignore */ }
   }, []);
-  const [seasonalSnow, setSeasonalSnowState] = useState<boolean>(() => {
-    try { return localStorage.getItem('sail-agent-seasonal-snow') !== 'false'; }
-    catch { return true; }
-  });
-  const setSeasonalSnow = useCallback((next: boolean) => {
-    setSeasonalSnowState(next);
-    try { localStorage.setItem('sail-agent-seasonal-snow', String(next)); } catch { /* ignore */ }
-  }, []);
+  const [seasonalSnow, setSeasonalSnow] = useSeasonalSnow();
   const [turboMenuOpen, setTurboMenuOpen] = useState(false);
   const [executionMode, setExecutionMode] = useState<'turbo' | 'balanced' | 'guided' | 'native'>('turbo');
   const turboPickerRef = useRef<HTMLDivElement>(null);
@@ -642,7 +627,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
         const target = event.target;
         const isEditable = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
         if (!isEditable) {
-          const digitMatch = /^Digit([1-4])$/.exec(event.code);
+          const digitMatch = /^Digit([1-5])$/.exec(event.code);
           if (digitMatch) {
             const targetTab = coreTabs[Number(digitMatch[1]) - 1];
             if (targetTab) { event.preventDefault(); activate(targetTab.id); return; }
@@ -812,7 +797,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     void send(`${event.humanFriendlyMessage || event.type}${fields}`);
   };
   const tools = useMemo(() => Object.fromEntries(
-    ['get_creative', 'discover_experiment_methods', 'read_experiment_method', 'show_intelligent_ui', 'show_canvas_component', 'analyze_reference', 'save_video_production', 'build_video_storyboard', 'compose_video', 'ffmpeg_skill', 'generate_image', 'generate_video', 'generate_minimax_video', 'generate_first_last_frame_video', 'recover_video', 'edit_grid_prompt', 'generate_grid_video', 'update_experiment', 'import_experiment_skill', 'bind_experiment_source'].flatMap(name =>
+    ['get_creative', 'discover_experiment_methods', 'read_experiment_method', 'show_intelligent_ui', 'show_canvas_component', 'analyze_reference', 'save_video_production', 'build_video_storyboard', 'compose_video', 'ffmpeg_skill', 'generate_image', 'generate_video', 'generate_minimax_video', 'generate_first_last_frame_video', 'recover_video', 'edit_grid_prompt', 'generate_grid_video', 'update_experiment', 'import_experiment_skill', 'bind_experiment_source', 'publish_coding_preview', 'run_coding_judge'].flatMap(name =>
       [name, ...PLATFORM_TOOL_PREFIXES.map(prefix => `${prefix}${name}`)].map(alias => [alias, (args: Record<string, unknown>) => api(`/api/projects/${project.id}/agent/intelligent-tool`, { method: 'POST', body: JSON.stringify({ name, args }) })]),
     ),
   ), [project.id]);
@@ -868,6 +853,15 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     if (experimentRevision !== undefined && previousExperiment.current !== undefined && experimentRevision !== previousExperiment.current) activate('lab', true);
     previousExperiment.current = experimentRevision;
   }, [experimentRevision]);
+  const latestOrcaRunStamp = agent.orca?.codingRuns?.length
+    ? `${agent.orca.codingRuns.length}:${agent.orca.codingRuns[agent.orca.codingRuns.length - 1]?.updatedAt || ''}`
+    : '';
+  const previousOrcaRunStamp = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!historyLoaded) return;
+    if (latestOrcaRunStamp && previousOrcaRunStamp.current !== undefined && latestOrcaRunStamp !== previousOrcaRunStamp.current) activate('code', true);
+    previousOrcaRunStamp.current = latestOrcaRunStamp;
+  }, [historyLoaded, latestOrcaRunStamp]);
   const previousSceneTable = useRef(sceneTableArtifact?.createdAt);
   useEffect(() => {
     if (sceneTableArtifact && previousSceneTable.current !== sceneTableArtifact.createdAt) activate(sceneTableArtifact.id, true);
@@ -1163,22 +1157,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
           <div className="iua-v2-composer-shell">
             {seasonalSnow && (
               <div className="iua-v2-snow-stage">
-                <div className="iua-v2-snow-particles" aria-hidden="true">
-                  {SNOW_DOTS.map((dot, idx) => (
-                    <span
-                      key={idx}
-                      className="iua-v2-snow-dot"
-                      style={{
-                        left: dot.left,
-                        width: dot.size,
-                        height: dot.size,
-                        '--snow-delay': dot.delay,
-                        '--snow-dur': dot.dur,
-                        '--snow-drift': dot.drift,
-                      } as CSSProperties}
-                    />
-                  ))}
-                </div>
+                <AgentSeasonalSnow />
                 <div className="iua-v2-snow-control">
                   <span className="iua-v2-snow-tooltip" role="tooltip">Hide Seasonal Touches</span>
                   <button
@@ -1492,6 +1471,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
           {summaryOpen && <AgentArtifacts artifacts={artifacts} activeId={rightView} onOpen={openArtifact} onClose={closeSummary} />}
           <div className="iua-panels">
             <div className="iua-experiment-tab" hidden={rightView !== 'lab'}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onExecuteAction={(action, meta) => { void sendAction(action, meta); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} canvasStatus={canvasStatus} /></div>
+            <div className="iua-code-lab-tab" hidden={rightView !== 'code'}><OrcaCodeLabPanel key={project.id} projectId={project.id} orca={agent.orca} modelOptions={modelOptions} currentModel={currentModel} currentEffort={currentEffort} disabled={disabled || running || !historyLoaded} active={rightView === 'code' && !taskAssetsOpen} onOrcaChange={orca => setAgent(current => ({ ...current, orca }))} onDraft={text => { setDraft(text); composerText.current?.focus({ preventScroll: true }); }} onSendPrompt={text => { void send(text, false); }} /></div>
             {mediaTask && <div className="iua-skill-assets-tab" hidden={rightView !== 'assets'}><SkillAssetCenter key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onContinue={() => { activate('lab'); composerText.current?.focus({ preventScroll: true }); }} disabled={disabled || running || !historyLoaded} active={rightView === 'assets' && !taskAssetsOpen} /></div>}
             {rightView === 'langfuse' && <div className="iua-langfuse-tab"><LangfuseUserPanel key={project.id} projectId={project.id} agentRunning={running} onOpenDevConsole={() => onOpenLangfuseDev?.()} inline /></div>}
             <div className="iua-generated" hidden={rightView !== 'ui' && activeArtifact?.kind !== 'ui'} onClick={event => {

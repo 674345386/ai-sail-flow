@@ -6,7 +6,7 @@ import type { WorkbenchSource } from './ExperimentPlans';
 
 export const CANVAS_REFERENCE_MIME = 'application/x-sail-experiment-node';
 export type CanvasModel = { id: string; label: string; kind: 'image' | 'video'; tool: 'generate_image' | 'generate_minimax_video' | 'generate_video' };
-export type CanvasStatus = { imageGeneration?: { configured?: boolean; model?: string }; videoGeneration?: { configured?: boolean }; minimaxVideoGeneration?: { configured?: boolean; models?: string[] }; keyframeStorage?: { configured?: boolean } };
+export type CanvasStatus = { imageGeneration?: { configured?: boolean; model?: string }; videoGeneration?: { configured?: boolean }; minimaxVideoGeneration?: { configured?: boolean; models?: string[] }; keyframeStorage?: { configured?: boolean }; concurrency?: { projectImageConcurrency?: number; projectVideoConcurrency?: number } };
 export function canvasModels(status: CanvasStatus): CanvasModel[] {
   const models: CanvasModel[] = [];
   if (status.imageGeneration?.configured) for (const id of new Set([status.imageGeneration.model, ...IMAGE_MODELS].filter((id): id is string => !!id))) models.push({ id, label: id.replace('gpt-image-', 'GPT Image '), kind: 'image', tool: 'generate_image' });

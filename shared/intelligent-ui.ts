@@ -3,6 +3,7 @@ import type { CanvasComponent } from './agent-canvas-ui';
 import type { AgentAdaptation } from './agent-adaptation';
 import type { AgentPresentation } from './agent-presentation';
 import type { ExperimentGraph } from './experiment';
+import type { OrcaAgentState } from './orca';
 
 export type IntelligentPanel = { id: string; title: string; source: string; createdAt: string };
 export type AgentQueuedMessage = { id: string; text: string; createdAt: string };
@@ -26,6 +27,7 @@ export type AgentState = {
   canvasComponents?: CanvasComponent[];
   intelligentPanel?: IntelligentPanel;
   experiment?: ExperimentGraph;
+  orca?: OrcaAgentState;
 };
 
 export const AGENT_FAILURE_MESSAGE = '处理失败，请稍后重试。';

@@ -36,6 +36,7 @@ export const experimentMethodInput = z.object({
   prompt: z.string().max(16000).default(''), inputs: z.array(nodeId).max(80).default([]),
   referenceIds: z.array(z.string().min(1).max(150)).max(20).default([]),
   model: z.string().max(120).default(''),
+  harness: z.string().max(60).optional(),
   parameters: z.record(z.string().max(120), z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.null()])).default({}),
 });
 export type ExperimentMethod = z.infer<typeof experimentMethodInput>;
@@ -43,6 +44,8 @@ export type ExperimentPlan = { id: string; title: string; goal: string; goalId: 
 export type ExperimentRun = {
   id: string; stepId: string; planId: string; method: ExperimentMethod; inputRevisions: Record<string, number>;
   artifactIds: string[]; status: 'running' | 'completed' | 'failed'; startedAt: string; finishedAt?: string; error?: string;
+  harness?: string;
+  workspaceRelPath?: string;
   environment?: SkillEnvironment;
   policy?: ExperimentPolicy; proposalId?: string; routeId?: string;
 };
@@ -94,7 +97,7 @@ export const experimentOperation = z.discriminatedUnion('op', [
   z.object({ op: z.literal('select-method'), stepId: nodeId, methodId: nodeId }),
   z.object({ op: z.literal('remove-method'), stepId: nodeId, methodId: nodeId }),
   z.object({ op: z.literal('adopt-artifact'), planId: nodeId, artifactId: nodeId }),
-  z.object({ op: z.literal('start-run'), stepId: nodeId, methodId: nodeId.optional(), prompt: z.string().max(16000).optional(), referenceIds: z.array(z.string().min(1).max(150)).max(20).optional(), model: z.string().max(120).optional(), parameters: experimentMethodInput.shape.parameters.optional() }),
+  z.object({ op: z.literal('start-run'), stepId: nodeId, methodId: nodeId.optional(), prompt: z.string().max(16000).optional(), referenceIds: z.array(z.string().min(1).max(150)).max(20).optional(), model: z.string().max(120).optional(), harness: z.string().max(60).optional(), parameters: experimentMethodInput.shape.parameters.optional() }),
   z.object({ op: z.literal('fail-run'), runId: nodeId, error: z.string().max(2000) }),
   z.object({ op: z.literal('recipe'), recipe: z.enum(['video-production', 'programmatic', 'talking-head', 'keyframes', 'direct', 'grid', 'character']) }),
   z.object({ op: z.literal('freeze'), title: z.string().trim().min(1).max(120), planId: nodeId.optional() }),
@@ -349,11 +352,12 @@ export function applyExperimentOperation(graph: ExperimentGraph, operation: Expe
     if (operation.prompt !== undefined) method.prompt = operation.prompt;
     if (operation.referenceIds !== undefined) method.referenceIds = operation.referenceIds;
     if (operation.model !== undefined) method.model = operation.model;
+    if (operation.harness !== undefined) method.harness = operation.harness;
     if (operation.parameters !== undefined) method.parameters = operation.parameters;
     if (method.inputs.some(id => find(id).status !== 'completed')) throw new ExperimentError('请先完成这个方法的上游输入。');
     step.prompt = method.prompt; step.method = method.title; step.inputs = [...method.inputs]; step.status = 'running'; step.error = undefined; step.revision++;
     const owner = plans.find(plan => plan.id === step.planId), proposal = graph.proposals?.find(item => item.id === owner?.proposalId);
-    runs.push({ id: uid(), stepId: step.id, planId: step.planId!, method: structuredClone(method), inputRevisions: Object.fromEntries(method.inputs.map(id => [id, find(id).revision])), artifactIds: [], status: 'running', startedAt: new Date().toISOString(), policy: structuredClone(proposal?.policy || graph.policy || defaultExperimentPolicy()), proposalId: owner?.proposalId, routeId: owner?.routeId, ...(graph.environment ? { environment: structuredClone(graph.environment) } : {}) });
+    runs.push({ id: uid(), stepId: step.id, planId: step.planId!, method: structuredClone(method), inputRevisions: Object.fromEntries(method.inputs.map(id => [id, find(id).revision])), artifactIds: [], status: 'running', startedAt: new Date().toISOString(), ...(method.harness ? { harness: method.harness } : {}), policy: structuredClone(proposal?.policy || graph.policy || defaultExperimentPolicy()), proposalId: owner?.proposalId, routeId: owner?.routeId, ...(graph.environment ? { environment: structuredClone(graph.environment) } : {}) });
   } else if (operation.op === 'fail-run') {
     const run = runs.find(item => item.id === operation.runId);
     if (!run) throw new ExperimentError('找不到这次执行记录。');
