@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, FolderClosed, FolderOpenDot, Inbox, LoaderCircle, MessageSquare, Pencil, Pin, Plus, ScanSearch, SquarePen, SquarePlus } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, Folder, FolderOpen, LoaderCircle, MessageSquare, Pencil, Pin, Plus, Search } from 'lucide-react';
 import type { ProjectSummary, WorkspaceProject } from '../shared/domain';
 import { agentActivityTime, type AgentActivities, type AgentActivity } from '../shared/agent-activity';
 
@@ -32,77 +32,164 @@ function UnreadDot() {
   return <span className="creative-unread-dot" role="img" aria-label="已完成，有新结果待查看" title="已完成，有新结果待查看" />;
 }
 
-function WorkspaceFolderIcon({ current }: { current: boolean }) {
-  const Icon = current ? FolderOpenDot : FolderClosed;
-  return <Icon size={18} strokeWidth={1.7} aria-hidden="true" />;
+function WorkspaceFolderIcon({ open, current }: { open?: boolean; current: boolean }) {
+  const Icon = open || current ? FolderOpen : Folder;
+  return <Icon size={15} strokeWidth={1.5} aria-hidden="true" />;
 }
 
-function CreativeActivityStatus({ creative, activity }: { creative: ProjectSummary; activity?: AgentActivity }) {
-  if (activity?.status === 'running') return <span className="creative-agent-status" role="img" aria-label="Agent 正在执行" title="Agent 正在执行"><LoaderCircle size={14} className="spin creative-agent-spinner" aria-hidden="true" /></span>;
-  if (activity?.status === 'failed') return <span className="creative-agent-status is-failed" role="img" aria-label="Agent 执行失败" title="执行失败，打开会话查看详情"><CircleAlert size={14} aria-hidden="true" /></span>;
-  if (activity?.status === 'interrupted') return <span className="creative-agent-status" role="img" aria-label="Agent 已停止" title="Agent 已停止"><CirclePause size={14} aria-hidden="true" /></span>;
+function CreativeActivityStatus({ creative, activity, showTimestamp = true }: { creative: ProjectSummary; activity?: AgentActivity; showTimestamp?: boolean }) {
+  if (activity?.status === 'running') return <span className="creative-agent-status" role="img" aria-label="Agent 正在执行" title="Agent 正在执行"><LoaderCircle size={13} className="spin creative-agent-spinner" aria-hidden="true" /></span>;
+  if (activity?.status === 'failed') return <span className="creative-agent-status is-failed" role="img" aria-label="Agent 执行失败" title="执行失败，打开会话查看详情"><CircleAlert size={13} aria-hidden="true" /></span>;
+  if (activity?.status === 'interrupted') return <span className="creative-agent-status" role="img" aria-label="Agent 已停止" title="Agent 已停止"><CirclePause size={13} aria-hidden="true" /></span>;
+  if (!showTimestamp) return null;
   const updatedAt = activity?.updatedAt && activity.updatedAt > creative.updatedAt ? activity.updatedAt : creative.updatedAt;
   return <time className="creative-agent-status" dateTime={updatedAt} title={new Date(updatedAt).toLocaleString()}>{agentActivityTime(updatedAt)}</time>;
 }
 
-function NewCreativeButton({ group, current, busy, onCreate }: {
-  group: WorkspaceProject; current: boolean; busy: boolean; onCreate: (parentId: string) => void;
+function SidebarTooltipButton({
+  label, ariaLabel, shortcut, placement = 'top', className, disabled, onClick, children,
+}: {
+  label: string; ariaLabel?: string; shortcut?: string[]; placement?: 'top' | 'right';
+  className: string; disabled?: boolean; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void; children: ReactNode;
 }) {
   const tooltipId = useId();
-  const [tooltip, setTooltip] = useState<{ top: number; right: number; background: string; color: string; borderColor: string } | null>(null);
-  const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+  const [coords, setCoords] = useState<CSSProperties | null>(null);
   const showTooltip = (button: HTMLButtonElement) => {
     const rect = button.getBoundingClientRect();
-    const style = getComputedStyle(button);
-    const canvas = style.getPropertyValue('--iui-canvas').trim() || style.getPropertyValue('--panel').trim() || 'Canvas';
-    const color = style.getPropertyValue('--iui-ink').trim() || style.color;
-    setTooltip({ top: rect.bottom + 44 > window.innerHeight ? rect.top - 38 : rect.bottom + 6, right: Math.max(8, window.innerWidth - rect.right), background: `color-mix(in srgb, ${canvas} 88%, ${color})`, color, borderColor: style.getPropertyValue('--iui-border-strong').trim() || style.getPropertyValue('--line').trim() || color });
+    if (placement === 'right') {
+      setCoords({ top: Math.round(rect.top + rect.height / 2), left: Math.round(rect.right + 10), transform: 'translateY(-50%)' });
+      return;
+    }
+    const placeAbove = rect.top >= 44;
+    const centerX = Math.round(rect.left + rect.width / 2);
+    const clampedLeft = Math.max(56, Math.min(centerX, window.innerWidth - 56));
+    setCoords(placeAbove
+      ? { bottom: Math.round(window.innerHeight - rect.top + 8), left: clampedLeft, transform: 'translateX(-50%)' }
+      : { top: Math.round(rect.bottom + 8), left: clampedLeft, transform: 'translateX(-50%)' });
   };
   useEffect(() => {
-    if (!tooltip) return;
-    const hide = () => setTooltip(null);
+    if (!coords) return;
+    const hide = () => setCoords(null);
     window.addEventListener('scroll', hide, true);
     window.addEventListener('resize', hide);
     return () => { window.removeEventListener('scroll', hide, true); window.removeEventListener('resize', hide); };
-  }, [tooltip]);
+  }, [coords]);
   return <>
-    <button type="button" className="project-tree-action project-tree-new-creative" aria-label={`在${group.title}下新建会话`}
-      aria-describedby={tooltip ? tooltipId : undefined} aria-keyshortcuts={current ? 'Meta+N Control+N' : undefined} disabled={busy}
-      onMouseEnter={event => showTooltip(event.currentTarget)} onMouseLeave={() => setTooltip(null)}
-      onFocus={event => showTooltip(event.currentTarget)} onBlur={() => setTooltip(null)}
-      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setTooltip(null); } }}
-      onClick={() => { setTooltip(null); onCreate(group.id); }}><SquarePen size={17} strokeWidth={1.7} aria-hidden="true" /></button>
-    {tooltip && createPortal(<div id={tooltipId} role="tooltip" className="sidebar-new-creative-tooltip" style={tooltip}>
-      <span>新建会话</span>{current && <span className="sidebar-new-creative-shortcut" aria-hidden="true"><kbd>{modifier}</kbd><kbd>N</kbd></span>}
+    <button type="button" className={className} aria-label={ariaLabel || label}
+      aria-describedby={coords ? tooltipId : undefined} disabled={disabled}
+      onMouseEnter={event => showTooltip(event.currentTarget)} onMouseLeave={() => setCoords(null)}
+      onFocus={event => showTooltip(event.currentTarget)} onBlur={() => setCoords(null)}
+      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setCoords(null); } }}
+      onClick={event => { setCoords(null); onClick(event); }}>{children}</button>
+    {coords && createPortal(<div id={tooltipId} role="tooltip" className="sidebar-action-tooltip" style={coords}>
+      <span>{label}</span>
+      {shortcut && <span className="sidebar-action-tooltip-shortcut" aria-hidden="true">{shortcut.map(key => <kbd key={key}>{key}</kbd>)}</span>}
     </div>, document.body)}
   </>;
 }
 
 function CreativeRow({
-  creative, selected, busy, running, showArchived, badge, pinned, onSelect, onArchive, onTogglePin, pinVisible = false, agentMode = false, activity, unread = false,
+  creative, selected, busy, running, showArchived, badge, pinned, onSelect, onArchive, onTogglePin, agentMode = false, activity, unread = false,
 }: {
   creative: ProjectSummary; selected: boolean; busy: boolean; running: boolean; showArchived: boolean;
   badge: number; pinned?: boolean; onSelect: (id: string) => void; onArchive: (id: string, archived: boolean) => void;
-  onTogglePin?: (id: string) => void; pinVisible?: boolean;
+  onTogglePin?: (id: string) => void;
   agentMode?: boolean; activity?: AgentActivity; unread?: boolean;
 }) {
-  return <div className={`project-row ${selected ? 'selected' : ''}${pinned ? ' is-pinned' : ''}`}>
-    <button className={`project-link ${selected ? 'selected' : ''}`} aria-current={selected ? 'page' : undefined} onClick={() => onSelect(creative.id)} title={creative.title}>
+  const viewportRef = useRef<HTMLSpanElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  const [marquee, setMarquee] = useState<{ distance: number; duration: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const text = textRef.current;
+    if (!viewport || !text) return;
+    const check = () => {
+      setOverflowing(text.scrollWidth > viewport.clientWidth + 1);
+    };
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(check);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [creative.title]);
+
+  useEffect(() => () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  const startMarquee = () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const viewport = viewportRef.current;
+      const text = textRef.current;
+      if (!viewport || !text) return;
+      const overflow = text.scrollWidth - viewport.clientWidth;
+      if (overflow > 2) {
+        const distance = Math.ceil(overflow + 10);
+        setMarquee({ distance, duration: Math.max(2.6, Math.min(12, distance / 34)) });
+      } else {
+        setMarquee(null);
+      }
+    });
+  };
+
+  const stopMarquee = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setMarquee(null);
+  };
+
+  const updatedAt = activity?.updatedAt && activity.updatedAt > creative.updatedAt ? activity.updatedAt : creative.updatedAt;
+  const rowTitle = `${creative.title} · ${agentActivityTime(updatedAt)}`;
+
+  return <div
+    className={`project-row ${selected ? 'selected' : ''}${pinned ? ' is-pinned' : ''}${marquee ? ' is-marquee' : ''}`}
+    onMouseEnter={startMarquee}
+    onMouseLeave={stopMarquee}
+    onFocus={startMarquee}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) stopMarquee(); }}
+  >
+    <button className={`project-link ${selected ? 'selected' : ''}`} aria-current={selected ? 'page' : undefined} onClick={() => onSelect(creative.id)} title={rowTitle}>
+      <span
+        ref={viewportRef}
+        className={`project-link-title${overflowing ? ' is-overflowing' : ''}${marquee ? ' is-marquee' : ''}`}
+      >
+        <span
+          ref={textRef}
+          className="project-link-title-track"
+          style={marquee ? ({ '--marquee-distance': `-${marquee.distance}px`, '--marquee-duration': `${marquee.duration}s` } as CSSProperties) : undefined}
+        >
+          {creative.title}
+        </span>
+      </span>
+      {creative.isDemo && <small className="project-demo-tag">示例</small>}
       {unread && <UnreadDot />}
-      <span className="project-link-title">{creative.title}</span>
-      {creative.isDemo && <small>示例</small>}
-      {agentMode ? <CreativeActivityStatus creative={creative} activity={activity} /> : <TaskBadge count={badge} />}
+      {agentMode ? <CreativeActivityStatus creative={creative} activity={activity} showTimestamp={false} /> : <TaskBadge count={badge} />}
     </button>
-    {onTogglePin && <button
-      type="button"
-      className={`project-pin-action${pinned ? ' is-on' : ''}${pinVisible || pinned ? ' is-visible' : ''}`}
-      aria-label={pinned ? `取消固定：${creative.title}` : `固定到侧栏：${creative.title}`}
-      title={pinned ? '取消固定' : '固定到侧栏'}
-      aria-pressed={!!pinned}
-      disabled={busy}
-      onClick={event => { event.stopPropagation(); onTogglePin(creative.id); }}
-    ><Pin size={13} /></button>}
-    <button className="project-archive-action" aria-label={`${showArchived ? '恢复' : '归档'}创意：${creative.title}`} title={showArchived ? '恢复创意' : '归档创意'} disabled={busy || activity?.status === 'running' || (selected && running)} onClick={() => onArchive(creative.id, !showArchived)}>{showArchived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
+    <span className="project-row-actions">
+      {onTogglePin && <button
+        type="button"
+        className={`project-pin-action${pinned ? ' is-on' : ''}`}
+        aria-label={pinned ? `取消固定：${creative.title}` : `固定到侧栏：${creative.title}`}
+        title={pinned ? '取消固定' : '固定到侧栏'}
+        aria-pressed={!!pinned}
+        disabled={busy}
+        onClick={event => { event.stopPropagation(); onTogglePin(creative.id); }}
+      ><Pin size={13} strokeWidth={1.6} /></button>}
+      <button
+        className="project-archive-action"
+        aria-label={`${showArchived ? '恢复' : '归档'}创意：${creative.title}`}
+        title={showArchived ? '恢复创意' : '归档创意'}
+        disabled={busy || activity?.status === 'running' || (selected && running)}
+        onClick={() => onArchive(creative.id, !showArchived)}
+      >{showArchived ? <ArchiveRestore size={13.5} strokeWidth={1.6} /> : <Archive size={13.5} strokeWidth={1.6} />}</button>
+    </span>
   </div>;
 }
 
@@ -228,9 +315,11 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
     });
   };
 
-  if (collapsed) return <section className="sidebar-projects sidebar-workspaces sidebar-projects-compact" aria-label="工作空间与创意">
-    <button type="button" className="sidebar-rail-button" aria-label="搜索工作空间与创意" title="搜索工作空间与创意（⌘K）" onClick={onSearch}><ScanSearch size={18} strokeWidth={1.7} aria-hidden="true" /></button>
-    <button type="button" className="sidebar-rail-button" aria-label="新建工作空间" title="新建工作空间" disabled={busy} onClick={onNewProject}><SquarePlus size={18} strokeWidth={1.7} aria-hidden="true" /></button>
+  const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+
+  if (collapsed) return <section className="sidebar-projects sidebar-workspaces sidebar-projects-compact" aria-label="工作空间与会话">
+    <SidebarTooltipButton className="sidebar-rail-button" placement="right" label="搜索工作空间与会话" shortcut={[modifier, 'K']} onClick={onSearch}><Search size={16} strokeWidth={1.5} aria-hidden="true" /></SidebarTooltipButton>
+    <SidebarTooltipButton className="sidebar-rail-button" placement="right" label="新建工作空间" disabled={busy} onClick={onNewProject}><Plus size={16} strokeWidth={1.65} aria-hidden="true" /></SidebarTooltipButton>
     <div className="sidebar-project-rail">{groups.filter(group => !showArchived || creatives.some(creative => creative.parentProjectId === group.id && creative.archivedAt)).map(group => {
       const current = group.id === currentParentId;
       return <button type="button" key={group.id} className="sidebar-rail-button" title={group.title} aria-label={`打开工作空间：${group.title}`} aria-current={current ? 'true' : undefined} onClick={() => {
@@ -238,11 +327,11 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
         onExpand?.();
       }}><WorkspaceFolderIcon current={current} /></button>;
     })}</div>
-    <button type="button" className="sidebar-rail-button" aria-label={showArchived ? '返回全部创意' : `已归档创意：${archivedCount}`} title={showArchived ? '返回全部创意' : `已归档创意（${archivedCount}）`} aria-pressed={showArchived} onClick={() => { onShowArchived(!showArchived); onExpand?.(); }}>{showArchived ? <ArrowLeft size={18} strokeWidth={1.7} aria-hidden="true" /> : <Inbox size={18} strokeWidth={1.7} aria-hidden="true" />}</button>
+    <button type="button" className="sidebar-rail-button" aria-label={showArchived ? '返回全部会话' : `已归档会话：${archivedCount}`} title={showArchived ? '返回全部会话' : `已归档会话（${archivedCount}）`} aria-pressed={showArchived} onClick={() => { onShowArchived(!showArchived); onExpand?.(); }}>{showArchived ? <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> : <Archive size={16} strokeWidth={1.5} aria-hidden="true" />}</button>
   </section>;
 
-  return <section className="sidebar-projects sidebar-workspaces" aria-label="工作空间与创意">
-    <div className="nav-section-label recent-label sidebar-workspaces-heading"><span>Workspaces</span><div className="sidebar-workspaces-actions"><button type="button" className="icon-btn" aria-label="搜索工作空间与创意" title="搜索工作空间与创意（⌘K）" onClick={onSearch}><ScanSearch size={16} strokeWidth={1.7} aria-hidden="true" /></button><button type="button" className="icon-btn" aria-label="新建工作空间" title="新建工作空间" onClick={onNewProject} disabled={busy}><SquarePlus size={16} strokeWidth={1.7} aria-hidden="true" /></button></div></div>
+  return <section className="sidebar-projects sidebar-workspaces" aria-label="工作空间与会话">
+    <div className="nav-section-label recent-label sidebar-workspaces-heading"><span>工作空间</span><div className="sidebar-workspaces-actions"><SidebarTooltipButton className="icon-btn" label="搜索" ariaLabel="搜索工作空间与会话" shortcut={[modifier, 'K']} onClick={onSearch}><Search size={14} strokeWidth={1.6} aria-hidden="true" /></SidebarTooltipButton><SidebarTooltipButton className="icon-btn" label="新建工作空间" onClick={onNewProject} disabled={busy}><Plus size={14} strokeWidth={1.7} aria-hidden="true" /></SidebarTooltipButton></div></div>
     <div className="project-list project-tree">{groups.map(group => {
       const children = creatives.filter(creative => creative.parentProjectId === group.id && (showArchived ? Boolean(creative.archivedAt) : !creative.archivedAt)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '') || a.id.localeCompare(b.id));
       if (showArchived && !children.length) return null;
@@ -263,11 +352,11 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
             setExpanded(previous => ({ ...previous, [group.id]: !open }));
             if (open) { setMoreOpenFor(null); setViewAll(previous => ({ ...previous, [group.id]: false })); }
           }} title={group.title}>
-            <span className="project-tree-indicator"><WorkspaceFolderIcon current={isCurrentProject} /></span>
+            <span className="project-tree-indicator"><WorkspaceFolderIcon open={open} current={isCurrentProject} /></span>
             <span>{group.title}</span>
           </button>
-          <button className="project-tree-action" aria-label={`重命名工作空间：${group.title}`} title="重命名工作空间" disabled={busy} onClick={() => onRenameProject(group)}><Pencil size={13} /></button>
-          <NewCreativeButton group={group} current={isCurrentProject} busy={busy} onCreate={onNewCreative} />
+          <SidebarTooltipButton className="project-tree-action" label="重命名工作空间" ariaLabel={`重命名工作空间：${group.title}`} disabled={busy} onClick={event => { event.stopPropagation(); onRenameProject(group); }}><Pencil size={13} strokeWidth={1.6} aria-hidden="true" /></SidebarTooltipButton>
+          <SidebarTooltipButton className="project-tree-action project-tree-new-creative" label="新建会话" ariaLabel={`在${group.title}下新建会话`} disabled={busy} onClick={event => { event.stopPropagation(); onNewCreative(group.id); }}><Plus size={14} strokeWidth={1.85} aria-hidden="true" /></SidebarTooltipButton>
         </div>
         {open && <div className="project-tree-children">
           {useCompact ? <>
@@ -285,7 +374,6 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
                 showArchived={showArchived}
                 badge={creative.inProgressCount || 0}
                 pinned
-                pinVisible
                 onSelect={onSelect}
                 onArchive={onArchive}
                 onTogglePin={id => togglePin(group.id, id)}
@@ -309,7 +397,7 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
                 onArchive={onArchive}
                 onTogglePin={id => togglePin(group.id, id)}
               />)}
-              {!children.length && <button className="project-tree-empty" disabled={busy} onClick={() => onNewCreative(group.id)}><Plus size={13} />添加第一个创意</button>}
+              {!children.length && <button className="project-tree-empty" disabled={busy} onClick={() => onNewCreative(group.id)}><Plus size={13} />添加会话</button>}
             </div>
             {showMore && <div className="sidebar-more-wrap">
               <button
@@ -320,7 +408,7 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
                 aria-haspopup="dialog"
                 disabled={busy}
                 onClick={() => setMoreOpenFor(current => current === group.id ? null : group.id)}
-              ><Ellipsis size={14} /><span>More</span></button>
+              ><Ellipsis size={14} strokeWidth={1.6} aria-hidden="true" /><span>更多</span></button>
               {moreOpenFor === group.id && <MorePopover
                 creatives={children}
                 agentActivities={agentActivities}
@@ -348,17 +436,16 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
               showArchived={showArchived}
               badge={creative.inProgressCount || 0}
               pinned={!showArchived && pinnedSet.has(creative.id)}
-              pinVisible={!showArchived && pinnedSet.has(creative.id)}
               onSelect={onSelect}
               onArchive={onArchive}
               onTogglePin={showArchived ? undefined : id => togglePin(group.id, id)}
             />)}
-            {!children.length && <button className="project-tree-empty" disabled={busy} onClick={() => onNewCreative(group.id)}><Plus size={13} />添加第一个创意</button>}
+            {!children.length && <button className="project-tree-empty" disabled={busy} onClick={() => onNewCreative(group.id)}><Plus size={13} />添加会话</button>}
             {viewAll[group.id] && !showArchived && <button type="button" className="sidebar-compact-toggle" onClick={() => setViewAll(previous => ({ ...previous, [group.id]: false }))}>返回精简列表</button>}
           </>}
         </div>}
       </div>;
     })}{showArchived && !archivedCount && <p className="project-list-empty">暂无已归档创意</p>}</div>
-    <button className={`archive-list-toggle ${showArchived ? 'active' : ''}`} aria-pressed={showArchived} onClick={() => onShowArchived(!showArchived)}>{showArchived ? <ArrowLeft size={15} strokeWidth={1.7} aria-hidden="true" /> : <Inbox size={15} strokeWidth={1.7} aria-hidden="true" />}<span>{showArchived ? '返回全部创意' : '已归档创意'}</span>{!showArchived && <small>{archivedCount}</small>}</button>
+    <button className={`archive-list-toggle ${showArchived ? 'active' : ''}`} aria-pressed={showArchived} onClick={() => onShowArchived(!showArchived)}>{showArchived ? <ArrowLeft size={15} strokeWidth={1.5} aria-hidden="true" /> : <Archive size={15} strokeWidth={1.5} aria-hidden="true" />}<span>{showArchived ? '返回全部创意' : '已归档创意'}</span>{!showArchived && archivedCount > 0 && <small className="sidebar-archive-count">{archivedCount}</small>}</button>
   </section>;
 }

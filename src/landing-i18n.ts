@@ -53,9 +53,9 @@ const zh = {
     aside: '实时跟进业界最强的生成模型，用最先进的制作流程，把每一个热点变成你的作品。',
     modelsAria: '支持的模型（按字母排序）',
     columns: [
-      { label: 'Creative｜创意', alt: '两位顾客提着购物袋走在街头的示意画面', title: '把灵感变成画面，让创意有更多可能。', body: '在同一个工作空间中，完成视频拆解、图片生成与内容改写。围绕你的产品和受众，将参考素材转化为新的创意方案，让每一个想法都有清晰的创作起点。', actions: ['开始创作', '了解更多'], note: '画面为示意素材。' },
-      { label: 'Easy Dev｜轻松创作', alt: '创作者在工作室用平板查看一组分镜的示意画面', title: '从一个想法出发，轻松推进每一步创作。', body: '上传参考视频，选定复刻自由度，让 Agent 结合原片建议哪些元素值得保留、哪些可以调整，再把方向落实到分镜和制作方案。', actions: ['立即体验', '查看创作指南'], note: '' },
-      { label: 'Trend Radar｜挖掘热点', alt: '两位创作者在工作室里一起审看热门视频的示意画面', title: '看懂热门内容，找到适合你的创作机会。', body: '从热门视频中拆解吸引注意的开场、推动观看的节奏，以及打动受众的产品表达。提炼值得借鉴的创意结构，结合你的产品与目标市场，为下一条视频找到方向。', actions: ['开始拆解', '探索创意案例'], note: '' },
+      { label: 'AIGC图片和视频', alt: '两位顾客提着购物袋走在街头的示意画面', title: '从灵感生成画面，让图像与视频一站成型。', body: '在同一个工作台完成参考拆解、图片生成与视频创作。融合前沿多模态模型与分镜工作流，把创意快速转化为高质量的视觉成片，让每个想法都能直接落地。', actions: ['开始创作', '了解更多'], note: '画面为示意素材。' },
+      { label: 'AI Coding', alt: '创作者在工作室用平板查看一组分镜的示意画面', title: '从一个想法出发，用 AI 高效构建与迭代产品。', body: '将自然语言转化为可运行的原型、交互界面与自动化工具。借助 Agent 协作完成代码编写、调试与优化，缩短从构想到上线交付的每一步。', actions: ['立即体验', '查看指南'], note: '' },
+      { label: 'Discovery Lab实验', alt: '两位创作者在工作室里一起审看热门视频的示意画面', title: '探索前沿 AI 能力，在实验中发现新的可能。', body: '持续验证最新模型、多模态交互与 Agent 编排方案。将开放式探索转化为可复用的原型与实战经验，为下一代创意与工程工具提前探路。', actions: ['进入实验室', '探索实验项目'], note: '' },
     ],
   },
   statement: {
@@ -177,9 +177,9 @@ const en: LandingMessages = {
     aside: 'We keep up with the strongest generative models as they ship, and pair them with a modern production workflow to turn every trend into your own work.',
     modelsAria: 'Supported models (alphabetical)',
     columns: [
-      { label: 'Creative', alt: 'Illustrative shot of two shoppers walking down a street with shopping bags', title: 'Turn inspiration into visuals and open up more creative options.', body: 'Break down videos, generate images and rewrite content in one workspace. Shape reference footage into fresh creative concepts built around your product and audience, so every idea starts from a clear point.', actions: ['Start creating', 'Learn more'], note: 'Illustrative footage.' },
-      { label: 'Easy Dev', alt: 'Illustrative shot of a creator reviewing a storyboard on a tablet in a studio', title: 'Start from one idea and move through every step with ease.', body: 'Upload a reference video and choose how closely to follow it. The Agent suggests what to keep and what to change, then carries those decisions into the shot plan.', actions: ['Try it now', 'Read the guide'], note: '' },
-      { label: 'Video Analysis', alt: 'Illustrative shot of two creators reviewing trending videos together in a studio', title: 'Understand what’s trending and find the right creative opening.', body: 'Break down the hooks that grab attention, the pacing that keeps people watching, and the product moments that win viewers over. Distil the creative structures worth borrowing, and match them to your product and target market to set direction for your next video.', actions: ['Start a breakdown', 'Explore examples'], note: '' },
+      { label: 'AIGC Image & Video', alt: 'Illustrative shot of two shoppers walking down a street with shopping bags', title: 'Turn ideas into studio-grade images and video in one flow.', body: 'Break down references, generate visuals, and produce video in a single workspace. Pair frontier generative models with a structured shot workflow to move cleanly from concept to final cut.', actions: ['Start creating', 'Learn more'], note: 'Illustrative footage.' },
+      { label: 'AI Coding', alt: 'Illustrative shot of a creator reviewing a storyboard on a tablet in a studio', title: 'Go from an idea to working software with ease.', body: 'Turn natural language into interactive prototypes, web apps, and automated workflows. Collaborate with coding agents to write, debug, and ship faster at every stage of development.', actions: ['Try it now', 'Read the guide'], note: '' },
+      { label: 'Discovery Lab', alt: 'Illustrative shot of two creators reviewing trending videos together in a studio', title: 'Explore frontier AI capabilities through hands-on experiments.', body: 'Test emerging models, multimodal workflows, and new agent patterns in the open. Turn early prototypes into reusable building blocks that shape what comes next.', actions: ['Explore the lab', 'See experiments'], note: '' },
     ],
   },
   statement: {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from './auth';
 import {
@@ -32,7 +32,14 @@ export function savedBloubConfig(user: User | null): BloubAvatarConfig | null {
 }
 
 export function useProfileBloub(user: User | null): BloubAvatarConfig | null {
-  const fromUser = savedBloubConfig(user);
+  const raw = user?.user_metadata?.avatar_bloub as Record<string, unknown> | null | undefined;
+  const rawShape = typeof raw?.shape === 'string' ? raw.shape : '';
+  const rawColor = typeof raw?.color === 'string' ? raw.color : '';
+  const rawExpression = typeof raw?.expression === 'string' ? raw.expression : '';
+  const fromUser = useMemo(
+    () => (rawShape || rawColor ? normalizeBloubConfig({ shape: rawShape, color: rawColor, expression: rawExpression }) : null),
+    [rawShape, rawColor, rawExpression],
+  );
   const [stored, setStored] = useState<BloubAvatarConfig | null>(() => readStoredBloubConfig());
   useEffect(() => {
     const sync = () => setStored(readStoredBloubConfig());

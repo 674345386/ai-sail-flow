@@ -11,7 +11,7 @@ import { agentAttachmentContext, agentAttachmentDescription, agentMessageAttachm
 import { appendAgentWorkDetail, createAgentWork, finishAgentWork, recordAgentWork, updateAgentWorkStep, type AgentWorkStepMeta } from '../shared/agent-work';
 import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, effortsForAgentModel, isAgentEffort } from '../shared/agent-models';
 import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
-import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, creativeAgentEnabled, type AgentProviderConfig } from './agent-provider';
+import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, creativeAgentEnabled, restrictedAgentFeatures, type AgentProviderConfig } from './agent-provider';
 import { canvasComponentInput, type CanvasComponent, type CanvasComponentInput } from '../shared/agent-canvas-ui';
 import { formatPublicAgentError, type AgentState } from '../shared/intelligent-ui';
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
@@ -22,7 +22,7 @@ import { completeReferenceSceneTable, referenceSceneImages } from '../shared/age
 import type { Project } from '../shared/domain';
 import { appendPresentationRequest, isAgentPresentation, normalizeAgentPresentation, type AgentPresentation } from '../shared/agent-presentation';
 import { applyExperimentOperation, emptyExperiment, type ExperimentGraph, type ExperimentOperation } from '../shared/experiment';
-import { activeExperimentProposal } from '../shared/experiment-planning';
+import { activeExperimentProposal, resolveExecuteRoutesAction, type AgentTurnAction } from '../shared/experiment-planning';
 import { syncExperimentSources } from './experiment-workbench';
 import { experimentWorkspace } from './experiment-runtime';
 import { officialJobFor } from './skill-assets';
@@ -412,11 +412,11 @@ function mcpLaunchArgs(): string[] {
   return ['--import', import.meta.resolve('tsx'), path.join(projectRoot, 'server', 'creative-agent-mcp.ts')];
 }
 
-function configFor(id: string, nativeReference: boolean, mountMcp = true) {
+function configFor(id: string, provider: AgentProviderConfig, nativeReference: boolean, mountMcp = true) {
   if (!mountMcp) {
     return {
       mcp_servers: {},
-      features: { shell_tool: false, unified_exec: false, code_mode: false, apply_patch_freeform: false, skip_host_skill_discovery: true },
+      features: restrictedAgentFeatures(provider),
     };
   }
   return { mcp_servers: { [PLATFORM_TOOL_SERVER_NAME]: {
@@ -427,12 +427,12 @@ function configFor(id: string, nativeReference: boolean, mountMcp = true) {
     startup_timeout_sec: 45,
     tool_timeout_sec: 650,
     required: true,
-  } }, ...(nativeReference ? { features: { shell_tool: false, unified_exec: false, code_mode: false, apply_patch_freeform: false, skip_host_skill_discovery: true } } : {}) };
+  } }, ...(nativeReference ? { features: restrictedAgentFeatures(provider) } : {}) };
 }
 
 const workToolLabels: Record<string, string> = {
   discover_experiment_methods: '寻找创作方法', read_experiment_method: '阅读方法与运行条件',
-  get_creative: '读取当前工作区', analyze_reference: '读取参考视频画面', save_reference_analysis: '保存场景表与分镜',
+  get_creative: '读取当前工作区', fetch_webpage: '读取网页内容', analyze_reference: '读取参考视频画面', save_reference_analysis: '保存场景表与分镜',
   save_video_production: '保存视频制作方案', build_video_storyboard: '生成制作故事板',
   build_animatic_preview: '生成 Animatic 动态预演', inspect_artifact_quality: '执行 VLM 画面质检',
   compose_video: '拼接视频片段', ffmpeg_skill: '使用 FFmpeg Skill 处理成片',
@@ -495,7 +495,7 @@ function describeWireItem(item?: WireItem): { activity: string; kind: AgentWorkS
   }
   if (item.type === 'mcpToolCall') {
     const label = workToolLabels[item.tool || ''] || item.tool || '执行创作工具';
-    return { activity: `${label}…`, kind: 'tool', detail: summarizeToolArguments(item.arguments) };
+    return { activity: `${label}…`, kind: item.tool === 'fetch_webpage' ? 'fetch' : 'tool', detail: summarizeToolArguments(item.arguments) };
   }
   if (item.type === 'commandExecution') {
     const cmd = Array.isArray(item.command) ? item.command.join(' ') : item.command;
@@ -546,7 +546,9 @@ async function continueProductionDraft(id: string, state: AgentState, work: Refe
   const text = '平台继续当前用户的复刻二创任务。先用 get_creative 读取已保存的原片证据、方案与当前版本。复用可用的原片证据，按本轮的自由度和创作要求补齐 save_video_production 待确认方案和 update_experiment 的路线提案。方案须同时保存 creativeDirection（创意主线、保留项和调整建议）、调整后的中英母版、每段视频 Prompt 和关键帧 Prompt。保存成功后简短说明。此处只做分析与方案准备。';
   try {
     if (!client || !threadId) throw new Error('创作 Agent 连接已断开。');
-    const started = await client.call('turn/start', { threadId, input: [{ type: 'text', text }], cwd: experimentWorkspace(id),
+    const cwd = experimentWorkspace(id);
+    fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    const started = await client.call('turn/start', { threadId, input: [{ type: 'text', text }], cwd,
       approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: state.model, ...(state.effort ? { effort: state.effort } : {}) });
     if (started.turn?.id) client.bindTurn(id, started.turn.id);
     if (work.cancelled && started.turn?.id) {
@@ -728,9 +730,17 @@ export async function listAgentModels(id: string, onLoading?: () => void): Promi
   }
   return combined;
 }
-export async function startAgentTurn(id: string, prompt: string, imageIds?: string[], videoIds?: string[], attachmentOrder?: string[], audioIds?: string[], onAccepted?: (state: AgentState) => void, refreshReferencePlan = false): Promise<AgentState> {
+export async function startAgentTurn(id: string, prompt: string, imageIds?: string[], videoIds?: string[], attachmentOrder?: string[], audioIds?: string[], onAccepted?: (state: AgentState) => void, refreshReferencePlan = false, action?: AgentTurnAction): Promise<AgentState> {
   const state = getAgentState(id);
   if (state.status === 'running') throw new AgentTurnConflictError('Agent 正在执行，请等待或先停止。');
+  const resolvedAction = action?.type === 'execute-routes'
+    ? resolveExecuteRoutesAction(state.experiment, action.proposalId, action.routeIds)
+    : undefined;
+  if (action && !resolvedAction) throw new AgentInputError('所选路线提案已过期或不存在，请刷新实验台后重试。');
+  const visiblePrompt = resolvedAction ? resolvedAction.displayText : prompt;
+  const effectivePrompt = resolvedAction
+    ? (prompt.trim() ? `${resolvedAction.modelDelta}\n\n补充说明：${prompt.trim()}` : resolvedAction.modelDelta)
+    : prompt;
   // Snapshot this turn's references before asynchronous setup or later asset edits.
   const project = getProject(id);
   const assets = project?.assets || [];
@@ -745,7 +755,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   const availableVideos = assets.filter(asset => asset.kind === 'video');
   const official = !!officialJobFor(id);
   const referenceVideo = availableVideos[0];
-  const referenceMode = !official && referenceVideo?.duration ? refreshReferencePlan ? 'plan' : referenceVideoWorkflowFor(prompt) : undefined;
+  const referenceMode = !official && !resolvedAction && referenceVideo?.duration ? refreshReferencePlan ? 'plan' : referenceVideoWorkflowFor(effectivePrompt) : undefined;
   const referenceWork: ReferenceVideoWork | undefined = referenceMode && referenceVideo ? { mode: referenceMode, videoId: referenceVideo.id } : undefined;
   if (referenceWork && refreshReferencePlan) referenceWork.previousDraft = {
     updatedAt: project?.videoProductionPlan?.updatedAt,
@@ -782,7 +792,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   const history = state.messages.slice(-16).filter(message => message.role !== 'event')
     .map(message => `${message.role}: ${message.text.slice(0, 2000)}${agentAttachmentContext(message)}`).join('\n\n').slice(-16000);
   const createdAt = new Date().toISOString();
-  const userMessage: AgentMessage = { id: randomUUID(), role: 'user', text: prompt, createdAt, attachmentOrder: [...order], attachmentsSent: false, work: createAgentWork(createdAt), ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(audios.length ? { audios } : {}) };
+  const userMessage: AgentMessage = { id: randomUUID(), role: 'user', text: visiblePrompt, createdAt, attachmentOrder: [...order], attachmentsSent: false, work: createAgentWork(createdAt), ...(resolvedAction ? { action: resolvedAction.action } : {}), ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(audios.length ? { audios } : {}) };
   const attachmentInputs: ({ type: 'text'; text: string } | { type: 'localImage'; path: string })[] = [];
   for (const [index, attachment] of agentMessageAttachments(userMessage).entries()) {
     attachmentInputs.push({ type: 'text', text: agentAttachmentDescription(attachment, index) });
@@ -811,6 +821,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   try {
     onAccepted?.(state);
     const cwd = experimentWorkspace(id);
+    fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const presentation = normalizeAgentPresentation(state.presentation);
     const hasCreativeArtifacts = !!(
       project?.videoProductionPlan
@@ -819,7 +830,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
       || project?.composedVideos?.length
       || state.experiment?.nodes?.length
     );
-    const qaMode = isEverydayQaRequest(prompt, {
+    const qaMode = !resolvedAction && isEverydayQaRequest(effectivePrompt, {
       official,
       hasReferenceWorkflow: !!referenceWork,
       hasReferenceVideo: availableVideos.length > 0,
@@ -860,13 +871,18 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
         title: `Runtime context · ${selected} (${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}) · mode=${instructionMode} · adaptation=${normalizeAgentAdaptation(state.adaptation)} · presentation=${presentation}`,
         content: `Workspace: ${cwd}\nModel: ${selected} (${provider.key})\nMode: ${instructionMode}\nEffort: ${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}\nAdaptation: ${normalizeAgentAdaptation(state.adaptation)}\nPresentation: ${presentation}\nReference Workflow: ${referenceWork?.mode || 'none'}`,
       },
+      ...(resolvedAction ? [{
+        source: 'state-event',
+        title: `State Event · ${resolvedAction.action.kind}`,
+        content: resolvedAction.modelDelta,
+      }] : []),
       ...(attachmentInputs.length ? [{
         source: 'attachments-context',
         title: `Attachments injected (${images.length} img, ${videos.length} video, ${audios.length} audio)`,
         content: attachmentInputs.filter((a): a is { type: 'text'; text: string } => a.type === 'text').map(a => a.text).join('\n'),
       }] : []),
     ];
-    startLangfuseTrace({ projectId: id, projectTitle: project?.title || '未命名创意', prompt, model: selected, provider: provider.key, effort: turnEffort || provider.effort, instructionsVersion, turnIndex, systemPrompt: developerInstructions, contextSnippets });
+    startLangfuseTrace({ projectId: id, projectTitle: project?.title || '未命名创意', prompt: visiblePrompt, model: selected, provider: provider.key, effort: turnEffort || provider.effort, instructionsVersion, turnIndex, systemPrompt: developerInstructions, contextSnippets });
     // Resuming an old Codex thread does not rewrite its original developer
     // instructions. Start a versioned context while retaining the full visible
     // conversation and a bounded history seed for the new model context.
@@ -874,7 +890,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     const mountMcp = !qaMode;
     if (!state.threadId || upgrade) {
       reportAgentProgress(id, state, '正在创建会话…');
-      const started = await client.call('thread/start', { model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, serviceName: PLATFORM_TOOL_SERVER_NAME, developerInstructions, config: configFor(id, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
+      const started = await client.call('thread/start', { model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, serviceName: PLATFORM_TOOL_SERVER_NAME, developerInstructions, config: configFor(id, provider, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
       if (!started.thread?.id) throw new Error('无法创建 Codex 对话。');
       if (upgrade) state.previousThreadId = state.threadId;
       state.threadId = started.thread.id;
@@ -882,7 +898,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
       client.markThreadLoaded(state.threadId!, id);
     } else if (!client.hasLoadedThread(state.threadId)) {
       reportAgentProgress(id, state, '正在恢复会话…');
-      await client.call('thread/resume', { threadId: state.threadId, excludeTurns: true, model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, developerInstructions, config: configFor(id, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
+      await client.call('thread/resume', { threadId: state.threadId, excludeTurns: true, model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, developerInstructions, config: configFor(id, provider, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
       client.markThreadLoaded(state.threadId, id);
     }
     state.model = selected;
@@ -896,7 +912,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     state.activity = submittingTurn;
     recordAgentWork(state.messages, submittingTurn);
     save(id);
-    const started = await client.call('turn/start', { threadId: state.threadId, input: [{ type: 'text', text: contextSeed + appendPresentationRequest(prompt + referenceContext + workflowContext, presentation) }, ...attachmentInputs], cwd, approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: selected, ...(turnEffort ? { effort: turnEffort } : {}) });
+    const started = await client.call('turn/start', { threadId: state.threadId, input: [{ type: 'text', text: contextSeed + appendPresentationRequest(effectivePrompt + referenceContext + workflowContext, presentation) }, ...attachmentInputs], cwd, approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: selected, ...(turnEffort ? { effort: turnEffort } : {}) });
     if (started.turn?.id) client.bindTurn(id, started.turn.id);
     userMessage.attachmentsSent = true;
     if (state.status === 'running') {

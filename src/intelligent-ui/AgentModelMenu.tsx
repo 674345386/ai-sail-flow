@@ -1,0 +1,369 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronRight, Info } from 'lucide-react';
+import { effortsForAgentModel } from '../../shared/agent-models';
+import { ProviderModelIcon } from './AgentComposerIcons';
+
+export type ServerModelOption = {
+  model: string;
+  label: string;
+  provider?: string;
+  supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[];
+};
+
+type CuratedModelEntry = {
+  id: string;
+  label: string;
+  provider: 'gemini' | 'claude' | 'deepseek' | 'openai' | 'other';
+  defaultEffort: string;
+  efforts: string[];
+  isNew?: boolean;
+  info: string;
+  isOrchestrator?: boolean;
+};
+
+const CURATED_MODELS: CuratedModelEntry[] = [
+  {
+    id: 'gemini-4-neon',
+    label: 'Gemini 4 Neon',
+    provider: 'gemini',
+    defaultEffort: 'medium',
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+    isNew: true,
+    info: '旗舰多模态与高速推理模型，适合复杂创作编排与高精视觉任务。',
+  },
+  {
+    id: 'gemini-4-carbon',
+    label: 'Gemini 4 Carbon',
+    provider: 'gemini',
+    defaultEffort: 'medium',
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+    info: '均衡性能与深度分析能力，适合长上下文规划与脚本迭代。',
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen',
+    provider: 'gemini',
+    defaultEffort: 'medium',
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+    info: '超低延迟轻量模型，适合快速问答、草稿润色与即时修改。',
+  },
+  {
+    id: 'orchestrator',
+    label: 'Orchestrator',
+    provider: 'gemini',
+    defaultEffort: 'high',
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+    isNew: true,
+    isOrchestrator: true,
+    info: '多模型智能编排器：自动路由子任务，由主控模型统筹全局规划与质量验证。',
+  },
+  {
+    id: 'claude-opus-5.5',
+    label: 'Claude Opus 5.5',
+    provider: 'claude',
+    defaultEffort: 'medium',
+    efforts: ['low', 'medium', 'high', 'max'],
+    info: '深度架构设计与长文本精细写作模型。',
+  },
+  {
+    id: 'claude-sonnet-5.5',
+    label: 'Claude Sonnet 5.5',
+    provider: 'claude',
+    defaultEffort: 'medium',
+    efforts: ['low', 'medium', 'high'],
+    info: '高性价比日常编码、分镜撰写与多轮交互模型。',
+  },
+];
+
+const ORCHESTRATOR_SUBMODELS = [
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'gemini' as const, defaultEffort: 'high' },
+  { id: 'deepseek-flash', label: 'DeepSeek-V4.1-Flash-1017', provider: 'deepseek' as const, defaultEffort: 'high' },
+  { id: 'claude-opus-5.5', label: 'Claude Opus 5.5', provider: 'claude' as const, defaultEffort: 'medium' },
+];
+
+const EFFORT_LABELS: Record<string, { label: string; desc: string }> = {
+  low: { label: 'Low', desc: '最快响应，轻量思考' },
+  medium: { label: 'Medium', desc: '速度与推理深度均衡' },
+  high: { label: 'High', desc: '更深推理与更稳规划' },
+  xhigh: { label: 'XHigh', desc: '复杂难题深度拆解' },
+  max: { label: 'Max', desc: '极限推理预算' },
+};
+
+export function formatEffortLabel(effort: string): string {
+  const key = effort.toLowerCase();
+  return EFFORT_LABELS[key]?.label || (effort ? effort.charAt(0).toUpperCase() + effort.slice(1) : 'High');
+}
+
+function inferProvider(modelId: string, provider?: string): CuratedModelEntry['provider'] {
+  const key = `${provider || ''} ${modelId}`.toLowerCase();
+  if (key.includes('gemini')) return 'gemini';
+  if (key.includes('claude') || key.includes('opus') || key.includes('sonnet')) return 'claude';
+  if (key.includes('deepseek')) return 'deepseek';
+  if (key.includes('gpt')) return 'openai';
+  return 'other';
+}
+
+export function AgentModelMenu({
+  open,
+  anchorEl,
+  menuId,
+  currentModel,
+  currentModelLabel,
+  currentEffort,
+  orchestratorEnabled,
+  serverModels,
+  modelSaving,
+  onSelectModel,
+  onToggleOrchestrator,
+  onClose,
+}: {
+  open: boolean;
+  anchorEl: HTMLElement | null;
+  menuId: string;
+  currentModel: string;
+  currentModelLabel: string;
+  currentEffort: string;
+  orchestratorEnabled: boolean;
+  serverModels: ServerModelOption[];
+  modelSaving: boolean;
+  onSelectModel: (model: string, effort?: string, enableOrchestrator?: boolean) => void;
+  onToggleOrchestrator: (enabled: boolean) => void;
+  onClose: () => void;
+}) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
+  const [submenuTop, setSubmenuTop] = useState<number>(126);
+  const [coords, setCoords] = useState<{ left: number; bottom: number; flipLeft: boolean }>({
+    left: 16,
+    bottom: 72,
+    flipLeft: false,
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    setHoveredRowId(orchestratorEnabled ? 'orchestrator' : currentModel);
+  }, [open, orchestratorEnabled, currentModel]);
+
+  const rows = useMemo<CuratedModelEntry[]>(() => {
+    const serverById = new Map(serverModels.map(item => [item.model, item]));
+    const base = CURATED_MODELS.map(item => {
+      if (item.isOrchestrator) return item;
+      const live = serverById.get(item.id);
+      if (!live) return item;
+      const liveEfforts = live.supportedReasoningEfforts?.map(e => e.reasoningEffort).filter(Boolean);
+      return {
+        ...item,
+        label: live.label || item.label,
+        efforts: liveEfforts?.length ? liveEfforts : item.efforts,
+      };
+    });
+    const knownIds = new Set(base.map(item => item.id));
+    const extras: CuratedModelEntry[] = [];
+    for (const live of serverModels) {
+      if (knownIds.has(live.model)) continue;
+      if (live.model === currentModel || live.model === 'deepseek-flash') {
+        const liveEfforts = live.supportedReasoningEfforts?.map(e => e.reasoningEffort).filter(Boolean);
+        extras.push({
+          id: live.model,
+          label: live.label || live.model,
+          provider: inferProvider(live.model, live.provider),
+          defaultEffort: 'high',
+          efforts: liveEfforts?.length ? liveEfforts : [...effortsForAgentModel(live.model)],
+          info: `已接入服务端模型：${live.model}`,
+        });
+      }
+    }
+    return [...base, ...extras];
+  }, [serverModels, currentModel]);
+
+  useLayoutEffect(() => {
+    if (!open || !anchorEl) return;
+    const updatePosition = () => {
+      const rect = anchorEl.getBoundingClientRect();
+      const menuWidth = 312;
+      const submenuWidth = 286;
+      const left = Math.max(12, Math.min(rect.left - 8, window.innerWidth - menuWidth - 12));
+      const bottom = Math.max(12, window.innerHeight - rect.top + 12);
+      const flipLeft = left + menuWidth + submenuWidth + 16 > window.innerWidth;
+      setCoords({ left, bottom, flipLeft });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, anchorEl]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      if (anchorEl?.contains(target)) return;
+      onClose();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open, anchorEl, onClose]);
+
+  if (!open) return null;
+
+  const activeHoverRow = rows.find(r => r.id === hoveredRowId) || null;
+
+  const handleRowHover = (rowId: string, el: HTMLButtonElement | null) => {
+    setHoveredRowId(rowId);
+    if (el && popoverRef.current) {
+      const rowRect = el.getBoundingClientRect();
+      const popRect = popoverRef.current.getBoundingClientRect();
+      setSubmenuTop(Math.max(16, rowRect.top - popRect.top - 6));
+    }
+  };
+
+  return createPortal(
+    <div
+      ref={popoverRef}
+      id={menuId}
+      className="iua-v2-model-portal"
+      style={{ left: coords.left, bottom: coords.bottom }}
+      role="dialog"
+      aria-label="Model selection"
+      aria-busy={modelSaving}
+    >
+      <div className="iua-v2-model-card">
+        <header className="iua-v2-model-head">
+          <span>Model</span>
+        </header>
+
+        <div className="iua-v2-model-list" role="menu" aria-label="Models">
+          {rows.map(row => {
+            const isOrch = !!row.isOrchestrator;
+            const isCurrent = isOrch ? orchestratorEnabled : (!orchestratorEnabled && currentModel === row.id);
+            const isHovered = hoveredRowId === row.id;
+            const displayEffort = isOrch
+              ? `${currentModelLabel} ${formatEffortLabel(currentEffort)}`
+              : formatEffortLabel(currentModel === row.id ? currentEffort : row.defaultEffort);
+
+            return (
+              <button
+                key={row.id}
+                type="button"
+                role="menuitem"
+                disabled={modelSaving}
+                className={`iua-v2-model-row${isHovered ? ' is-hovered' : ''}${isCurrent ? ' is-selected' : ''}`}
+                onMouseEnter={e => handleRowHover(row.id, e.currentTarget)}
+                onFocus={e => handleRowHover(row.id, e.currentTarget)}
+                onClick={() => {
+                  if (isOrch) {
+                    onToggleOrchestrator(true);
+                    onSelectModel(currentModel, currentEffort, true);
+                  } else {
+                    onSelectModel(row.id, currentModel === row.id ? currentEffort : row.defaultEffort, false);
+                  }
+                }}
+              >
+                <span className="iua-v2-model-icon-slot" aria-hidden="true">
+                  {!isOrch && <ProviderModelIcon modelId={row.id} provider={row.provider} size={16} />}
+                </span>
+                <span className="iua-v2-model-label-group">
+                  <span className="iua-v2-model-name">{row.label}</span>
+                  <span className="iua-v2-model-effort">{displayEffort}</span>
+                  {row.isNew ? (
+                    <span className="iua-v2-new-pill" title={row.info}>
+                      <span>New</span>
+                      <Info size={11} strokeWidth={1.8} aria-hidden="true" />
+                    </span>
+                  ) : row.provider === 'gemini' ? (
+                    <span className="iua-v2-info-icon" title={row.info}>
+                      <Info size={12.5} strokeWidth={1.7} aria-hidden="true" />
+                    </span>
+                  ) : null}
+                </span>
+                <ChevronRight size={13} className="iua-v2-row-chevron" aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {activeHoverRow && (
+        <div
+          className={`iua-v2-submenu${coords.flipLeft ? ' is-flip-left' : ''}`}
+          style={{ top: submenuTop }}
+          role="menu"
+          aria-label={activeHoverRow.isOrchestrator ? 'Orchestrator lead models' : `${activeHoverRow.label} reasoning effort`}
+        >
+          {activeHoverRow.isOrchestrator ? (
+            ORCHESTRATOR_SUBMODELS.map(sub => {
+              const selected = orchestratorEnabled && currentModel === sub.id;
+              const subEffort = selected ? currentEffort : sub.defaultEffort;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  disabled={modelSaving}
+                  className={`iua-v2-sub-row${selected ? ' is-selected' : ''}`}
+                  onClick={() => onSelectModel(sub.id, subEffort, true)}
+                >
+                  <span className="iua-v2-model-icon-slot" aria-hidden="true">
+                    <ProviderModelIcon modelId={sub.id} provider={sub.provider} size={16} />
+                  </span>
+                  <span className="iua-v2-sub-label">
+                    <strong>{sub.label}</strong>
+                    <span>{formatEffortLabel(subEffort)}</span>
+                  </span>
+                  {selected ? (
+                    <Check size={14} className="iua-v2-sub-check" aria-hidden="true" />
+                  ) : (
+                    <ChevronRight size={13} className="iua-v2-row-chevron" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })
+          ) : (
+            <>
+              <div className="iua-v2-sub-head">{activeHoverRow.label} · Reasoning</div>
+              {activeHoverRow.efforts.map(level => {
+                const selected = !orchestratorEnabled && currentModel === activeHoverRow.id && currentEffort === level;
+                const meta = EFFORT_LABELS[level.toLowerCase()];
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selected}
+                    disabled={modelSaving}
+                    className={`iua-v2-sub-row is-effort${selected ? ' is-selected' : ''}`}
+                    onClick={() => onSelectModel(activeHoverRow.id, level, false)}
+                  >
+                    <span className="iua-v2-sub-effort-copy">
+                      <strong>{meta?.label || formatEffortLabel(level)}</strong>
+                      {meta?.desc && <small>{meta.desc}</small>}
+                    </span>
+                    {selected && <Check size={14} className="iua-v2-sub-check" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </>
+          )}
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
+}

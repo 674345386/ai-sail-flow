@@ -15,7 +15,7 @@ import { authDisplayName, authEmail, authLoginMethod } from './auth';
 import { BloubAvatar } from './bloub/BloubAvatar';
 import type { BloubAvatarConfig } from './bloub/bloubConfig';
 import { useDict } from './i18n';
-import { AUTH_TEXT, LANDING } from './landing-i18n';
+import { AUTH_TEXT } from './landing-i18n';
 import './account-menu.css';
 
 export default function AccountMenu({
@@ -50,7 +50,6 @@ export default function AccountMenu({
   onSignOut: () => void;
 }) {
   const t = useDict(AUTH_TEXT);
-  const landingAccountLabel = useDict(LANDING).nav.account;
   const [open, setOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -100,14 +99,13 @@ export default function AccountMenu({
     }
     return (
       <button type="button" className="account-chip" onClick={onOpenAuth}>
-        <span>
+        <span className={bloub ? 'account-menu-trigger-avatar' : undefined}>
           {bloub ? (
             <BloubAvatar
-              size={22}
+              size={24}
               shape={bloub.shape}
               color={bloub.color}
               expression={bloub.expression}
-              framed
               frozenAt={0}
             />
           ) : (
@@ -146,18 +144,17 @@ export default function AccountMenu({
         <span className="account-menu-trigger-avatar">
           {bloub ? (
             <BloubAvatar
-              size={variant === 'landing' ? 24 : 22}
+              size={variant === 'landing' ? 22 : 24}
               shape={bloub.shape}
               color={bloub.color}
               expression={bloub.expression}
-              framed
               frozenAt={0}
             />
           ) : (
             <img src={avatarUrl} alt="" />
           )}
         </span>
-        <span className="account-menu-trigger-name">{variant === 'landing' ? landingAccountLabel : shortName}</span>
+        <span className="account-menu-trigger-name">{shortName}</span>
         <ChevronDown
           size={13}
           aria-hidden="true"
@@ -176,11 +173,10 @@ export default function AccountMenu({
             <div className="account-menu-avatar">
               {bloub ? (
                 <BloubAvatar
-                  size={44}
+                  size={46}
                   shape={bloub.shape}
                   color={bloub.color}
                   expression={bloub.expression}
-                  framed
                   followPointer
                   label={t.avatar}
                 />

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, Palette, RotateCcw, SwatchBook } from 'lucide-react';
+import { ChevronDown, Palette, RotateCcw, SunMoon } from 'lucide-react';
 import { AGENT_SURFACE_DEFAULTS, AGENT_THEME_CONFIG, AGENT_THEME_FONTS, AGENT_THEME_REGIONS, AGENT_THEME_REGION_IDS, agentRegionMode, agentRegionUsesBackground, type AgentRegionPreferences, type AgentSurfacePreferences, type AgentThemeFont, type AgentThemeRegion, type ThemeMode } from './theme';
 import type { AgentThemeController } from './useAgentTheme';
 import './agent-theme-picker.css';
@@ -94,7 +94,7 @@ export function AgentThemePicker({ theme, backgroundControlsOpen, onOpenBackgrou
   return <details className="iua-theme-picker" ref={details} onKeyDown={event => {
     if (event.key === 'Escape' && details.current?.open) { details.current.open = false; summary.current?.focus(); event.stopPropagation(); }
   }}>
-    <summary ref={summary} title="主题" aria-label="主题"><SwatchBook size={16} strokeWidth={1.7} aria-hidden="true" /><span>主题</span><ChevronDown size={13} aria-hidden="true" /></summary>
+    <summary ref={summary} title="主题" aria-label="主题"><SunMoon size={15} strokeWidth={1.5} aria-hidden="true" /><span>主题</span><ChevronDown size={13} strokeWidth={1.6} aria-hidden="true" /></summary>
     <div className="iua-theme-menu" role="group" aria-label="Agent 主题设置">
       <label>整体主题<select value={combined} onChange={event => theme.setTheme(event.target.value as ThemeMode)}>
         {combined === 'custom' && <option value="custom" disabled>按区域设置</option>}{modeOptions}

@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
-import { Check, ChevronLeft, FileText, Film, GitBranch, Image, Maximize2, Play, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, FileText, Film, GitBranch, Image, LoaderCircle, Maximize2, Play, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
 import type { WorkbenchSource } from './ExperimentPlans';
 import { classifyStepCraft, CRAFT_STYLES, craftFilterLabel, graphHasVideoContext, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
@@ -365,30 +365,96 @@ export function ExperimentSplitWorkbench({
         <button type="button" className="lab-dual-btn" style={{ padding: '2px 8px' }} onClick={onOpenRoutes}>查看全部提案</button>
       </div>
       <div className="lab-split-body">
-        <div className="lab-split-grid">
+        <div className={`lab-split-overview-grid${summaries.length === 1 ? ' is-single' : ''}`}>
           {summaries.map(item => {
             const firstMedia = item.artifacts.find(a => a.url);
+            const isRunning = item.step.status === 'running' || (graph.runs || []).some(r => r.stepId === item.step.id && r.status === 'running');
+            const isCompleted = item.step.status === 'completed' || !!firstMedia?.url;
+            const isFailed = !isRunning && item.step.status === 'failed';
+            const statusClass = isRunning ? 'is-running' : isFailed ? 'is-failed' : isCompleted ? 'is-completed' : 'is-planned';
             return (
-              <button
-                type="button"
+              <div
+                role="button"
+                tabIndex={0}
                 key={item.step.id}
-                className="lab-split-mini-card"
+                className={`lab-step-overview-card ${statusClass}`}
                 style={{ '--dual-accent': item.accent, '--dual-soft': item.soft } as CSSProperties}
                 onClick={() => onSelectStep(item.step.id)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onSelectStep(item.step.id);
+                  }
+                }}
               >
-                <div className="lab-dual-step-top">
-                  <span className="lab-dual-step-code">STEP {String(item.index + 1).padStart(2, '0')}</span>
+                <div className="lab-step-overview-head">
+                  <span className="lab-step-code-badge">
+                    <span className="lab-step-status-dot" aria-hidden="true" />
+                    STEP {String(item.index + 1).padStart(2, '0')}
+                  </span>
                   <span className="lab-dual-craft-pill">{item.craftLabel}</span>
                 </div>
-                {firstMedia?.url ? (
-                  <div className="lab-focus-media" style={{ pointerEvents: 'none' }}>
-                    {firstMedia.mediaType === 'video' ? <video src={firstMedia.url} muted preload="metadata" /> : <img src={firstMedia.url} alt={firstMedia.title} />}
+
+                <div className="lab-step-overview-stage">
+                  {firstMedia?.url ? (
+                    <>
+                      <div className="lab-step-overview-media">
+                        {firstMedia.mediaType === 'video'
+                          ? <video src={firstMedia.url} muted preload="metadata" playsInline />
+                          : <img src={firstMedia.url} alt={firstMedia.title} />}
+                      </div>
+                      {item.artifacts.length > 0 && (
+                        <span className="lab-step-version-tag">
+                          {item.artifacts.length > 1 ? `${item.artifacts.length} 版产物` : 'V1'}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="lab-step-quick-preview"
+                        title="放大预览产物"
+                        aria-label={`放大预览 ${item.step.title}`}
+                        onClick={event => {
+                          event.stopPropagation();
+                          onPreview(firstMedia.id);
+                        }}
+                      >
+                        <Maximize2 size={12} />
+                      </button>
+                    </>
+                  ) : isRunning ? (
+                    <div className="lab-step-running-stage">
+                      <div className="lab-step-running-orb">
+                        <LoaderCircle size={18} className="lab-step-spin" />
+                      </div>
+                      <div className="lab-step-running-text">
+                        <strong>正在生成中…</strong>
+                        <span>{item.modelLabel}</span>
+                      </div>
+                      <div className="lab-step-running-bar"><span /></div>
+                    </div>
+                  ) : (
+                    <div className="lab-step-empty-stage">
+                      <span className="lab-step-empty-icon">
+                        {item.craftKind === 'video' ? <Film size={16} /> : item.craftKind === 'keyframe' ? <Image size={16} /> : <Sparkles size={16} />}
+                      </span>
+                      <span>{experimentStatusLabels[item.step.status]}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="lab-step-overview-body">
+                  <h4 className="lab-step-overview-title" title={item.step.title}>{item.step.title}</h4>
+                  <div className="lab-step-overview-meta">
+                    <span className="lab-step-model-tag" title={item.modelLabel}>{item.modelLabel}</span>
+                    <span className="lab-step-meta-right">
+                      <span className={`lab-step-status-text ${statusClass}`}>
+                        {isRunning ? '执行中' : experimentStatusLabels[item.step.status]}
+                      </span>
+                      <ArrowRight size={12} className="lab-step-arrow" />
+                    </span>
                   </div>
-                ) : (
-                  <div className="lab-focus-empty-slot" style={{ padding: '12px 6px' }}>{experimentStatusLabels[item.step.status]}</div>
-                )}
-                <strong style={{ fontSize: '11.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.step.title}</strong>
-              </button>
+                </div>
+              </div>
             );
           })}
         </div>

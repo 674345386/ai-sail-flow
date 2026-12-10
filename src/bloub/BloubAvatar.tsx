@@ -10,7 +10,8 @@ import { bloubPaperColor } from './bloubConfig';
 
 const R = RAYON;
 const VB = DEMI_VIEWBOX;
-const VIEWBOX = `${-VB} ${-VB} ${VB * 2} ${VB * 2}`;
+const VB_FRAMED_BODY = 120;
+const VB_UNFRAMED_BODY = 114;
 
 export interface BloubAvatarProps {
   size?: number;
@@ -164,19 +165,27 @@ export function BloubAvatar({
 
   const frame = staticFrame ?? liveFrame;
   const maskId = `bloub-mask-${uid}`;
+  const hasOuterDecor =
+    frame.arcs.length > 0 ||
+    frame.dots.length > 0 ||
+    Boolean(frame.notif) ||
+    (state !== 'idle' && state !== 'wide' && state !== 'sleep');
+  const viewBoxHalf = hasOuterDecor ? VB : framed ? VB_FRAMED_BODY : VB_UNFRAMED_BODY;
+  const viewBox = `${-viewBoxHalf} ${-viewBoxHalf} ${viewBoxHalf * 2} ${viewBoxHalf * 2}`;
 
   const svg = (
     <svg
       ref={svgRef}
       width={size}
       height={size}
-      viewBox={VIEWBOX}
+      viewBox={viewBox}
+      preserveAspectRatio="xMidYMid meet"
       className={framed ? 'bloub-svg' : className ? `bloub-svg ${className}` : 'bloub-svg'}
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
       focusable="false"
-      style={{ display: 'block', flexShrink: 0 }}
+      style={{ display: 'block', width: size, height: size, flexShrink: 0 }}
     >
       <defs>
         <mask id={maskId}>
@@ -252,6 +261,7 @@ export function BloubAvatar({
         placeItems: 'center',
         width: size,
         height: size,
+        aspectRatio: '1 / 1',
         borderRadius: '50%',
         background: frameBackground ?? paper,
         boxShadow: frameOutline ? `inset 0 0 0 1px ${outlineColor}` : undefined,

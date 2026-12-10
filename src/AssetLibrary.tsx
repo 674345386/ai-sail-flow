@@ -260,13 +260,16 @@ function SearchTools({ query, onQuery, sort, onSort, recentMode = false }: { que
     <select className="media-sort" value={sort} onChange={event => onSort(event.target.value as Sort)} aria-label="素材排序"><option value="recent">{recentMode ? '按时间' : '最近上传'}</option><option value="oldest">{recentMode ? '最早' : '最早上传'}</option><option value="name">名称</option></select></>;
 }
 
-export function MediaLibraryPage({ user, onSelect, onUpload, onSignIn }: { user: User | null; onSelect: (item: LibraryMedia) => void; onUpload: () => void; onSignIn: () => void }) {
+export function MediaLibraryPage({ user, onSelect, onSignIn }: { user: User | null; onSelect: (item: LibraryMedia) => void; onSignIn: () => void }) {
   const [filter, setFilter] = useState<Exclude<Filter, 'recent'>>('all');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('recent');
   const { items: visible, counts, matchingTotal, loading, warning, nextCursor, refresh, loadMore } = useLibrary(user, filter, query, sort);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const uploadInput = useRef<HTMLInputElement>(null);
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState<Map<string, LibrarySelectionItem>>(new Map());
   const [selectingAll, setSelectingAll] = useState(false);
@@ -275,6 +278,23 @@ export function MediaLibraryPage({ user, onSelect, onUpload, onSignIn }: { user:
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;
   const { deleting, deleteError, clearDeleteError, remove, confirmation } = useMediaDeletion();
+  const triggerUpload = () => {
+    if (publicAuthRequired && !user) { onSignIn(); return; }
+    uploadInput.current?.click();
+  };
+  const uploadFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setUploadError('');
+    for (const file of files) {
+      const kind = file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name) ? 'video' : 'image';
+      const limit = kind === 'image' ? 10 : 250;
+      if (file.size > limit * 1024 * 1024) { setUploadError(`${file.name} 超过 ${limit} MB，请选择更小的文件。`); return; }
+    }
+    setUploading(true);
+    try { await uploadLibraryFiles(files); }
+    catch (error) { setUploadError(message(error)); }
+    finally { setUploading(false); }
+  };
   const sync = async () => {
     setSyncing(true); setSyncError('');
     try { await syncMediaLibrary(user); }
@@ -310,17 +330,18 @@ export function MediaLibraryPage({ user, onSelect, onUpload, onSignIn }: { user:
     finally { if (ticket === selectionScope.current) setSelectingAll(false); }
   };
   return <section className="all-media-page" tabIndex={-1}>
-    <header className="all-media-heading"><div><h1>所有媒体</h1><p>上传过的图片与视频，随时查看、随时复用。</p></div><div className="all-media-heading-actions"><button className="btn" type="button" aria-pressed={selecting} disabled={deleting || (!visible.length && !selecting)} onClick={() => { setSelecting(!selecting); clearSelection(); }}><ListChecks size={16} />{selecting ? '取消批量' : '批量管理'}</button><button className="btn primary" type="button" disabled={deleting} onClick={onUpload}><Upload size={16} />添加素材</button></div></header>
+    <input ref={uploadInput} hidden type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.mov" onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ''; void uploadFiles(files); }} />
+    <header className="all-media-heading"><div><h1>所有媒体</h1><p>上传过的图片与视频，随时查看、随时复用。</p></div><div className="all-media-heading-actions"><button className="btn" type="button" aria-pressed={selecting} disabled={deleting || (!visible.length && !selecting)} onClick={() => { setSelecting(!selecting); clearSelection(); }}><ListChecks size={16} />{selecting ? '取消批量' : '批量管理'}</button><button className="btn primary" type="button" disabled={deleting || uploading} onClick={triggerUpload}>{uploading ? <><LoaderCircle className="spin" size={16} />正在上传…</> : <><Upload size={16} />添加素材</>}</button></div></header>
     <div className="all-media-toolbar"><div className="all-media-tabs"><Categories filter={filter} onFilter={next => { if (next !== 'recent') { setFilter(next); clearSelection(); } }} counts={counts} categories={libraryCategories} /></div><SearchTools query={query} onQuery={next => { setQuery(next); clearSelection(); }} sort={sort} onSort={setSort} /></div>
     <div className="media-sync-note"><Cloud size={14} />{!publicAuthRequired ? <span>本机上传的素材保存在当前设备</span> : user ? <><span>{syncing ? '正在同步到云端…' : '已启用私有云端素材库'}</span><button type="button" disabled={syncing} onClick={() => void sync()}>同步素材</button></> : <><span>登录后查看账号的私有素材库</span><button type="button" onClick={onSignIn}>登录</button></>}</div>
     {selecting && <div className="all-media-selection-bar"><label className="all-media-select-all"><input type="checkbox" checked={allSelected} ref={node => { if (node) node.indeterminate = selectedItems.length > 0 && !allSelected; }} disabled={deleting || selectingAll || !visible.length} onChange={() => void toggleAll()} />全选当前结果</label><span role="status">{`已选择 ${selectedItems.length} 个素材`}</span><button className="btn media-bulk-delete" type="button" disabled={deleting || selectingAll || !selectedItems.length} onClick={async () => { if (await remove(selectedItems)) clearSelection(); }}>{deleting ? <LoaderCircle className="spin" size={15} /> : <Trash2 size={15} />}{deleting ? '正在删除…' : `删除所选 (${selectedItems.length})`}</button></div>}
     {selectionError && <div className="asset-library-error" role="alert">{selectionError}</div>}
-    {(warning || syncError || deleteError) && <div className="asset-library-error" role="alert">{deleteError || warning || syncError}<button type="button" disabled={deleting || syncing} onClick={() => { clearDeleteError(); if (syncError && !warning && !deleteError) void sync(); else void refresh(); }}>重试</button></div>}
+    {(warning || syncError || deleteError || uploadError) && <div className="asset-library-error" role="alert">{deleteError || uploadError || warning || syncError}<button type="button" disabled={deleting || syncing || uploading} onClick={() => { clearDeleteError(); setUploadError(''); if (syncError && !warning && !deleteError && !uploadError) void sync(); else void refresh(); }}>重试</button></div>}
     {deleting && !selecting && <p className="media-delete-status" role="status"><LoaderCircle className="spin" size={14} />正在删除素材…</p>}
     {visible.length ? <div className="all-media-grid">{visible.map(item => <div className="all-media-item" key={item.id}><button type="button" className={`all-media-card ${selecting && selection.has(item.id) ? 'selected' : ''}`} disabled={deleting} onClick={() => selecting ? toggleSelection(item) : onSelect(item)} aria-pressed={selecting ? selection.has(item.id) : undefined} aria-label={`${selecting ? selection.has(item.id) ? '取消选择' : '选择' : '查看'} ${item.name}`}>
       <Thumbnail item={item} /><span className="all-media-card-name" title={item.name}>{item.name}</span><span className="all-media-card-meta">{item.kind === 'image' ? '图片' : '视频'}{sizeLabel(item.size) && ` · ${sizeLabel(item.size)}`}<BackupStatus item={item} size={12} /></span>
       {selecting && <span className="media-select-mark" aria-hidden="true">{selection.has(item.id) && <Check size={15} />}</span>}
-    </button>{!selecting && <DeleteMediaButton item={item} disabled={deleting} onDelete={() => void remove([item])} />}</div>)}</div> : <div className="asset-library-empty">{loading ? <><LoaderCircle className="spin" size={24} /><span>正在读取素材…</span></> : <><Grid2X2 size={30} /><strong>{query ? '没有找到匹配的素材' : '这里会收录你上传的素材'}</strong><span>{query ? '试试其他名称或分类。' : '添加图片或视频，之后可以在不同创意中引用。'}</span>{!query && <button className="btn" type="button" onClick={onUpload}>添加素材</button>}</>}</div>}
+    </button>{!selecting && <DeleteMediaButton item={item} disabled={deleting} onDelete={() => void remove([item])} />}</div>)}</div> : <div className="asset-library-empty">{loading ? <><LoaderCircle className="spin" size={24} /><span>正在读取素材…</span></> : <><Grid2X2 size={30} /><strong>{query ? '没有找到匹配的素材' : '这里会收录你上传的素材'}</strong><span>{query ? '试试其他名称或分类。' : '添加图片或视频，之后可以在不同创意中引用。'}</span>{!query && <button className="btn" type="button" disabled={uploading} onClick={triggerUpload}>{uploading ? '正在上传…' : '添加素材'}</button>}</>}</div>}
     {nextCursor && <LibraryMore loading={loading} auto={!warning} load={loadMore} />}
     {confirmation}
   </section>;

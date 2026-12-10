@@ -1,16 +1,17 @@
-import { DEFAULT_IMAGE_MODEL, IMAGE_MODELS } from '../shared/image-generation-options';
+import { DEFAULT_IMAGE_MODEL } from '../shared/image-generation-options';
 import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from 'react';
-import { Archive, ArchiveRestore, ArrowUpRight, Check, ChevronRight, Clapperboard, ClipboardList, Compass, FolderOpen, ImagePlus, Images, Info, LoaderCircle, Package, PanelLeftClose, PanelLeftOpen, ShieldCheck, SlidersHorizontal, Sparkles, SquarePen, Terminal, X } from 'lucide-react';
+import { Activity as ActivityIcon, Archive, ArchiveRestore, BookOpen, Check, ChevronRight, FolderOpen, Images, Info, Layers, LoaderCircle, Package, PanelLeftClose, PanelLeftOpen, Plus, Settings, SquareTerminal, X } from 'lucide-react';
 import { defaultWorkspace, type Project, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { api } from './api';
 import { promptMediaKind } from '../shared/prompt-media';
 import { useAgentTheme } from './intelligent-ui/useAgentTheme';
-import { AgentThemePicker } from './intelligent-ui/AgentThemePicker';
+import WorkspaceSettingsDialog, { type ModelConnectionPayload, type SettingsTab } from './WorkspaceSettingsDialog';
 import { authDisplayName, authEmail, authErrorMessage, authRedirectUrl, initialAuthState, publicAuthRequired, syncPublicServerSession, supabase, loadAuthAvailability, unknownAuthAvailability, validEmail, validEmailCode, withAuthTimeout, readAuthCallback, clearAuthCallback, type AuthAvailability, type SailAuthState } from './auth';
 import AccountMenu from './AccountMenu';
 import AuthDialog from './AuthDialog';
 import WelcomeProfileDialog from './WelcomeProfileDialog';
 import { isNewUserFirstLogin, needsProfileSetup, saveUserProfile, useProfileAvatar, useProfileBloub } from './userProfile';
+import { writeStoredBloubConfig, type BloubAvatarConfig } from './bloub/bloubConfig';
 import { COLORS, SHAPES } from './bloub/bot/skins';
 import { EXPRESSIONS } from './bloub/bot/expressions';
 import AssetLibrary, { MediaLibraryPage } from './AssetLibrary';
@@ -58,31 +59,59 @@ function Field({ label, hint, error, errorId, children, className = '' }: { labe
 function Input(props: InputHTMLAttributes<HTMLInputElement>) { return <input {...props} className={`input ${props.className || ''}`} />; }
 function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropPressRef = useRef(false);
   useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog ref={ref} className={`modal ${wide ? 'wide' : ''}`} onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}><div className="modal-heading"><h2>{title}</h2><button className="icon-btn" aria-label="关闭" onClick={onClose}><X size={18} /></button></div>{children}</dialog>;
+  return <dialog ref={ref} className={`modal ${wide ? 'wide' : ''}`} onCancel={e => { e.preventDefault(); onClose(); }} onPointerDown={e => { backdropPressRef.current = e.target === e.currentTarget; }} onClick={e => { if (e.target === e.currentTarget && backdropPressRef.current) onClose(); backdropPressRef.current = false; }}><div className="modal-heading"><h2>{title}</h2><button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}><X size={18} /></button></div>{children}</dialog>;
 }
-function Badge({ children, tone = '' }: { children: ReactNode; tone?: string }) { return <span className={`badge ${tone}`}>{children}</span>; }
+function OriginalSailMark({ width = 24, height = 15 }: { width?: number; height?: number }) {
+  return (
+    <svg width={width} height={height} viewBox="-12 144 371 226" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+      <path d="M0.0,356.0 L74.6,156.0 L97.4,156.0 L172.0,356.0 L144.5,356.0 L120.7,292.2 L51.3,292.2 L27.5,356.0 Z M57.5,275.8 L114.5,275.8 L86.0,199.3 Z" />
+      <path d="M196.0,156.0 L224.6,156.0 L224.6,356.0 L196.0,356.0 Z" />
+      <path d="M238.1,156.0 Q308.1,243.7 346.6,349.0 Q297.8,358.0 238.1,356.0 Z M281.71,219.00 L260.96,231.82 L264.64,237.78 L285.39,224.96 Z M314.37,276.76 L276.45,295.46 L279.55,301.74 L317.47,283.04 Z" />
+    </svg>
+  );
+}
 function SidebarToggleIcon({ expanded }: { expanded: boolean }) {
   const Icon = expanded ? PanelLeftClose : PanelLeftOpen;
-  return <Icon size={18} strokeWidth={1.7} aria-hidden="true" />;
+  return <Icon size={16} strokeWidth={1.5} aria-hidden="true" />;
 }
 type OrganizationDialog = { kind: 'project-new' | 'project-edit' | 'creative-new' | 'creative-edit'; parentId: string; title: string; parentLocked?: boolean };
 function OrganizationForm({ dialog, groups, busy, error, onSubmit, onClose }: { dialog: OrganizationDialog; groups: WorkspaceProject[]; busy: boolean; error: string; onSubmit: (title: string, parentId: string, skills: SkillSelection[]) => void; onClose: () => void }) {
   const [title, setTitle] = useState(dialog.title);
   const [selectedParentId, setSelectedParentId] = useState(dialog.parentId);
   const [skills, setSkills] = useState<SkillSelection[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
   const creative = dialog.kind.startsWith('creative');
+  const isEdit = dialog.kind === 'project-edit' || dialog.kind === 'creative-edit';
   const parentId = dialog.parentLocked ? dialog.parentId : selectedParentId;
   const lockedParent = dialog.parentLocked ? groups.find(group => group.id === parentId) : undefined;
-  const heading = { 'project-new': '新建工作空间', 'project-edit': '重命名工作空间', 'creative-new': '新建会话', 'creative-edit': '编辑创意' }[dialog.kind];
-  return <Modal title={heading} onClose={onClose}><form onSubmit={event => { event.preventDefault(); onSubmit(title.trim(), parentId, skills); }}>
-    <p className="modal-description">{creative ? '每个创意独立保存参考素材、镜头拆解、Prompt 与生成结果。' : '工作空间用于归类相关创意，例如“夏装”。一个工作空间可以包含多个创意。'}</p>
+  const trimmed = title.trim();
+  const unchanged = isEdit && trimmed === dialog.title.trim() && (!creative || parentId === dialog.parentId);
+  const duplicateWorkspace = !creative && Boolean(trimmed) && groups.some(group => group.id !== (dialog.kind === 'project-edit' ? dialog.parentId : '') && group.title.trim().toLowerCase() === trimmed.toLowerCase());
+  const validationError = duplicateWorkspace ? '已存在同名工作空间，请换一个名称。' : '';
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    if (isEdit) input.select();
+  }, [dialog.kind, dialog.parentId, isEdit]);
+  const heading = { 'project-new': '新建工作空间', 'project-edit': '重命名工作空间', 'creative-new': '新建会话', 'creative-edit': '重命名会话' }[dialog.kind];
+  const description = {
+    'project-new': '工作空间用于归类相关会话与素材，例如“夏装”。一个工作空间可以包含多个会话。',
+    'project-edit': '修改后将同步更新左侧导航中的名称，不影响其中的会话与素材。',
+    'creative-new': '每个会话独立保存参考素材、方案拆解、Prompt 与生成结果。',
+    'creative-edit': '修改会话名称或调整所属工作空间。',
+  }[dialog.kind];
+  const displayError = validationError || error;
+  return <Modal title={heading} onClose={onClose}><form onSubmit={event => { event.preventDefault(); if (!trimmed || unchanged || duplicateWorkspace || (creative && !parentId)) return; onSubmit(trimmed, parentId, skills); }}>
+    <p className="modal-description">{description}</p>
     {lockedParent && <div className="field"><span className="field-label">所属工作空间</span><span style={{ overflowWrap: 'anywhere' }}>{lockedParent.title}</span></div>}
     {creative && !dialog.parentLocked && <Field label="所属工作空间"><select className="input" value={selectedParentId} disabled={busy} onChange={event => setSelectedParentId(event.target.value)}>{groups.map(group => <option key={group.id} value={group.id}>{group.title}</option>)}</select></Field>}
-    <Field label={creative ? '创意名称' : '工作空间名称'}><Input autoFocus required maxLength={120} value={title} disabled={busy} placeholder={creative ? '例如：色卡夏装换装上、青少年夏装' : '例如：夏装'} onChange={event => setTitle(event.target.value)} /></Field>
+    <Field label={creative ? '会话名称' : '工作空间名称'}><input ref={inputRef} className="input" autoFocus required maxLength={120} value={title} disabled={busy} placeholder={creative ? '例如：色卡夏装换装上、青少年夏装' : '例如：夏装'} onChange={event => setTitle(event.target.value)} /></Field>
     {dialog.kind === 'creative-new' && <SkillAssetPicker value={skills} onChange={setSkills} disabled={busy} />}
-    {error && <p className="field-error" role="alert">{error}</p>}
-    <div className="organization-form-actions"><button type="button" className="btn" disabled={busy} onClick={onClose}>取消</button><button className="btn primary" type="submit" disabled={busy || !title.trim() || (creative && !parentId)}>{busy ? '保存中' : dialog.kind === 'project-new' ? '创建工作空间' : dialog.kind === 'creative-new' ? '创建创意' : '保存'}</button></div>
+    {displayError && <p className="field-error" role="alert">{displayError}</p>}
+    <div className="organization-form-actions"><button type="button" className="btn" disabled={busy} onClick={onClose}>取消</button><button className="btn primary" type="submit" disabled={busy || !trimmed || unchanged || duplicateWorkspace || (creative && !parentId)}>{busy ? '保存中' : dialog.kind === 'project-new' ? '创建工作空间' : dialog.kind === 'creative-new' ? '创建会话' : '保存'}</button></div>
   </form></Modal>;
 }
 export default function App() {
@@ -91,7 +120,7 @@ export default function App() {
   const closeBackgroundControls = useCallback(() => {
     setBackgroundControlsOpen(false);
     const sidebar = document.querySelector<HTMLElement>('.sidebar');
-    const target = sidebar && sidebar.getBoundingClientRect().x >= 0 ? '.iua-theme-picker > summary' : '.mobile-menu';
+    const target = sidebar && sidebar.getBoundingClientRect().x >= 0 ? '.sidebar-settings-btn' : '.mobile-menu';
     document.querySelector<HTMLElement>(target)?.focus();
   }, []);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -113,19 +142,7 @@ export default function App() {
   const agentEntryStarting = useRef(false);
   const pendingAgentFiles = useRef<File[]>([]);
   const consumeAgentEntryDraft = useCallback(() => setAgentEntryDraft(null), []);
-  const [modal, setModal] = useState<'config' | 'settings' | null>(null);
-  const [imageApiKey, setImageApiKey] = useState('');
-  const [imageBaseUrl, setImageBaseUrl] = useState('');
-  const [imageModel, setImageModel] = useState('');
-  const [minimaxApiKey, setMinimaxApiKey] = useState('');
-  const [minimaxBaseUrl, setMinimaxBaseUrl] = useState('');
-  const [omniApiKey, setOmniApiKey] = useState('');
-  const [storageUrl, setStorageUrl] = useState('');
-  const [storageKey, setStorageKey] = useState('');
-  const [storageBucket, setStorageBucket] = useState('');
-  const [projectImageConcurrency, setProjectImageConcurrency] = useState(5);
-  const [projectVideoConcurrency, setProjectVideoConcurrency] = useState(5);
-  const [globalVideoConcurrency, setGlobalVideoConcurrency] = useState(8);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -143,8 +160,19 @@ export default function App() {
   const [profileEditing, setProfileEditing] = useState(false);
   const [profileSetupPrompt, setProfileSetupPrompt] = useState(false);
   const [shufflingBloub, setShufflingBloub] = useState(false);
+  const [pendingBloub, setPendingBloub] = useState<BloubAvatarConfig | null>(null);
+  const bloubSaveSeqRef = useRef(0);
+  const bloubSaveTimerRef = useRef<number | null>(null);
   const accountAvatar = useProfileAvatar(auth.user);
-  const accountBloub = useProfileBloub(auth.user);
+  const savedAccountBloub = useProfileBloub(auth.user);
+  const accountBloub = pendingBloub ?? savedAccountBloub;
+  useEffect(() => {
+    setPendingBloub(null);
+    if (bloubSaveTimerRef.current !== null) {
+      window.clearTimeout(bloubSaveTimerRef.current);
+      bloubSaveTimerRef.current = null;
+    }
+  }, [auth.user?.id]);
   const profileWelcomeOpen = auth.initialized && !!auth.user && (profileEditing || (profileSetupPrompt && !showLanding && !!project && needsProfileSetup(auth.user)));
   const [authEmailValue, setAuthEmailValue] = useState('');
   const [authCode, setAuthCode] = useState('');
@@ -205,11 +233,8 @@ export default function App() {
     setBusy(label); setError('');
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : '操作未完成'); } finally { setBusy(''); }
   };
-  const openConfiguration = () => {
-    setProjectImageConcurrency(status.concurrency?.projectImageConcurrency ?? 5);
-    setProjectVideoConcurrency(status.concurrency?.projectVideoConcurrency ?? 5);
-    setGlobalVideoConcurrency(status.concurrency?.globalVideoConcurrency ?? 8);
-    setModal('config');
+  const openConfiguration = (tab: SettingsTab = 'general') => {
+    setSettingsTab(tab);
   };
   useEffect(() => {
     if (!publicAuthRequired) return;
@@ -467,7 +492,7 @@ export default function App() {
     setError('');
     try {
       const parentId = fixedParentId || current.current?.parentProjectId || projectGroups[0]?.id;
-      const title = getLang() === 'en' ? 'New creative' : '新的创意';
+      const title = getLang() === 'en' ? 'New session' : '新会话';
       const next = await api<Project>('/api/projects', { method: 'POST', signal: controller.signal, timeoutMs: 15_000, body: JSON.stringify({ ...(parentId ? { parentProjectId: parentId } : {}), title }) });
       if (controller.signal.aborted) return;
       adopt(next, { status: 'idle', messages: [] });
@@ -495,7 +520,7 @@ export default function App() {
     const target = current.current;
     if (!target || target.id !== projectId) return;
     const rawTitle = (target.title || '').trim();
-    const isPlaceholder = !rawTitle || rawTitle === '新的创意' || rawTitle === 'New creative' || rawTitle === '未命名创意';
+    const isPlaceholder = !rawTitle || rawTitle === '新会话' || rawTitle === 'New session' || rawTitle === '新的创意' || rawTitle === 'New creative' || rawTitle === '未命名创意';
     if (!isPlaceholder) return;
     const cleaned = prompt
       .replace(/@[\w\u4e00-\u9fa5-]+/g, '')
@@ -518,14 +543,17 @@ export default function App() {
     if (!organizationDialog) return;
     if (organizationDialog.kind === 'project-new') {
       const group = await api<WorkspaceProject>('/api/workspace/projects', { method: 'POST', body: JSON.stringify({ title }) });
-      await refreshList(); setOrganizationDialog({ kind: 'creative-new', parentId: group.id, title: '' });
+      await refreshList();
+      setOrganizationDialog(null);
+      setNotice(`已创建工作空间「${group.title}」`);
       return;
     }
     if (organizationDialog.kind === 'project-edit') {
       const group = projectGroups.find(item => item.id === parentId);
-      if (!group) throw new Error('找不到这个项目，请刷新后再试。');
+      if (!group) throw new Error('找不到这个工作空间，请刷新后再试。');
       await api<WorkspaceProject>(`/api/workspace/projects/${parentId}`, { method: 'PUT', body: JSON.stringify({ title, revision: group.revision }) });
       await refreshList();
+      setNotice(`已重命名为「${title}」`);
     } else if (organizationDialog.kind === 'creative-edit') {
       const creative = current.current;
       if (!creative) return;
@@ -680,6 +708,27 @@ export default function App() {
 
   const L = useDict(LANDING);
   const profileDialogTheme = showLanding && !componentLibrary ? 'dark' : agentTheme.chatTheme === 'studio-white' ? 'light' : 'dark';
+  const updateAccountBloub = useCallback((nextBloub: BloubAvatarConfig) => {
+    setPendingBloub(nextBloub);
+    writeStoredBloubConfig(nextBloub);
+    const currentUser = auth.user;
+    if (!currentUser) return;
+    if (bloubSaveTimerRef.current !== null) {
+      window.clearTimeout(bloubSaveTimerRef.current);
+    }
+    const seq = ++bloubSaveSeqRef.current;
+    bloubSaveTimerRef.current = window.setTimeout(() => {
+      bloubSaveTimerRef.current = null;
+      void saveUserProfile(currentUser, authDisplayName(currentUser), { kind: 'bloub', bloub: nextBloub })
+        .then(updated => {
+          setAuth(current => current.user?.id === updated.id ? { ...current, user: updated, session: current.session ? { ...current.session, user: updated } : null } : current);
+          if (bloubSaveSeqRef.current === seq) setPendingBloub(null);
+        })
+        .catch(() => {
+          // Keep the local optimistic Bloub selection active even if remote profile sync fails.
+        });
+    }, 320);
+  }, [auth.user]);
   const shuffleAccountBloub = async () => {
     if (!auth.user || shufflingBloub || auth.busy) return;
     setShufflingBloub(true);
@@ -689,16 +738,20 @@ export default function App() {
         color: COLORS[Math.floor(Math.random() * COLORS.length)]!.id,
         expression: EXPRESSIONS[Math.floor(Math.random() * EXPRESSIONS.length)]!.id,
       };
+      setPendingBloub(nextBloub);
       const updated = await saveUserProfile(auth.user, authDisplayName(auth.user), { kind: 'bloub', bloub: nextBloub });
       setAuth(current => current.user?.id === updated.id ? { ...current, user: updated, session: current.session ? { ...current.session, user: updated } : null } : current);
+      setPendingBloub(null);
       setNotice('已为你更换新的 Bloub 头像');
     } catch (err) {
+      setPendingBloub(null);
       setError(err instanceof Error ? err.message : '更换头像失败，请稍后重试。');
     } finally {
       setShufflingBloub(false);
     }
   };
   const profileDialog = profileWelcomeOpen && auth.user ? <WelcomeProfileDialog key={auth.user.id} user={auth.user} avatarUrl={accountAvatar} firstRun={profileSetupPrompt && needsProfileSetup(auth.user)} theme={profileDialogTheme} onCancel={() => { setProfileEditing(false); setProfileSetupPrompt(false); }} onComplete={user => {
+    setPendingBloub(null);
     setAuth(current => current.user?.id === user.id ? { ...current, user, session: current.session ? { ...current.session, user } : null } : current);
     setProfileEditing(false); setProfileSetupPrompt(false); setAuthOpen(false); setShowLanding(false);
   }} /> : null;
@@ -763,22 +816,25 @@ export default function App() {
         setLandingMode('home');
         setShowLanding(true);
         window.scrollTo(0, 0);
-      }}><img className="brand-compact" src={LANDING_BRAND_MARK} alt="" width={28} height={28} /><div className="brand-icon"><img src="/assets/brand/sail-mark-dark.svg" alt="" width={40} height={40} /></div><div><strong>AI Creative Lab</strong><span>跨境内容工作台</span></div><Badge>V1</Badge></a><button className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button></div>
-      <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => void quickNewSession()}><SquarePen size={18} strokeWidth={1.7} aria-hidden="true" /><span>New Session</span></button>
-      <button type="button" className={`nav-item sidebar-media-button ${showMediaLibrary ? 'active' : ''}`} aria-label="所有媒体" title="所有媒体" aria-pressed={showMediaLibrary} disabled={!!busy} onClick={() => { setShowGenerationTasks(false); setShowLangfuseDev(false); setShowMediaLibrary(true); setSidebarOpen(false); }}><Images size={18} strokeWidth={1.7} aria-hidden="true" /><span>所有媒体</span></button>
-      <button type="button" className={`nav-item sidebar-generation-button ${showGenerationTasks ? 'active' : ''}`} aria-label="任务进度" title="任务进度" aria-pressed={showGenerationTasks} onClick={openGenerationTasks}><ClipboardList size={18} strokeWidth={1.7} aria-hidden="true" /><span>任务进度</span></button>
-      <button type="button" className={`nav-item ${showLangfuseDev ? 'active' : ''}`} aria-label="Langfuse 开发者监控" title="Langfuse 开发者监控" aria-pressed={showLangfuseDev} onClick={openLangfuseDev}><Terminal size={18} strokeWidth={1.7} aria-hidden="true" /><span>Langfuse 后台</span></button>
-      <a href="/research" className="nav-item sidebar-research-button" title="Research" aria-label="Research"><Compass size={18} strokeWidth={1.7} aria-hidden="true" /><span>Research</span></a>
+      }}><span className="sidebar-brand-mark"><OriginalSailMark /></span><strong className="sidebar-brand-name">AI Creative Lab</strong></a><button className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button></div>
+      <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => void quickNewSession()}><Plus size={15} strokeWidth={1.75} aria-hidden="true" /><span>新建会话</span></button>
+      <nav className="sidebar-primary-nav" aria-label="主导航">
+        <button type="button" className={`nav-item sidebar-media-button ${showMediaLibrary ? 'active' : ''}`} aria-label="所有媒体" title="所有媒体" aria-pressed={showMediaLibrary} disabled={!!busy} onClick={() => { setShowGenerationTasks(false); setShowLangfuseDev(false); setShowMediaLibrary(true); setSidebarOpen(false); }}><Images size={15} strokeWidth={1.5} aria-hidden="true" /><span>所有媒体</span></button>
+        <button type="button" className={`nav-item sidebar-library-button ${assetLibraryOpen ? 'active' : ''}`} disabled={disabled} onClick={publicAuthRequired && !auth.session ? openAuth : () => openAssetLibrary()} title="素材库" aria-label="素材库"><Layers size={15} strokeWidth={1.5} aria-hidden="true" /><span>素材库</span></button>
+        <button type="button" className={`nav-item sidebar-generation-button ${showGenerationTasks ? 'active' : ''}`} aria-label="任务进度" title="任务进度" aria-pressed={showGenerationTasks} onClick={openGenerationTasks}><ActivityIcon size={15} strokeWidth={1.5} aria-hidden="true" /><span>任务进度</span></button>
+        <button type="button" className={`nav-item sidebar-langfuse-button ${showLangfuseDev ? 'active' : ''}`} aria-label="Langfuse 开发者监控" title="Langfuse 开发者监控" aria-pressed={showLangfuseDev} onClick={openLangfuseDev}><SquareTerminal size={15} strokeWidth={1.5} aria-hidden="true" /><span>Langfuse 后台</span></button>
+        <a href="/research" className="nav-item sidebar-research-button" title="Research" aria-label="Research"><BookOpen size={15} strokeWidth={1.5} aria-hidden="true" /><span>Research</span></a>
+      </nav>
       <ProjectNavigation collapsed={sidebarIsCollapsed} onExpand={() => { setSidebarCollapsed(false); }} onSearch={() => setSearchPaletteOpen(true)} groups={projectGroups} creatives={projects} currentId={showGenerationTasks || showLangfuseDev ? '' : project.id} currentParentId={project.parentProjectId} busy={!!busy} running={running} showArchived={showArchived} onShowArchived={setShowArchived}
         agentActivities={agentActivity.activities} unreadIds={agentActivity.unreadIds}
         onNewProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onRenameProject={editParentProject} onNewCreative={openNewCreative} onSelect={switchProject} onArchive={setProjectArchived} />
+      {agentConversationVisible && project && taskAssetSummary?.projectId === project.id && (
+        <button type="button" className={`sidebar-config sidebar-task-assets-btn${taskAssetsProjectId === project.id ? ' active' : ''}`} title="当前任务素材" aria-label="当前任务素材" aria-expanded={taskAssetsProjectId === project.id} aria-controls="iua-task-assets" onClick={() => setTaskAssetsProjectId(current => current === project.id ? null : project.id)}><Package size={15} strokeWidth={1.5} aria-hidden="true" /><span>当前任务素材</span><small className="sidebar-utility-count">{taskAssetSummary.count}</small></button>
+      )}
       <div className="sidebar-footer-row">
-        {agentConversationVisible && project && taskAssetSummary?.projectId === project.id && <button type="button" className={`sidebar-config sidebar-utility-btn${taskAssetsProjectId === project.id ? ' active' : ''}`} title="当前任务素材" aria-label="当前任务素材" aria-expanded={taskAssetsProjectId === project.id} aria-controls="iua-task-assets" onClick={() => setTaskAssetsProjectId(current => current === project.id ? null : project.id)}><Package size={16} strokeWidth={1.7} aria-hidden="true" /><span>当前任务素材</span><small className="sidebar-utility-count">{taskAssetSummary.count}</small></button>}
-        <button type="button" className="sidebar-config sidebar-utility-btn" disabled={disabled} onClick={publicAuthRequired && !auth.session ? openAuth : () => openAssetLibrary()} title="素材库" aria-label="素材库"><FolderOpen size={16} strokeWidth={1.7} aria-hidden="true" /><span>素材库</span></button>
-        <AgentThemePicker theme={agentTheme} backgroundControlsOpen={backgroundControlsOpen} onOpenBackgroundControls={() => { setBackgroundControlsOpen(true); setSidebarOpen(false); }} />
-        <button className="sidebar-config" title="配置" aria-label="配置" onClick={openConfiguration}><SlidersHorizontal size={16} strokeWidth={1.7} aria-hidden="true" /><span>配置</span></button>
+        <button type="button" className={`sidebar-settings-btn${settingsTab !== null ? ' active' : ''}`} title="设置" aria-label="设置" onClick={() => openConfiguration('general')}><Settings size={15} strokeWidth={1.6} aria-hidden="true" /><span>设置</span></button>
         <div className="sidebar-account-row">
-          <AccountMenu variant="workspace" theme={studioWhiteShell && !isLaunchpadDark ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={openConfiguration} onSignOut={() => { void signOut(); }} />
+          <AccountMenu variant="workspace" theme={studioWhiteShell && !isLaunchpadDark ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={() => openConfiguration('models')} onSignOut={() => { void signOut(); }} />
         </div>
       </div>
     </aside>
@@ -795,18 +851,18 @@ export default function App() {
           </>}
           <span className="breadcrumb-current">组件配置中心</span>
         </div></div><div className="topbar-actions">
-        <AccountMenu variant="workspace" theme={studioWhiteShell ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={openConfiguration} onSignOut={() => { void signOut(); }} />
+        <AccountMenu variant="workspace" theme={studioWhiteShell ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={() => openConfiguration('models')} onSignOut={() => { void signOut(); }} />
       </div></header>}
       {componentLibrary && <div className="component-library-scroll"><Suspense fallback={<div role="status">正在打开组件配置中心…</div>}>
         <ComponentStudio workspaceHref={workspaceHref} />
       </Suspense></div>}
       <Activity mode={componentLibrary ? 'hidden' : 'visible'}>
       {project && workspaceVisible && <main className={showLangfuseDev || showGenerationTasks ? 'generation-workspace-main' : showMediaLibrary ? 'media-workspace-main' : 'canvas-workspace-main'}>
-        {showLangfuseDev ? <Suspense fallback={<div className="lf-empty">正在加载开发者监控后台…</div>}><LangfuseDevConsole onBack={() => setShowLangfuseDev(false)} /></Suspense> : showGenerationTasks ? <GenerationTasks theme={shellTheme} busy={!!busy} onOpenCreative={id => { void switchProject(id); }} /> : showMediaLibrary ? <MediaLibraryPage user={auth.user} onSelect={item => openAssetLibrary(item)} onUpload={() => openAssetLibrary()} onSignIn={openAuth} /> : <>
+        {showLangfuseDev ? <Suspense fallback={<div className="lf-empty">正在加载开发者监控后台…</div>}><LangfuseDevConsole onBack={() => setShowLangfuseDev(false)} /></Suspense> : showGenerationTasks ? <GenerationTasks theme={shellTheme} busy={!!busy} onOpenCreative={id => { void switchProject(id); }} /> : showMediaLibrary ? <MediaLibraryPage user={auth.user} onSelect={item => openAssetLibrary(item)} onSignIn={openAuth} /> : <>
         {project.archivedAt && <div className="banner sample"><Archive size={16} /><span>此创意已归档，素材和制作结果仍保存在本机。</span><button disabled={!!busy || running} onClick={() => setProjectArchived(project.id, false)}>恢复到所属工作空间 <ArchiveRestore size={14} /></button></div>}
         {error && <div className="banner error" role="alert"><Info size={16} /><span>{error}</span><button aria-label="关闭错误提示" onClick={() => setError('')}><X size={16} /></button></div>}
         <div className="unified-workspace">
-          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={project.id} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={updates?.connected} historyError={updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onOpenLangfuseDev={openLangfuseDev} onOpenAssetLibrary={() => openAssetLibrary()} onFirstMessageSent={autoTitleProject} onLaunchpadChange={setLaunchpadDark} /></Suspense></div>
+          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={project.id} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={updates?.connected} historyError={updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onBloubChange={updateAccountBloub} onOpenLangfuseDev={openLangfuseDev} onOpenAssetLibrary={() => openAssetLibrary()} onFirstMessageSent={autoTitleProject} onLaunchpadChange={setLaunchpadDark} /></Suspense></div>
         </div>
         </>}
       </main>}
@@ -814,57 +870,68 @@ export default function App() {
     </div>
     {notice && <div className="toast" role="status"><Check size={17} />{notice}</div>}
     {busy && <div className="busy-indicator" role="status"><LoaderCircle className="spin" size={14} />{busy}</div>}
-    {organizationDialog && <OrganizationForm key={`${organizationDialog.kind}:${organizationDialog.parentId}`} dialog={organizationDialog} groups={projectGroups} busy={!!busy} error={error} onSubmit={submitOrganization} onClose={() => { if (!busy) setOrganizationDialog(null); }} />}
-    {modal === 'config' && <Modal title="配置" onClose={() => setModal(null)}>
-      <section className="configuration-analysis configuration-language" aria-labelledby="configuration-language-title">
-        <div className="configuration-analysis-heading"><strong id="configuration-language-title">界面语言</strong><LanguageSwitch /></div>
-      </section>
-      <section className="configuration-analysis" aria-labelledby="configuration-analysis-title">
-        <div className="configuration-analysis-heading"><strong id="configuration-analysis-title">视频拆解模型</strong><small>跟随当前创意的 Agent</small></div>
-        <p>从 Agent 对话的模型菜单切换。参考视频在本地抽帧，再由所选模型分析。</p>
-      </section>
-      <section className="configuration-analysis" aria-labelledby="configuration-concurrency-title">
-        <div className="configuration-analysis-heading"><strong id="configuration-concurrency-title">并行生成配置</strong><small>立即生效 · 持久化保存</small></div>
-        <p>控制同一创意下同时生成图片、视频片段的并发上限（1–20）。</p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, marginTop: 10 }}>
-          <Field label="生图并行数"><Input type="number" min={1} max={20} value={projectImageConcurrency} onChange={e => setProjectImageConcurrency(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} /></Field>
-          <Field label="视频并行数"><Input type="number" min={1} max={20} value={projectVideoConcurrency} onChange={e => { const next = Math.max(1, Math.min(20, Number(e.target.value) || 1)); setProjectVideoConcurrency(next); if (globalVideoConcurrency < next) setGlobalVideoConcurrency(next); }} /></Field>
-          <Field label="全局视频上限"><Input type="number" min={projectVideoConcurrency} max={20} value={globalVideoConcurrency} onChange={e => setGlobalVideoConcurrency(Math.max(projectVideoConcurrency, Math.min(20, Number(e.target.value) || projectVideoConcurrency)))} /></Field>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
-          <button type="button" className="btn primary" disabled={!!busy} onClick={() => perform('正在保存并行配置', async () => {
-            await api('/api/settings/concurrency', { method: 'POST', body: JSON.stringify({ projectImageConcurrency, projectVideoConcurrency, globalVideoConcurrency }) });
-            setStatus(await api<Status>('/api/status'));
-            setNotice('并行生成配置已保存，立即生效');
-          })}>保存并行配置</button>
-        </div>
-      </section>
-      <div className="configuration-options">
-        <button className="configuration-option" onClick={() => setModal('settings')}><Sparkles size={18} /><span><strong>模型与图片生成</strong><small>{status.imageGeneration?.configured ? '模型已配置' : '配置模型连接'}</small></span><ChevronRight size={16} /></button>
-      </div>
-      <p className="configuration-local-note"><ShieldCheck size={14} />工作空间与创意资料保存在本机</p>
-    </Modal>}
-    {modal === 'settings' && <Modal title="模型连接" onClose={() => { setModal(null); setImageApiKey(''); setMinimaxApiKey(''); setMinimaxBaseUrl(''); setOmniApiKey(''); setStorageKey(''); }}>
-      <div className="settings-model"><span className="model-symbol"><ImagePlus size={22} /></span><div><h3>图片生成 · 创作素材与关键帧</h3><code>{status.imageGeneration?.model || DEFAULT_IMAGE_MODEL}</code></div><Badge>{status.imageGeneration?.configured ? '已配置' : '待连接'}</Badge></div>
-      <p className="modal-description">创作 Agent 使用这里配置的图片服务生成素材和场景关键帧。</p>
-      <Field label="图片生成 API Key"><Input type="password" autoComplete="off" spellCheck={false} placeholder={status.imageGeneration?.configured ? '已配置，更新时再填写' : '输入图片渠道 Key'} value={imageApiKey} onChange={e => setImageApiKey(e.target.value)} /></Field>
-      <Field label="图片生成接口地址"><Input type="url" autoComplete="off" spellCheck={false} placeholder={status.imageGeneration?.baseUrl || 'https://api.qzftech.top/v1'} value={imageBaseUrl} onChange={e => setImageBaseUrl(e.target.value)} /></Field>
-      <Field label="图片模型"><select className="input" value={imageModel || status.imageGeneration?.model || DEFAULT_IMAGE_MODEL} onChange={e => setImageModel(e.target.value)}>{(status.imageGeneration?.models || IMAGE_MODELS).map(model => <option key={model} value={model}>{model}</option>)}</select></Field>
-      <p className="modal-description">可选模型：Flare 2.6、Sunburst 2.6。这里选择单次请求使用的模型；失败后不会自动降级重发。</p>
-      <details className="creative-details" open={!status.minimaxVideoGeneration?.configured && !status.videoGeneration.configured}><summary>视频生成服务（MiniMax H3 / Omni）与参考素材存储</summary>
-      <div className="settings-model"><span className="model-symbol"><Clapperboard size={22} /></span><div><h3>MiniMax H3（默认视频引擎）</h3><code>h3-video · h3-video-frames</code></div><Badge>{status.minimaxVideoGeneration?.configured ? '已配置' : '待连接'}</Badge></div>
-      <Field label="MiniMax API Key" hint="对应环境变量 SOP_MINIMAX_API_KEY；支持文生视频、图生视频、首尾帧和九宫格视频。"><Input type="password" autoComplete="off" spellCheck={false} placeholder={status.minimaxVideoGeneration?.configured ? '已配置，更新时再填写' : '输入 MiniMax H3 API Key'} value={minimaxApiKey} onChange={e => setMinimaxApiKey(e.target.value)} /></Field>
-      <Field label="MiniMax 接口地址"><Input type="url" autoComplete="off" spellCheck={false} placeholder={status.minimaxVideoGeneration?.endpoint || 'https://hi.hi.run/api/open/v1'} value={minimaxBaseUrl} onChange={e => setMinimaxBaseUrl(e.target.value)} /></Field>
-      <div className="settings-model"><span className="model-symbol"><Clapperboard size={22} /></span><div><h3>Omni Flash 1.2</h3><code>omni_flash-1.2 · 720p</code></div><Badge>{status.videoGeneration.configured ? '已配置' : '待连接'}</Badge></div>
-      <Field label="Omni 视频服务 API Key" hint="对应环境变量 SOP_OMNI_API_KEY 或 SOP_VEO_API_KEY。"><Input type="password" autoComplete="off" spellCheck={false} placeholder={status.videoGeneration.configured ? '已配置，更新时再填写' : '输入 gaorui.cc 的 API Key'} value={omniApiKey} onChange={e => setOmniApiKey(e.target.value)} /></Field>
-      <div className="settings-model"><span className="model-symbol"><ImagePlus size={22} /></span><div><h3>Supabase 私有素材存储</h3><code>参考图片与视频使用临时链接</code></div><Badge>{status.keyframeStorage?.configured ? '已配置' : '待连接'}</Badge></div>
-      <Field label="Supabase 项目地址" hint="默认沿用当前项目的 Supabase 地址。"><Input type="url" autoComplete="off" value={storageUrl || status.keyframeStorage?.url || ''} placeholder="https://your-project.supabase.co" onChange={event => setStorageUrl(event.target.value)} /></Field>
-      <Field label="Supabase 服务端存储密钥" hint="填写 secret key 或 service_role key；只保存到服务端内存，重启后需重新填写。"><Input type="password" autoComplete="off" spellCheck={false} value={storageKey} placeholder={status.keyframeStorage?.configured ? '已配置，更新时再填写' : '输入服务端密钥'} onChange={event => setStorageKey(event.target.value)} /></Field>
-      <Field label="存储桶名称"><Input autoComplete="off" value={storageBucket || status.keyframeStorage?.bucket || 'sop-keyframes'} onChange={event => setStorageBucket(event.target.value)} /></Field>
-      <div className="settings-note"><ShieldCheck size={16} /><p>Omni 使用私有存储桶中的临时链接读取参考素材；MiniMax H3 直接上传参考图。公网部署请在服务端 .env.production 中配置环境变量。</p></div>
-      </details>
-      <div className="modal-actions"><a href="https://gaoruitech.apifox.cn/doc-8842676" target="_blank" rel="noreferrer">Omni 接口文档 <ArrowUpRight size={14} /></a><button className="btn primary" disabled={!!busy || (imageApiKey.trim().length < 16 && !imageModel && minimaxApiKey.trim().length < 16 && !minimaxBaseUrl.trim() && omniApiKey.trim().length < 16 && storageKey.trim().length < 16)} onClick={() => perform('正在配置', async () => { if (imageApiKey.trim() || imageModel || imageBaseUrl.trim()) await api('/api/settings/image-generation', { method: 'POST', body: JSON.stringify({ ...(imageApiKey.trim() ? { apiKey: imageApiKey } : {}), ...(imageBaseUrl.trim() ? { baseUrl: imageBaseUrl } : {}), model: imageModel || status.imageGeneration?.model || DEFAULT_IMAGE_MODEL }) }); if (minimaxApiKey.trim() || minimaxBaseUrl.trim()) await api('/api/settings/minimax', { method: 'POST', body: JSON.stringify({ ...(minimaxApiKey.trim() ? { apiKey: minimaxApiKey } : {}), ...(minimaxBaseUrl.trim() ? { baseUrl: minimaxBaseUrl } : {}) }) }); if (omniApiKey.trim()) await api('/api/settings/omni', { method: 'POST', body: JSON.stringify({ apiKey: omniApiKey }) }); if (storageKey.trim()) await api('/api/settings/keyframe-storage', { method: 'POST', body: JSON.stringify({ url: storageUrl || status.keyframeStorage?.url, apiKey: storageKey, bucket: storageBucket || status.keyframeStorage?.bucket || 'sop-keyframes' }) }); setStatus(await api<Status>('/api/status')); setImageApiKey(''); setImageModel(''); setImageBaseUrl(''); setMinimaxApiKey(''); setMinimaxBaseUrl(''); setOmniApiKey(''); setStorageKey(''); setModal(null); setNotice('模型连接已配置'); })}>保存连接</button></div>
-    </Modal>}
+    {organizationDialog && <OrganizationForm key={`${organizationDialog.kind}:${organizationDialog.parentId}`} dialog={organizationDialog} groups={projectGroups} busy={!!busy} error={error} onSubmit={submitOrganization} onClose={() => { if (!busy) { setError(''); setOrganizationDialog(null); } }} />}
+    <WorkspaceSettingsDialog
+      open={settingsTab !== null}
+      initialTab={settingsTab ?? 'general'}
+      uiTheme={studioWhiteShell && !isLaunchpadDark ? 'light' : 'dark'}
+      user={auth.user}
+      avatarUrl={accountAvatar}
+      bloub={accountBloub}
+      agentTheme={agentTheme}
+      backgroundControlsOpen={backgroundControlsOpen}
+      status={status}
+      busy={!!busy}
+      onClose={() => setSettingsTab(null)}
+      onOpenBackgroundControls={() => { setBackgroundControlsOpen(true); setSidebarOpen(false); }}
+      onEditProfile={() => setProfileEditing(true)}
+      onSaveConcurrency={next => {
+        void perform('正在保存并行配置', async () => {
+          await api('/api/settings/concurrency', { method: 'POST', body: JSON.stringify(next) });
+          setStatus(await api<Status>('/api/status'));
+          setNotice('并行生成配置已保存，立即生效');
+        });
+      }}
+      onSaveModels={(payload: ModelConnectionPayload) => {
+        void perform('正在配置', async () => {
+          if (payload.imageApiKey.trim() || payload.imageModel || payload.imageBaseUrl.trim()) {
+            await api('/api/settings/image-generation', {
+              method: 'POST',
+              body: JSON.stringify({
+                ...(payload.imageApiKey.trim() ? { apiKey: payload.imageApiKey } : {}),
+                ...(payload.imageBaseUrl.trim() ? { baseUrl: payload.imageBaseUrl } : {}),
+                model: payload.imageModel || status.imageGeneration?.model || DEFAULT_IMAGE_MODEL,
+              }),
+            });
+          }
+          if (payload.minimaxApiKey.trim() || payload.minimaxBaseUrl.trim()) {
+            await api('/api/settings/minimax', {
+              method: 'POST',
+              body: JSON.stringify({
+                ...(payload.minimaxApiKey.trim() ? { apiKey: payload.minimaxApiKey } : {}),
+                ...(payload.minimaxBaseUrl.trim() ? { baseUrl: payload.minimaxBaseUrl } : {}),
+              }),
+            });
+          }
+          if (payload.omniApiKey.trim()) {
+            await api('/api/settings/omni', { method: 'POST', body: JSON.stringify({ apiKey: payload.omniApiKey }) });
+          }
+          if (payload.storageKey.trim()) {
+            await api('/api/settings/keyframe-storage', {
+              method: 'POST',
+              body: JSON.stringify({
+                url: payload.storageUrl || status.keyframeStorage?.url,
+                apiKey: payload.storageKey,
+                bucket: payload.storageBucket || status.keyframeStorage?.bucket || 'sop-keyframes',
+              }),
+            });
+          }
+          setStatus(await api<Status>('/api/status'));
+          setSettingsTab(null);
+          setNotice('模型连接已配置');
+        });
+      }}
+    />
     <AssetLibrary open={assetLibraryOpen} user={auth.user} project={workspaceVisible ? project : null} workspaceProject={parentProject} target="all" initialSelection={initialMedia} onClose={() => { setAssetLibraryOpen(false); }} onReference={referenceMedia} onSignIn={() => { setAssetLibraryOpen(false); openAuth(); }} />
     {profileDialog}
     {authDialog}

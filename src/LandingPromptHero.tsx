@@ -23,7 +23,7 @@ const messages = {
     placeholderDeleteMs: 32,
     prompt: '描述你的创作想法', models: 'AI 创作模型',
     video: '视频', image: '图片', audio: '音频', kind: '支持上传的附件类型', attach: '添加视频、图片或音频，也可直接粘贴或拖入', remove: '移除',
-    start: '开始创作', preparing: '正在准备', overview: '认识 AI Creative Lab',
+    start: '发送', preparing: '正在准备', overview: '认识 AI Creative Lab',
     empty: '先写下你的想法或添加参考素材，再开始创作。', formats: '支持 JPG、PNG、WebP 图片，MP4、MOV、WebM 视频，以及 MP3、M4A、WAV、AAC、FLAC、OGG、Opus 音频。',
     tooLarge: '图片最多 10 MB，视频最多 250 MB，音频最多 50 MB。', tooMany: '最多添加 3 张参考图片、1 条参考视频和 1 个音频文件。',
     attachmentPrompt: '请查看附件中的参考素材，帮我继续创作。',
@@ -43,7 +43,7 @@ const messages = {
     placeholderDeleteMs: 22,
     prompt: 'Describe your creative idea', models: 'AI creative models',
     video: 'Video', image: 'Image', audio: 'Audio', kind: 'Supported attachment types', attach: 'Add video, images or audio; paste or drop files here', remove: 'Remove',
-    start: 'Start creating', preparing: 'Preparing', overview: 'Meet AI Creative Lab',
+    start: 'Send', preparing: 'Preparing', overview: 'Meet AI Creative Lab',
     empty: 'Write down your idea or add a reference to start creating.', formats: 'Add JPG, PNG or WebP images; MP4, MOV or WebM video; or MP3, M4A, WAV, AAC, FLAC, OGG or Opus audio.',
     tooLarge: 'Images can be up to 10 MB; videos up to 250 MB; audio up to 50 MB.', tooMany: 'Add up to 3 images, 1 video and 1 audio file.',
     attachmentPrompt: 'Please review the attached references and help me continue creating.',
@@ -228,7 +228,7 @@ export default function LandingPromptHero({ onStart, busy, error }: {
             <input ref={fileInput} type="file" accept={promptMediaAccept} multiple hidden disabled={busy} onChange={event => { addReferences(Array.from(event.target.files || [])); event.target.value = ''; }} />
             <div className="lp-media-types" role="list" aria-label={t.kind}><span role="listitem"><Film size={15} aria-hidden="true" />{t.video}</span><span role="listitem"><Image size={15} aria-hidden="true" />{t.image}</span><span role="listitem"><AudioLines size={15} aria-hidden="true" />{t.audio}</span></div>
           </div>
-          <button type="submit" className="lp-submit" data-ui-target="landing-start-creating" disabled={busy}>{busy && <LoaderCircle className="spin" size={16} />}<span>{busy ? t.preparing : t.start}</span>{!busy && <ArrowRight size={20} />}</button>
+          <button type="submit" className="lp-submit" data-ui-target="landing-start-creating" aria-label={busy ? t.preparing : t.start} title={busy ? t.preparing : t.start} disabled={busy}>{busy ? <LoaderCircle className="spin" size={18} aria-hidden="true" /> : <ArrowRight size={20} aria-hidden="true" />}</button>
         </div>
       </form>
       {(inputError || error) && <p id="lp-error" className="lp-error" role="alert">{inputError || error}</p>}

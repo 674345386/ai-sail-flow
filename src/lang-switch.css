@@ -1,4 +1,4 @@
-/* Landing header controls. */
+/* Landing header controls — sharp architectural 6px geometry matching the dark prism & editorial landing aesthetic. */
 .lang-switch { position: relative; display: inline-flex; font-size: 13px; line-height: 1; }
 .landing-nav .landing-social .lang-switch { font: inherit; }
 .landing-nav .landing-social :is(.lang-switch-button, .landing-account) {
@@ -6,37 +6,54 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 36px;
-  padding: 0 11px;
-  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, currentColor 5%, transparent);
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
   color: inherit;
   font: inherit;
+  font-size: 13px;
+  letter-spacing: -.005em;
   white-space: nowrap;
   cursor: pointer;
-  transition: background .18s, border-color .18s;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
 }
-.landing-nav .landing-social :is(.lang-switch-button:hover, .lang-switch-button[aria-expanded="true"], .landing-account:hover) {
-  border-color: color-mix(in srgb, currentColor 30%, transparent);
-  background: color-mix(in srgb, currentColor 12%, transparent);
+/* Language switch sits as a quiet ghost control aligned with the text nav links. */
+.landing-nav .landing-social .lang-switch-button {
+  color: color-mix(in srgb, currentColor 74%, transparent);
 }
-.landing-nav .landing-social :is(.lang-switch-button, .landing-account):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.landing-nav .landing-social :is(.lang-switch-button:hover, .lang-switch-button[aria-expanded="true"]) {
+  color: currentColor;
+  border-color: color-mix(in srgb, currentColor 14%, transparent);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+/* Account button uses a restrained hairline frame so identity / sign-in reads cleanly without pill bloat. */
+.landing-nav .landing-social .landing-account {
+  max-width: 176px;
+  min-width: 0;
+  border-color: color-mix(in srgb, currentColor 14%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.landing-nav .landing-social :is(.landing-account:hover, .landing-account.is-open) {
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.landing-nav .landing-social :is(.lang-switch-button, .landing-account):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .landing-nav .landing-social :is(.lang-switch-button, .landing-account) > svg { flex: none; }
-.landing-nav .landing-social .landing-account { max-width: 144px; min-width: 0; }
 .landing-nav .landing-account > img { flex: none; width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
 .landing-nav .landing-account > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lang-switch-button:focus-visible, .lang-switch-menu button:focus-visible { outline: 2px solid #d9a46a; outline-offset: 2px; }
-.lang-switch-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; min-width: 150px; margin: 0; padding: 6px; list-style: none; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; background: rgba(18,18,20,.92); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 18px 50px rgba(0,0,0,.5); }
+.lang-switch-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; min-width: 150px; margin: 0; padding: 5px; list-style: none; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: rgba(16,17,20,.94); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 18px 50px rgba(0,0,0,.5); }
 .landing-nav .landing-social .lang-switch-menu button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  padding: 9px 10px;
+  padding: 8px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: none;
   color: #e9e8e4;
   font-size: inherit;
@@ -50,7 +67,7 @@
 /* Raise the header stacking context above Playground while a menu is open. */
 .landing-page > .landing-nav:has(.lang-switch.is-open, .account-menu-trigger.is-open) { z-index: 50; }
 @media (max-width: 680px) {
-  .landing-nav .landing-social :is(.lang-switch-button, .landing-account) { padding-inline: 9px; }
+  .landing-nav .landing-social :is(.lang-switch-button, .landing-account) { padding-inline: 8px; }
 }
 @media (max-width: 400px) {
   .landing-nav .landing-social .lang-switch-button > span { display: none; }

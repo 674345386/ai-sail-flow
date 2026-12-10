@@ -14,27 +14,31 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  overflow: hidden;
+  width: 24px;
+  height: 24px;
+  aspect-ratio: 1 / 1;
+  overflow: visible;
   background: transparent;
 }
 
+.account-chip > span.account-menu-trigger-avatar,
 .account-chip.account-menu-trigger > span.account-menu-trigger-avatar {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  aspect-ratio: 1 / 1;
+  overflow: visible;
   background: transparent;
 }
 
 .landing-account.account-menu-trigger .account-menu-trigger-avatar {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 
 .account-menu-trigger-avatar img {
   width: 100%;
   height: 100%;
+  border-radius: 50%;
   object-fit: cover;
   display: block;
 }
@@ -49,7 +53,7 @@
   color: inherit;
   font-size: inherit;
   min-width: 0;
-  max-width: 108px;
+  max-width: 112px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -127,6 +131,21 @@
   animation: account-menu-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.landing-nav .account-menu-popover {
+  padding: 6px;
+  border-radius: 10px;
+}
+
+.landing-nav .account-menu-profile {
+  border-radius: 7px;
+}
+
+.landing-nav .account-menu-item,
+.landing-nav .account-menu-quick-edit,
+.landing-nav .account-menu-confirm {
+  border-radius: 6px;
+}
+
 @keyframes account-menu-in {
   from {
     opacity: 0;
@@ -151,8 +170,7 @@
   flex: none;
   width: 44px;
   height: 44px;
-  border-radius: 50%;
-  overflow: hidden;
+  overflow: visible;
   display: grid;
   place-items: center;
 }
@@ -160,6 +178,7 @@
 .account-menu-avatar img {
   width: 100%;
   height: 100%;
+  border-radius: 50%;
   object-fit: cover;
   display: block;
 }
@@ -375,55 +394,99 @@
   }
 }
 
-/* Sidebar bottom-left placement: full-width trigger & upward-opening popover */
+/* Sidebar bottom bar placement: compact avatar trigger beside Settings gear */
 .sidebar .sidebar-account-row {
-  width: 100%;
+  width: auto;
+  flex: none;
 }
 .sidebar .account-menu-root {
-  display: flex;
-  width: 100%;
+  display: inline-flex;
+  width: auto;
+}
+/* Match the sidebar's live surface tokens so the popover always aligns with the sidebar theme. */
+.sidebar .account-menu-root[data-menu-theme] {
+  --am-bg: var(--iui-canvas, #18191d);
+  --am-surface: var(--iui-surface, color-mix(in srgb, var(--sb-ink, #eeeff2) 5%, transparent));
+  --am-hover: var(--sb-hover, var(--iui-hover, rgba(255, 255, 255, 0.065)));
+  --am-border: var(--iui-border-strong, var(--sb-divider, rgba(255, 255, 255, 0.1)));
+  --am-divider: var(--sb-divider, var(--iui-border, rgba(255, 255, 255, 0.08)));
+  --am-ink: var(--sb-ink, var(--iui-ink, #eeeff2));
+  --am-muted: var(--sb-ink-muted, var(--iui-muted, #9296a3));
+  --am-sign-out: var(--iui-danger, #db9189);
+  --am-danger: var(--iui-danger, #f07b72);
+  --am-danger-bg: color-mix(in srgb, var(--iui-danger, #f07b72) 12%, transparent);
+  --am-shadow: var(--iui-shadow, 0 18px 46px rgba(0, 0, 0, 0.45), 0 2px 10px rgba(0, 0, 0, 0.28));
 }
 .sidebar .account-chip,
 .sidebar .account-chip.account-menu-trigger {
-  width: 100%;
-  max-width: none;
-  justify-content: flex-start;
-  min-height: 36px;
-  padding: 0 8px;
+  width: 32px;
+  min-width: 32px;
+  max-width: 32px;
+  justify-content: center;
+  gap: 0;
+  min-height: 32px;
+  height: 32px;
+  padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 450;
+  color: var(--sb-ink-nav, var(--muted));
 }
 .sidebar .account-chip:hover,
 .sidebar .account-chip.account-menu-trigger.is-open {
-  background: var(--workspace-hover, rgba(128, 128, 128, 0.12));
+  background: var(--sb-hover, var(--workspace-hover, rgba(128, 128, 128, 0.12)));
+  color: var(--sb-ink, inherit);
 }
-.sidebar .account-menu-trigger-name {
-  flex: 1;
+.sidebar .account-menu-trigger-name,
+.sidebar .account-chip > span.account-menu-trigger-name,
+.sidebar .account-menu-caret {
+  display: none;
+}
+.sidebar .account-chip:not(.account-menu-trigger) {
+  width: auto;
   max-width: none;
-  text-align: left;
+  padding: 0 8px;
+  gap: 5px;
 }
 .sidebar .account-menu-popover {
   top: auto;
   bottom: calc(100% + 8px);
   left: 0;
   right: auto;
+  padding: 6px;
+  border-radius: 10px;
   transform-origin: bottom left;
+}
+.sidebar .account-menu-profile {
+  border-radius: 7px;
+}
+.sidebar .account-menu-item,
+.sidebar .account-menu-quick-edit,
+.sidebar .account-menu-confirm {
+  border-radius: 6px;
 }
 .sidebar-collapsed .sidebar .sidebar-account-row {
   display: flex;
   justify-content: center;
-  width: 36px;
+  width: 34px;
+  margin: 0 auto;
 }
 .sidebar-collapsed .sidebar .account-chip,
 .sidebar-collapsed .sidebar .account-chip.account-menu-trigger {
-  width: 36px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
   padding: 0;
   justify-content: center;
+  border-radius: 8px;
 }
 .sidebar-collapsed .sidebar .account-menu-trigger-name,
+.sidebar-collapsed .sidebar .account-chip > span.account-menu-trigger-name,
 .sidebar-collapsed .sidebar .account-chip-label,
+.sidebar-collapsed .sidebar .account-chip > span.account-chip-label,
 .sidebar-collapsed .sidebar .account-menu-caret {
   display: none;
 }

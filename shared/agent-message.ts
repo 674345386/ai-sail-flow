@@ -18,11 +18,20 @@ export type AgentWork = {
   error?: string;
   steps: AgentWorkStep[];
 };
+export type AgentMessageAction = {
+  kind: 'execute-routes' | 'execute-step' | 'quality-check' | 'repair-artifact' | 'continue-from-artifact';
+  title: string;
+  summary?: string;
+  proposalId?: string;
+  routeIds?: string[];
+  stepId?: string;
+};
 export type AgentMessage = {
   id: string;
   itemId?: string;
   role: 'user' | 'assistant' | 'event';
   text: string;
+  action?: AgentMessageAction;
   phase?: 'commentary' | 'partial_answer' | 'final_answer';
   createdAt: string;
   images?: AgentMessageImage[];
@@ -34,6 +43,47 @@ export type AgentMessage = {
   attachmentsSent?: boolean;
   work?: AgentWork;
 };
+
+/** Recognizes legacy synthetic prompts persisted before structured actions existed. */
+export function legacyActionMeta(text: string): AgentMessageAction | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  const routesMatch = /^请执行我在实验台选定的路线（proposalId[：:]\s*([\w-]+)）。/.exec(trimmed);
+  if (routesMatch) {
+    const routeLines = [...trimmed.matchAll(/^\s*-\s*([^\n（(]+?)(?:（routeId[：:]\s*([\w-]+)[^）)]*）)?[：:]/gm)];
+    const titles = routeLines.map(m => m[1].trim()).filter(Boolean);
+    const routeIds = routeLines.map(m => m[2]?.trim()).filter((v): v is string => !!v);
+    return {
+      kind: 'execute-routes',
+      title: titles.length ? `执行所选路线：${titles.join('、')}` : '执行实验台所选路线',
+      summary: routeIds.length === 1 ? routeIds[0] : routeIds.length > 1 ? `${routeIds.length} 条路线` : undefined,
+      proposalId: routesMatch[1],
+      routeIds: routeIds.length ? routeIds : undefined,
+    };
+  }
+  const stepMatch = /^(?:请执行我已选定路线中的当前步骤|这是我从画布发起的新创作请求)[\s\S]*?当前步骤[：:]「([^」]+)」/.exec(trimmed);
+  if (stepMatch) {
+    const stepIdMatch = /stepId[：:]\s*([\w-]+)/.exec(trimmed);
+    return {
+      kind: 'execute-step',
+      title: `执行步骤：${stepMatch[1].trim()}`,
+      stepId: stepIdMatch?.[1],
+    };
+  }
+  const qcMatch = /^请对画布(?:图片)?产物「([^」]+)」[\s\S]*?做一次 VLM (?:抽帧|画面)质检。/.exec(trimmed);
+  if (qcMatch) {
+    return { kind: 'quality-check', title: `VLM 画面质检：${qcMatch[1].trim()}` };
+  }
+  const repairMatch = /^请根据产物「([^」]+)」[\s\S]*?的质检报告做([^\n。]+)。/.exec(trimmed);
+  if (repairMatch) {
+    return { kind: 'repair-artifact', title: `${repairMatch[2].trim()}：${repairMatch[1].trim()}` };
+  }
+  const continueMatch = /^基于画布已有产物「([^」]+)」[\s\S]*?继续往下创作。/.exec(trimmed);
+  if (continueMatch) {
+    return { kind: 'continue-from-artifact', title: `基于产物延续提案：${continueMatch[1].trim()}` };
+  }
+  return undefined;
+}
 
 export function agentMessageAttachments(message: Pick<AgentMessage, 'images' | 'videos' | 'audios' | 'attachmentOrder'>): AgentMessageAttachment[] {
   const attachments: AgentMessageAttachment[] = [

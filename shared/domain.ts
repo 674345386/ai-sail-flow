@@ -184,7 +184,7 @@ export type Analysis = z.infer<typeof analysisSchema>;
 export type Rewrite = z.infer<typeof rewriteSchema>;
 export type Asset = {
   id: string; kind: 'video' | 'product' | 'audio'; name: string; mime: string; size: number;
-  url: string; filename: string; thumbnail?: string; duration?: number; width?: number; height?: number; hasAudio?: boolean;
+  url: string; filename: string; mediaId?: string; thumbnail?: string; duration?: number; width?: number; height?: number; hasAudio?: boolean;
   averageFrameRate?: string; frameCount?: number; videoCodec?: string;
 };
 export type Job = {

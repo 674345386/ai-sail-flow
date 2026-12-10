@@ -3,13 +3,13 @@
     "sidebar": {
       "mode": null,
       "workspaceBackground": false,
-      "textColor": "#ffffff",
+      "textColor": null,
       "font": "default",
       "surface": {
-        "enabled": true,
-        "gray": 4,
-        "opacity": 88,
-        "blur": 16
+        "enabled": false,
+        "gray": 95,
+        "opacity": 100,
+        "blur": 0
       }
     },
     "composer": {

@@ -188,6 +188,47 @@ export function assertExperimentRouteExecution(graph: ExperimentGraph, stepId?: 
   }
 }
 
+export const agentTurnActionSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('execute-routes'),
+    proposalId: id,
+    routeIds: z.array(id).min(1).max(6),
+  }),
+]);
+export type AgentTurnAction = z.infer<typeof agentTurnActionSchema>;
+
+export function resolveExecuteRoutesAction(graph: ExperimentGraph | undefined, proposalId: string, routeIds: string[]) {
+  const proposal = graph?.proposals?.find(item => item.id === proposalId);
+  if (!proposal) throw new ExperimentPlanningError('找不到对应的路线提案，请刷新实验台后重试。');
+  const selectedIds = routeIds.filter(routeId => proposal.selectedRouteIds.includes(routeId));
+  const effectiveIds = selectedIds.length ? selectedIds : routeIds;
+  const routes = effectiveIds
+    .map(routeId => proposal.routes.find(item => item.id === routeId))
+    .filter((route): route is ExperimentRoute => !!route);
+  if (!routes.length) throw new ExperimentPlanningError('所选路线不存在，请重新选择后再执行。');
+  const plans = graph?.plans || [];
+  const nodes = graph?.nodes || [];
+  const routeTitles = routes.map(route => route.title);
+  const summary = routes.length === 1 ? routes[0].id : `${routes.length} 条路线`;
+  const title = `执行所选路线：${routeTitles.join('、')}`;
+  const routeLines = routes.map(route => {
+    const plan = plans.find(item => item.proposalId === proposal.id && item.routeId === route.id);
+    const stepIds = plan ? nodes.filter(node => node.kind === 'step' && node.planId === plan.id).map(node => node.id) : [];
+    return `- ${route.title} (routeId: ${route.id}${plan ? `, planId: ${plan.id}` : ''}${stepIds.length ? `, stepIds: ${stepIds.join(', ')}` : ''})`;
+  });
+  return {
+    action: {
+      kind: 'execute-routes' as const,
+      title,
+      summary,
+      proposalId: proposal.id,
+      routeIds: routes.map(route => route.id),
+    },
+    displayText: title,
+    modelDelta: `[STATE_EVENT: execute-routes]\nproposalId: ${proposal.id}\ngoal: ${proposal.brief.goal}\nselectedRoutes:\n${routeLines.join('\n')}`,
+  };
+}
+
 export function experimentRoutePrompt(proposal: ExperimentProposal, plans: ExperimentPlan[]) {
   const selected = proposal.routes.filter(route => proposal.selectedRouteIds.includes(route.id));
   return `请执行我在实验台选定的路线（proposalId：${proposal.id}）。\n原始要求：${proposal.brief.originalPrompt}\n目标：${proposal.brief.goal}\n${selected.map(route => `- ${route.title}（routeId：${route.id}，planId：${plans.find(plan => plan.proposalId === proposal.id && plan.routeId === route.id)?.id || ''}）：${route.expectedOutcome}`).join('\n')}\n先读取 get_creative，使用已创建的方案与保存的方法，按依赖顺序执行所选路线。每次生成传 stepId，保留各自的真实产物；已完成步骤优先复用。不要扩大到未选路线；缺少条件时说明，并保留当前状态。最后比较实际结果，等待我选择采用。`;

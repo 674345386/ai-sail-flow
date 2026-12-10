@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, ExternalLink, GitBranch, History, LoaderCircle, Play, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import type { AgentMessageAction } from '../shared/agent-message';
 import type { ExperimentGraph, ExperimentOperation } from '../shared/experiment';
-import { activeExperimentProposal, defaultExperimentPolicy, experimentLevel, experimentLevels, experimentRoutePrompt, normalizeExperimentPolicy, routeReadinessLabels, type ExperimentPolicy, type ExperimentProposal, type ExperimentRoute } from '../shared/experiment-planning';
+import { activeExperimentProposal, defaultExperimentPolicy, experimentLevel, experimentLevels, experimentRoutePrompt, normalizeExperimentPolicy, routeReadinessLabels, type AgentTurnAction, type ExperimentPolicy, type ExperimentProposal, type ExperimentRoute } from '../shared/experiment-planning';
 
 type Mutate = (operation: ExperimentOperation) => Promise<ExperimentGraph | undefined>;
 export function ExperimentPolicyControl({ graph, busy, mutate }: { graph: ExperimentGraph; busy: boolean; mutate: Mutate }) {
@@ -77,9 +78,9 @@ function RouteCard({ route, proposal, selected, busy, limitReached, onToggle, on
   </article>;
 }
 
-export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onExecution }: {
+export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onExecuteAction, onExecution }: {
   graph: ExperimentGraph; busy: boolean; mutate: Mutate; onDraft: (text: string) => void;
-  onExecute?: (text: string) => void; onExecution: () => void;
+  onExecute?: (text: string) => void; onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void; onExecution: () => void;
 }) {
   const proposal = activeExperimentProposal(graph);
   const [selected, setSelected] = useState<string[]>(proposal?.selectedRouteIds || []);
@@ -97,9 +98,26 @@ export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onEx
       const updated = await mutate({ op: 'select-routes', proposalId: proposal.id, routeIds: selected });
       const next = updated && activeExperimentProposal(updated);
       if (!updated || !next) return;
-      const prompt = experimentRoutePrompt(next, updated.plans || []);
+      const chosenRoutes = selected.map(id => next.routes.find(route => route.id === id)).filter((route): route is ExperimentRoute => !!route);
+      const routeNames = chosenRoutes.map(route => route.title);
+      const title = routeNames.length === 1
+        ? `执行路线：${routeNames[0]}`
+        : routeNames.length > 1
+          ? `执行 ${routeNames.length} 条路线：${routeNames.join(' / ')}`
+          : '执行实验台选定路线';
+      const meta: AgentMessageAction = {
+        kind: 'execute-routes',
+        title,
+        summary: routeNames.join('、') || undefined,
+        proposalId: next.id,
+        routeIds: selected,
+      };
       onExecution();
-      if (onExecute) onExecute(prompt); else onDraft(prompt);
+      if (onExecuteAction) onExecuteAction({ type: 'execute-routes', proposalId: next.id, routeIds: selected }, meta);
+      else {
+        const prompt = experimentRoutePrompt(next, updated.plans || []);
+        if (onExecute) onExecute(prompt); else onDraft(prompt);
+      }
     } finally { submittingRef.current = false; setSubmitting(false); }
   };
   const explore = () => onDraft(`请基于这次目标继续探索路线（proposalId：${proposal.id}）。\n原始要求：${proposal.brief.originalPrompt}\n读取当前空间的实验设置，从目标与约束出发，补充与现有方案有实质差异的方法。优先复用当前空间 Skill 与成功案例，存在缺口再检索相关 GitHub Skill 或开源项目，记录真实来源、素材和环境条件。使用 propose-routes 保存完整的新提案，等待我选择，不提交生成。`);
@@ -138,6 +156,6 @@ export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onEx
       if (!routes.length) return null;
       return <section className="lab-route-family" key={family.id}><header><GitBranch size={16} /><div><h3>{family.title}</h3>{family.description && <p>{family.description}</p>}</div><span>{routes.length} 条路线</span></header><div className="lab-route-options">{routes.map(route => <RouteCard key={route.id} route={route} proposal={proposal} graph={graph} selected={selected.includes(route.id)} busy={locked} limitReached={proposal.policy.maxRoutes > 1 && selected.length >= proposal.policy.maxRoutes} onToggle={() => setSelected(current => current.includes(route.id) ? current.filter(value => value !== route.id) : proposal.policy.maxRoutes === 1 ? [route.id] : current.length < proposal.policy.maxRoutes ? [...current, route.id] : current)} onDraft={onDraft} />)}</div></section>;
     })}</div>
-    <div className="lab-route-selection"><div><strong>{selected.length ? `已选 ${selected.length} 条路线` : '选择你想尝试的路线'}</strong><span>{proposal.policy.decision === 'auto' && proposal.policy.maxRoutes === 1 ? 'Native 档已默认选定一条路线；点选其他方案可切换并在画布追加对照' : `本次最多 ${proposal.policy.maxRoutes} 条 · 各自保留独立结果`}{changed && proposal.selectedRouteIds.length > 0 ? ' · 选择尚未保存' : ''}</span></div><div>{proposal.selectedRouteIds.length > 0 && <button type="button" onClick={onExecution}>查看执行画布<ArrowRight size={13} /></button>}<button type="button" className="lab-primary" disabled={locked || !selected.length} onClick={() => void start()}>{submitting ? <LoaderCircle size={14} className="lab-spin" /> : <Play size={14} />}{onExecute ? '执行所选路线' : '将所选路线填入对话'}</button></div></div>
+    <div className="lab-route-selection"><div><strong>{selected.length ? `已选 ${selected.length} 条路线` : '选择你想尝试的路线'}</strong><span>{proposal.policy.decision === 'auto' && proposal.policy.maxRoutes === 1 ? 'Native 档已默认选定一条路线；点选其他方案可切换并在画布追加对照' : `本次最多 ${proposal.policy.maxRoutes} 条 · 各自保留独立结果`}{changed && proposal.selectedRouteIds.length > 0 ? ' · 选择尚未保存' : ''}</span></div><div>{proposal.selectedRouteIds.length > 0 && <button type="button" onClick={onExecution}>查看执行画布<ArrowRight size={13} /></button>}<button type="button" className="lab-primary" disabled={locked || !selected.length} onClick={() => void start()}>{submitting ? <LoaderCircle size={14} className="lab-spin" /> : <Play size={14} />}{onExecute || onExecuteAction ? '执行所选路线' : '将所选路线填入对话'}</button></div></div>
   </div>;
 }

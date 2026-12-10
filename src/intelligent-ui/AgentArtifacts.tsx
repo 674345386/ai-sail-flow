@@ -28,19 +28,101 @@ export type AgentArtifact = {
 
 export function collectAgentArtifacts(project: Project, messages: AgentMessage[], published?: IntelligentPanel, experiment?: ExperimentGraph): AgentArtifact[] {
   const inputs = new Map<string, AgentArtifact>();
+  const keyToCanonical = new Map<string, string>();
+  const sourceIdToCanonical = new Map<string, string>();
+  const canonicalSourceIds = new Map<string, Set<string>>();
+
+  type InputCandidate = {
+    sourceId: string;
+    kind: 'image' | 'video';
+    title: string;
+    url?: string;
+    filename?: string;
+    mediaId?: string;
+    thumbnail?: string;
+    width?: number;
+    height?: number;
+    size?: number;
+    createdAt: string;
+  };
+
+  const inputKeysFor = (item: InputCandidate) => {
+    const keys: string[] = [];
+    if (item.mediaId) keys.push(`${item.kind}:media:${item.mediaId}`);
+    if (item.filename) keys.push(`${item.kind}:file:${item.filename}`);
+    if (item.url) keys.push(`${item.kind}:url:${item.url}`);
+    if (item.size && item.size > 0) keys.push(`${item.kind}:sig:${item.title}:${item.size}:${item.width ?? ''}:${item.height ?? ''}`);
+    return keys;
+  };
+
+  const registerInput = (item: InputCandidate) => {
+    const existingById = sourceIdToCanonical.get(item.sourceId);
+    const keys = inputKeysFor(item);
+    const canonicalId = existingById || keys.map(key => keyToCanonical.get(key)).find((id): id is string => !!id) || item.sourceId;
+    const existing = inputs.get(canonicalId);
+    if (existing) {
+      if (!existing.thumbnail && item.thumbnail) existing.thumbnail = item.thumbnail;
+      if (!existing.width && item.width) existing.width = item.width;
+      if (!existing.height && item.height) existing.height = item.height;
+      if (!existing.filename && item.filename) existing.filename = item.filename;
+      if (!existing.url && item.url) existing.url = item.url;
+    } else {
+      inputs.set(canonicalId, {
+        id: `input:${canonicalId}`,
+        sourceId: canonicalId,
+        kind: item.kind,
+        origin: 'input',
+        title: item.title,
+        url: item.url,
+        filename: item.filename,
+        thumbnail: item.thumbnail,
+        width: item.width,
+        height: item.height,
+        createdAt: item.createdAt,
+        status: 'completed',
+      });
+    }
+    sourceIdToCanonical.set(item.sourceId, canonicalId);
+    let aliases = canonicalSourceIds.get(canonicalId);
+    if (!aliases) {
+      aliases = new Set();
+      canonicalSourceIds.set(canonicalId, aliases);
+    }
+    aliases.add(item.sourceId);
+    aliases.add(canonicalId);
+    for (const key of keys) keyToCanonical.set(key, canonicalId);
+  };
+
   for (const message of messages) {
-    for (const image of message.images || []) inputs.set(image.id, { ...image, id: `input:${image.id}`, sourceId: image.id, kind: 'image', origin: 'input', title: image.name, createdAt: message.createdAt, status: 'completed' });
-    for (const video of message.videos || []) inputs.set(video.id, { ...video, id: `input:${video.id}`, sourceId: video.id, kind: 'video', origin: 'input', title: video.name, createdAt: message.createdAt, status: 'completed' });
+    for (const image of message.images || []) {
+      registerInput({ sourceId: image.id, kind: 'image', title: image.name, url: image.url, filename: image.filename, createdAt: message.createdAt });
+    }
+    for (const video of message.videos || []) {
+      registerInput({ sourceId: video.id, kind: 'video', title: video.name, url: video.url, filename: video.filename, thumbnail: video.thumbnail, createdAt: message.createdAt });
+    }
   }
   for (const asset of project.assets) {
-    if (!inputs.has(asset.id)) inputs.set(asset.id, { ...asset, id: `input:${asset.id}`, sourceId: asset.id, kind: asset.kind === 'product' ? 'image' : 'video', origin: 'input', title: asset.name, createdAt: project.createdAt, status: 'completed' });
+    registerInput({
+      sourceId: asset.id,
+      kind: asset.kind === 'product' ? 'image' : 'video',
+      title: asset.name,
+      url: asset.url,
+      filename: asset.filename,
+      mediaId: asset.mediaId,
+      thumbnail: asset.thumbnail,
+      width: asset.width,
+      height: asset.height,
+      size: asset.size,
+      createdAt: project.createdAt,
+    });
   }
   const artifacts: AgentArtifact[] = [
     ...inputs.values(),
     ...(experiment?.files || []).map(file => {
       const node = experiment?.nodes.find(node => node.sourceId === file.id && node.kind === 'artifact');
       const step = experiment?.nodes.find(step => step.kind === 'step' && node?.inputs.includes(step.id));
-      const sourceTitle = file.sourceId ? project.assets.find(asset => asset.id === file.sourceId)?.name || experiment?.files?.find(source => source.id === file.sourceId)?.title || inputs.get(file.sourceId)?.title : undefined;
+      const canonicalRefId = file.sourceId ? (sourceIdToCanonical.get(file.sourceId) || file.sourceId) : undefined;
+      const sourceTitle = file.sourceId ? project.assets.find(asset => asset.id === file.sourceId)?.name || experiment?.files?.find(source => source.id === file.sourceId)?.title || (canonicalRefId ? inputs.get(canonicalRefId)?.title : undefined) : undefined;
       return { ...file, id: `file:${file.id}`, sourceId: file.id, kind: file.mediaType, origin: file.purpose === 'output' ? 'output' as const : 'process' as const, createdAt: file.createdAt || messages.find(message => message.text.includes(file.url))?.createdAt || project.createdAt, stepTitle: step?.title, sourceTitle };
     }),
     ...(project.agentImages || []).map(image => ({ ...image, imageGeneration: image, id: `image:${image.id}`, sourceId: image.id, origin: 'output' as const, kind: 'image' as const, title: image.prompt || image.filename || '生成图片' })),
@@ -70,23 +152,28 @@ export function collectAgentArtifacts(project: Project, messages: AgentMessage[]
   }
   for (const video of project.generatedVideos) for (const reference of video.referenceMedia || []) {
     const kind = reference.role === 'reference_video' ? 'video' : 'image';
-    if (!artifacts.some(artifact => artifact.sourceId === reference.id && artifact.kind === kind)) artifacts.push({
+    const canonicalRefId = sourceIdToCanonical.get(reference.id) || reference.id;
+    if (!artifacts.some(artifact => artifact.sourceId === canonicalRefId && artifact.kind === kind)) artifacts.push({
       id: `reference:${reference.id}`, sourceId: reference.id, kind, origin: 'process', title: reference.name,
       filename: reference.filename, url: reference.url, createdAt: video.startedAt, status: 'completed',
     });
   }
-  for (const artifact of artifacts) artifact.usedBy = [
-    ...project.generatedVideos.filter(video => artifact.sourceId && video.referenceIds?.includes(artifact.sourceId) && (video.requestId || video.status === 'completed'))
-      .map(video => ({ id: `video:${video.id}`, title: video.prompt.slice(0, 80) || '生成视频' })),
-    ...(project.agentImages || []).filter(image => artifact.sourceId && image.referenceIds?.includes(artifact.sourceId) && image.status === 'completed')
-      .map(image => ({ id: `image:${image.id}`, title: image.prompt.slice(0, 80) || '生成图片' })),
-  ];
+  for (const artifact of artifacts) {
+    const matchIds = (artifact.sourceId && canonicalSourceIds.get(artifact.sourceId)) || (artifact.sourceId ? new Set([artifact.sourceId]) : null);
+    artifact.usedBy = [
+      ...project.generatedVideos.filter(video => matchIds && video.referenceIds?.some(rid => matchIds.has(rid)) && (video.requestId || video.status === 'completed'))
+        .map(video => ({ id: `video:${video.id}`, title: video.prompt.slice(0, 80) || '生成视频' })),
+      ...(project.agentImages || []).filter(image => matchIds && image.referenceIds?.some(rid => matchIds.has(rid)) && image.status === 'completed')
+        .map(image => ({ id: `image:${image.id}`, title: image.prompt.slice(0, 80) || '生成图片' })),
+    ];
+  }
   for (const artifact of artifacts) if (artifact.generation || artifact.imageGeneration) {
     const video = artifact.generation;
     const ids = artifact.imageGeneration?.referenceIds || video?.referenceIds || (video?.storyboardGridId ? [video.storyboardGridId] : []);
     artifact.references = ids.map((id, index) => {
       const snapshot = video?.referenceMedia?.find(reference => reference.id === id);
-      const source = artifacts.find(item => item.sourceId === id && item.kind === (snapshot?.role === 'reference_video' ? 'video' : 'image'));
+      const canonicalId = sourceIdToCanonical.get(id) || id;
+      const source = artifacts.find(item => item.sourceId === canonicalId && item.kind === (snapshot?.role === 'reference_video' ? 'video' : 'image'));
       const grid = [...project.storyboardGrids || [], ...project.productionStoryboards || []].find(grid => grid.id === id);
       return { id, artifactId: source?.id, title: snapshot?.name || source?.title || (grid ? '分镜网格' : id), filename: snapshot?.filename || source?.filename || grid?.filename, url: snapshot?.url || source?.url || grid?.url,
         role: snapshot?.role || video?.minimax?.request?.inputs[index]?.role || (video?.providerRequest?.first_last_frame ? index === 0 ? 'first_frame' : 'last_frame' : 'reference_image') };

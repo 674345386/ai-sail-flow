@@ -24,7 +24,7 @@ import { isAgentAdaptation } from '../shared/agent-adaptation';
 import { isAgentPresentation } from '../shared/agent-presentation';
 import { MINIMAX_RESOLUTIONS, minimaxVideoRecoverable, videoFailureMessage, VIDEO_GENERATION_FAILED } from '../shared/minimax-video';
 import { applyExperimentOperation, emptyExperiment, experimentAgentContext, experimentOperation, ExperimentError } from '../shared/experiment';
-import { assertExperimentRouteExecution, ExperimentPlanningError, normalizeExperimentPolicy } from '../shared/experiment-planning';
+import { agentTurnActionSchema, assertExperimentRouteExecution, ExperimentPlanningError, normalizeExperimentPolicy } from '../shared/experiment-planning';
 import { prepareExperimentProposal } from './experiment-planner';
 import { importExperimentSkillInput, bindExperimentInput, readGitHubSkill, attachExperimentSkill, bindExperimentSource, experimentSources, syncExperimentSources } from './experiment-workbench';
 import { skillSelectionSchema } from '../shared/skill-assets';
@@ -67,6 +67,7 @@ const { officialJobFor, getSkillAsset, visibleSkillMedia } = await import('./ski
 const { discoverExperimentMethods, readExperimentMethod, methodSearchInput, methodReadInput } = await import('./experiment-methods');
 const { renderAnimaticPreview, animaticInputSchema } = await import('./animatic');
 const { extractArtifactQualityFrames, inspectQualityInputSchema } = await import('./video-qc');
+const { fetchWebPage } = await import('./web-fetch');
 const { getCapabilityRegistry } = await import('./capability-registry');
 const { listVideoSkillsWithState, setVideoSkillEnabled, updateVideoSkillContent } = await import('./video-skills');
 const { buildLangfuseDevDashboard, buildProjectLangfuseSnapshot, configureLangfuse, langfuseConfigStatus, testLangfuseConnection } = await import('./langfuse');
@@ -219,7 +220,7 @@ app.get('/api/agent-internal/:id', (req, res) => {
     audioReferences: p.assets.filter(asset => asset.kind === 'audio').map(asset => ({ id: asset.id, name: asset.name, url: asset.url, mime: asset.mime, duration: asset.duration,
       localPath: getAgentState(p.id).messages.flatMap(message => message.audios || []).find(audio => audio.id === asset.id)?.localPath })),
     imageReferences: [
-      ...p.assets.filter(asset => asset.kind === 'product' && /^image\/(png|jpeg|webp)$/.test(asset.mime)).map(asset => ({ id: asset.id, name: asset.name })),
+      ...dedupeCanonicalAssets(p.assets.filter(asset => asset.kind === 'product' && /^image\/(png|jpeg|webp)$/.test(asset.mime))).map(asset => ({ id: asset.id, name: asset.name })),
       ...getAgentImageReferences(p.id).filter(image => !p.assets.some(asset => asset.id === image.id)).map(image => ({ id: image.id, name: image.name })),
       ...(p.agentImages || []).filter(image => image.status === 'completed').map(image => ({ id: image.id, name: image.prompt.slice(0, 60) })),
       ...(p.storyboardGrids || []).map(grid => ({ id: grid.id, name: `${grid.start}–${grid.end} 秒连续分镜` })),
@@ -360,6 +361,15 @@ app.post('/api/agent-internal/:id/intelligent-ui', (req, res) => {
   if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
   const { title, source } = z.object({ title: z.string().trim().min(1).max(100), source: z.string().min(1).max(120000) }).parse(req.body);
   res.json(showAgentIntelligentUI(p.id, title, source));
+});
+app.post('/api/agent-internal/:id/web-fetch', async (req, res, next) => {
+  try {
+    record(req);
+    res.json(await fetchWebPage(req.body));
+  } catch (error) {
+    if (error instanceof z.ZodError) return next(error);
+    next(new HttpError(400, error instanceof Error ? error.message : '无法读取该网页链接。'));
+  }
 });
 function hasCompletedImageRunInCurrentTurn(projectId: string, graph: ReturnType<typeof emptyExperiment> | undefined, stepId: string) {
   const latestUserMessage = getAgentState(projectId).messages.filter(message => message.role === 'user').at(-1);
@@ -796,7 +806,7 @@ app.post('/api/projects/:id/agent/intelligent-tool', async (req, res, next) => {
     }
     const routes: Record<string, string> = {
       discover_experiment_methods: '/experiment/methods/search', read_experiment_method: '/experiment/methods/read',
-      get_creative: '', show_intelligent_ui: '/intelligent-ui', show_canvas_component: '/canvas-components',
+      get_creative: '', fetch_webpage: '/web-fetch', show_intelligent_ui: '/intelligent-ui', show_canvas_component: '/canvas-components',
       generate_image: '/images', generate_video: '/videos', generate_first_last_frame_video: '/videos/first-last-frame', generate_minimax_video: '/videos/minimax',
       save_video_production: '/production', build_video_storyboard: '/production/storyboards', compose_video: '/production/compose', ffmpeg_skill: '/production/ffmpeg',
       recover_video: `/videos/${encodeURIComponent(String(args.videoId || ''))}/recover`,
@@ -896,16 +906,17 @@ app.post('/api/projects/:id/agent/turns', async (req, res, next) => {
   try {
     const project = record(req);
     if (project.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-    const { prompt, imageIds, videoIds, audioIds, attachmentOrder, referencePlanVideoId } = z.object({
-      prompt: z.string().min(1).max(6000).refine(value => !!value.trim(), '请输入消息。'),
+    const { prompt, action, imageIds, videoIds, audioIds, attachmentOrder, referencePlanVideoId } = z.object({
+      prompt: z.string().max(6000).optional(),
+      action: agentTurnActionSchema.optional(),
       imageIds: z.array(z.string().min(1)).max(3).optional(), videoIds: z.array(z.string().min(1)).max(1).optional(),
       audioIds: z.array(z.string().min(1)).max(1).optional(), attachmentOrder: z.array(z.string().min(1)).max(5).optional(),
       referencePlanVideoId: z.string().min(1).max(100).optional(),
-    }).parse(req.body);
+    }).refine(value => !!value.action || !!(value.prompt && value.prompt.trim()), '请输入消息或选择操作。').parse(req.body);
     if (referencePlanVideoId && !project.assets.some(asset => asset.kind === 'video' && asset.id === referencePlanVideoId && asset.duration)) {
       throw new HttpError(409, '参考视频已变更或缺少时长，请核对后重试。');
     }
-    await startAgentTurn(project.id, prompt, imageIds, videoIds, attachmentOrder, audioIds, state => res.status(202).json(publicAgentState(state)), !!referencePlanVideoId);
+    await startAgentTurn(project.id, prompt || '', imageIds, videoIds, attachmentOrder, audioIds, state => res.status(202).json(publicAgentState(state)), !!referencePlanVideoId, action);
   } catch (error) {
     if (!res.headersSent) next(error);
   }
@@ -1116,14 +1127,42 @@ async function uploadedAsset(file: Express.Multer.File, kind: Asset['kind'], inc
   const metadata = await inspectMedia(file.filename, kind, includeThumbnail);
   return { id: randomUUID(), kind, name: Buffer.from(file.originalname, 'latin1').toString('utf8'), filename: file.filename, url: `/media/${file.filename}`, size: file.size, ...metadata };
 }
+function canonicalAssetKey(asset: Pick<Asset, 'kind' | 'filename' | 'mediaId' | 'name' | 'size' | 'width' | 'height'>) {
+  if (asset.mediaId) return `${asset.kind}:media:${asset.mediaId}`;
+  if (asset.filename) return `${asset.kind}:file:${asset.filename}`;
+  return `${asset.kind}:sig:${asset.name}:${asset.size}:${asset.width ?? ''}:${asset.height ?? ''}`;
+}
+function sameCanonicalAsset(
+  a: Pick<Asset, 'kind' | 'filename' | 'mediaId' | 'name' | 'size' | 'width' | 'height'>,
+  b: Pick<Asset, 'kind' | 'filename' | 'mediaId' | 'name' | 'size' | 'width' | 'height'>,
+) {
+  if (a.kind !== b.kind) return false;
+  if (a.mediaId && b.mediaId && a.mediaId === b.mediaId) return true;
+  if (a.filename && b.filename && a.filename === b.filename) return true;
+  return a.size > 0 && a.size === b.size && a.name === b.name && a.width === b.width && a.height === b.height;
+}
+function dedupeCanonicalAssets<T extends Pick<Asset, 'kind' | 'filename' | 'mediaId' | 'name' | 'size' | 'width' | 'height'>>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of items) {
+    const key = canonicalAssetKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+  }
+  return result;
+}
 function attachAsset(current: Project, asset: Asset) {
+  const sent = sentAgentAttachmentIds(getAgentState(current.id).messages);
   if (asset.kind === 'audio') {
-    const sent = sentAgentAttachmentIds(getAgentState(current.id).messages);
     if (current.assets.some(item => item.kind === 'audio' && !sent.has(item.id))) throw new HttpError(400, '每条消息最多附加 1 个音频文件。');
     return saveProject({ ...current, assets: [...current.assets, asset] });
   }
+  if (current.assets.some(existing => !sent.has(existing.id) && sameCanonicalAsset(existing, asset))) {
+    return current;
+  }
   const video = asset.kind === 'video';
-  if (!video && current.assets.filter(item => item.kind === 'product').length >= 20) throw new HttpError(400, '最多上传 20 张参考图片。');
+  if (!video && dedupeCanonicalAssets(current.assets.filter(item => item.kind === 'product')).length >= 20 && !current.assets.some(item => sameCanonicalAsset(item, asset))) throw new HttpError(400, '最多上传 20 张参考图片。');
   const updated = saveProject({ ...current, assets: video ? [...current.assets.filter(item => item.kind !== 'video'), asset] : [...current.assets, asset],
     ttsTimingNotice: undefined, isDemo: video ? false : current.isDemo, analysis: video ? null : current.analysis,
     analysisReview: video ? { pendingIds: [], suggestions: {} } : current.analysisReview, analysisMeta: video ? null : current.analysisMeta,
@@ -1146,7 +1185,11 @@ app.post('/api/media-library/uploads/:kind', (req, res, next) => {
       // preview, project references and background cloud sync all see the same file.
       // In particular, do not hold the upload response open for video transcoding.
       const asset = await uploadedAsset(req.file, req.params.kind === 'video' ? 'video' : 'product', false);
-      const item = await collectUploadedAsset(asset);
+      const item = await collectUploadedAsset(asset, undefined, true, true);
+      if (item.filename && item.filename !== asset.filename) {
+        fs.unlink(req.file.path, () => {});
+        fs.unlink(`${req.file.path}.jpg`, () => {});
+      }
       queueMediaSync(bearerToken(req), item.id);
       void ensureMediaThumbnail(item.filename!, item.duration);
       res.status(201).json({ ...item, thumbnail: `/media/library/${item.id}/thumbnail`, backup: mediaBackupState(item.id) });
@@ -1165,7 +1208,7 @@ app.post('/api/projects/:id/library-assets', async (req, res, next) => {
     const kind = item.kind === 'video' ? 'video' : 'product';
     const metadata = kind === 'video' && !item.duration ? await inspectMedia(item.filename, kind) : {};
     const current = record(req); editable(current);
-    const asset: Asset = { ...item, ...metadata, id: randomUUID(), kind, filename: item.filename };
+    const asset: Asset = { ...item, ...metadata, id: randomUUID(), mediaId: item.id, kind, filename: item.filename };
     res.json(publicProject(attachAsset(current, asset)));
   } catch (err) { next(err); }
 });
@@ -1173,7 +1216,7 @@ app.post('/api/projects/:id/assets/:kind', (req, res, next) => {
   try {
     const p = record(req); editable(p);
     if (!['video', 'product', 'audio'].includes(String(req.params.kind))) throw new HttpError(400, '不支持的素材类型。');
-    if (req.params.kind === 'product' && p.assets.filter(a => a.kind === 'product').length >= 20) throw new HttpError(400, '最多上传 20 张参考图片。');
+    if (req.params.kind === 'product' && dedupeCanonicalAssets(p.assets.filter(a => a.kind === 'product')).length >= 20) throw new HttpError(400, '最多上传 20 张参考图片。');
     uploadsInProgress.add(p.id);
     uploader.single('file')(req, res, async error => {
       try {
@@ -1182,7 +1225,17 @@ app.post('/api/projects/:id/assets/:kind', (req, res, next) => {
         const kind = String(req.params.kind) as Asset['kind'];
         if (kind === 'product' && req.file.size > 10 * 1024 * 1024) throw new HttpError(400, '单张产品图不能超过 10 MB。');
         const asset = await uploadedAsset(req.file, kind);
-        const item = kind !== 'audio' ? await collectUploadedAsset(asset) : undefined;
+        const item = kind !== 'audio' ? await collectUploadedAsset(asset, undefined, true, true) : undefined;
+        if (item) {
+          asset.mediaId = item.id;
+          if (item.filename && item.filename !== asset.filename && fs.existsSync(workspaceUploadPath(item.filename))) {
+            asset.filename = item.filename;
+            asset.url = `/media/${item.filename}`;
+            if (item.thumbnail) asset.thumbnail = item.thumbnail;
+            fs.unlink(req.file.path, () => {});
+            fs.unlink(`${req.file.path}.jpg`, () => {});
+          }
+        }
         const current = getProject(p.id)!;
         res.status(201).json(publicProject(attachAsset(current, asset)));
         if (item) {

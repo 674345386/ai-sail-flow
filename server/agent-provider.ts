@@ -143,6 +143,23 @@ export function agentCodexHome(dataDirectory: string) {
   return directory;
 }
 
+export function providerStandaloneWebSearchEnabled(provider: AgentProviderConfig = agentProvider): boolean {
+  return provider.id === 'deepseek'
+    && provider.baseUrl === deepSeekBaseUrl
+    && process.env.SOP_AGENT_WEB_SEARCH_ENABLED?.trim() !== 'false';
+}
+
+export function restrictedAgentFeatures(provider: AgentProviderConfig = agentProvider) {
+  return {
+    shell_tool: false,
+    unified_exec: false,
+    code_mode: false,
+    apply_patch_freeform: false,
+    skip_host_skill_discovery: true,
+    ...(providerStandaloneWebSearchEnabled(provider) ? { standalone_web_search: true } : {}),
+  };
+}
+
 export function agentProviderArgs(provider: AgentProviderConfig = agentProvider, model = provider.model, effort = provider.effort): string[] {
   const config: Record<string, string | boolean> = { model, model_reasoning_effort: effort };
   if (provider.custom) {
@@ -160,7 +177,7 @@ export function agentProviderArgs(provider: AgentProviderConfig = agentProvider,
       [`model_providers.${providerId}.supports_websockets`]: false,
     });
     if (provider.id === 'deepseek' && provider.baseUrl === deepSeekBaseUrl) {
-      const searchEnabled = process.env.SOP_AGENT_WEB_SEARCH_ENABLED?.trim() !== 'false';
+      const searchEnabled = providerStandaloneWebSearchEnabled(provider);
       config.web_search = searchEnabled ? 'live' : 'disabled';
       config['features.standalone_web_search'] = searchEnabled;
       config[`model_providers.${providerId}.supports_standalone_web_search`] = true;

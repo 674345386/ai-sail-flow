@@ -142,9 +142,6 @@
 .generation-prompt pre { overflow: auto; max-height: 240px; margin: 12px 0 0; color: var(--iui-muted); font: inherit; font-size: 11px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--iui-border-strong) transparent; }
 .generation-open-creative { justify-content: space-between; width: 100%; margin-top: 20px; color: var(--iui-ink); }
 .generation-footnote { margin: 20px 0 0; color: var(--iui-muted); font-size: 11px; line-height: 1.6; }
-.sidebar-generation-button { width: 100%; margin-top: -6px; margin-bottom: 14px; }
-.sidebar-collapsed .sidebar-generation-button { justify-content: center; width: 36px; min-height: 36px; margin: -4px auto 12px; padding: 0; }
-.sidebar-collapsed .sidebar-generation-button > span { display: none; }
 @keyframes generation-spin { to { transform: rotate(360deg); } }
 .generation-spin { animation: generation-spin 1.3s linear infinite; }
 @media (min-width: 1700px) { .generation-row-download > span { display: inline; } }

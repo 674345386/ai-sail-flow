@@ -35,14 +35,14 @@ async function fileHash(filename: string) {
   for await (const chunk of fs.createReadStream(workspaceUploadPath(filename))) hash.update(chunk);
   return hash.digest('hex');
 }
-export async function collectUploadedAsset(asset: Asset, createdAt = new Date().toISOString(), restoreDeleted = true) {
+export async function collectUploadedAsset(asset: Asset, createdAt = new Date().toISOString(), restoreDeleted = true, reuseCanonical = false) {
   if (!isUserUploadFilename(asset.filename)) throw new Error('任务素材仅保存在本机，不能自动收录到素材库。');
   const id = await fileHash(asset.filename);
   const { entries: media } = catalog();
   const existing = media.get(id);
   if (existing?.deletedAt && !restoreDeleted) return existing;
   if (existing && !existing.deletedAt && fs.existsSync(workspaceUploadPath(existing.filename!))) {
-    if (asset.filename !== existing.filename && !existing.aliases?.includes(asset.filename)) {
+    if (!reuseCanonical && asset.filename !== existing.filename && !existing.aliases?.includes(asset.filename)) {
       existing.aliases = [...(existing.aliases || []), asset.filename]; persist();
     }
     return existing;

@@ -8,6 +8,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Image, Video } from '../src/intelligent-ui/components/media';
 import { mediaUrl } from '../src/intelligent-ui/components/style';
 import { AgentArtifactPreview, AgentTaskAssets, collectAgentArtifacts } from '../src/intelligent-ui/AgentArtifacts';
+import { documentFor } from '../src/intelligent-ui/components/html-view';
+import { isEverydayQaRequest } from '../server/creative-agent-instructions';
 import { applyExperimentOperation, emptyExperiment } from '../shared/experiment';
 import { recreateVideoDraft, videoGenerationFields } from '../src/intelligent-ui/video-artifact';
 
@@ -24,7 +26,7 @@ try {
   await mkdir(workspace, { recursive: true });
   const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh30AAAAASUVORK5CYII=', 'base64');
   await writeFile(path.join(workspace, 'frame.png'), bytes);
-  let graph = applyExperimentOperation(emptyExperiment(), { op: 'upsert', nodes: [{ id: 'extract', kind: 'step', title: '截取参考画面', inputs: [], status: 'completed', prompt: '', content: '', description: '', method: '' }] }, randomUUID);
+  let graph = applyExperimentOperation({ ...emptyExperiment(), policy: { enabled: false, level: 0, decision: 'auto', maxRoutes: 1 } }, { op: 'upsert', nodes: [{ id: 'extract', kind: 'step', title: '截取参考画面', inputs: [], status: 'completed', prompt: '', content: '', description: '', method: '' }] }, randomUUID);
   const published = await publishExperimentFile(graph, project, { stepId: 'extract', path: 'frame.png', title: '产品 · 0.5 秒', purpose: 'context', sourceId: 'source-video', sourceTime: .5 });
   graph = published.graph;
   setAgentExperiment(project.id, graph);
@@ -96,5 +98,42 @@ try {
   assert(getAgentImageReferences(project.id).some(image => image.id === published.file.id), 'stored submission references must remain reusable after the working list changes');
   for (const url of ['/media/frame.png', '/media/frame.jpg', '/media/frame.webp', 'https://example.com/image.jpg']) assert.equal(mediaUrl(url), url);
   for (const url of ['javascript:alert(1)', 'data:text/html,test', '//example.com/image.jpg', '/media/../secret', '/other/secret']) assert.equal(mediaUrl(url), null);
-  console.log('Agent media check passed: task-local storage, library/sync exclusion, legacy index cleanup without deleting files, explicit user uploads, provenance, model references, real Image/Video markup, gallery, preview and URL validation.');
+
+  // Regression: image creation phrases must not route to everyday QA mode.
+  assert.equal(isEverydayQaRequest('制作一个皮卡丘图片', {}), false);
+  assert.equal(isEverydayQaRequest('做一张圣诞帽壁纸', {}), false);
+  assert.equal(isEverydayQaRequest('今天北京天气怎么样', {}), true);
+
+  // Regression: collectUploadedAsset(..., reuseCanonical = true) preserves canonical filename without recording deleted alias.
+  const dupFilename = 'd'.repeat(32);
+  await writeFile(path.join(uploadDir, dupFilename), bytes);
+  const reused = await collectUploadedAsset({ ...taskAsset, id: 'dup-image', filename: dupFilename, url: `/media/${dupFilename}` }, undefined, true, true);
+  assert.equal(reused.filename, uploadFilename);
+  assert.equal(listLibraryMedia().length, 1);
+
+  // Regression: collectAgentArtifacts deduplicates same-file and legacy duplicate assets while keeping distinct image.png files.
+  const dedupeProject = createProject();
+  dedupeProject.assets = [
+    { id: 'img-1', kind: 'product', name: '20260825-164917.jpg', mime: 'image/jpeg', size: 1024, width: 800, height: 800, filename: 'file-a', url: '/media/file-a' },
+    { id: 'img-2', kind: 'product', name: '20260825-164917.jpg', mime: 'image/jpeg', size: 1024, width: 800, height: 800, filename: 'file-b', url: '/media/file-b' },
+    { id: 'clip-1', kind: 'product', name: 'image.png', mime: 'image/png', size: 2048, width: 400, height: 300, filename: 'file-c', url: '/media/file-c' },
+    { id: 'clip-2', kind: 'product', name: 'image.png', mime: 'image/png', size: 4096, width: 640, height: 480, filename: 'file-d', url: '/media/file-d' },
+  ];
+  dedupeProject.agentImages = [
+    { id: 'gen-1', prompt: 'test', status: 'completed', referenceIds: ['img-2'], createdAt: new Date().toISOString() },
+  ];
+  const deduped = collectAgentArtifacts(dedupeProject, [{ id: 'm1', role: 'user', text: 'hi', createdAt: new Date().toISOString(), images: [{ id: 'img-1', name: '20260825-164917.jpg', url: '/media/file-a', filename: 'file-a' }] }]);
+  const dedupedInputs = deduped.filter(item => item.origin === 'input');
+  assert.equal(dedupedInputs.length, 3, 'duplicate 20260825-164917.jpg should collapse while distinct image.png files stay separate');
+  const canonicalImg = dedupedInputs.find(item => item.sourceId === 'img-1')!;
+  assert.equal(canonicalImg.usedBy?.[0]?.id, 'image:gen-1', 'usedBy must resolve across merged duplicate asset IDs');
+
+  // Regression: documentFor injects CSP in <head> and REPORTER before </body> without nested doctype.
+  const wrappedFullDoc = documentFor('<!DOCTYPE html><html><head><title>Pikachu</title></head><body><main>hi</main></body></html>', 'light');
+  assert.equal((wrappedFullDoc.match(/<!doctype html>/gi) || []).length, 1);
+  assert(wrappedFullDoc.indexOf('Content-Security-Policy') < wrappedFullDoc.indexOf('<title>Pikachu</title>'));
+  assert(wrappedFullDoc.indexOf('<main>hi</main>') < wrappedFullDoc.indexOf('iui-html-view-height'));
+  assert(wrappedFullDoc.indexOf('iui-html-view-height') < wrappedFullDoc.indexOf('</body>'));
+
+  console.log('Agent media check passed: task-local storage, library/sync exclusion, legacy index cleanup without deleting files, explicit user uploads, provenance, model references, real Image/Video markup, gallery, preview, URL validation, intent routing, HTMLView wrapper and asset deduplication.');
 } finally { await rm(temporary, { recursive: true, force: true }); }

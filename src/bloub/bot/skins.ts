@@ -74,7 +74,10 @@ const droplet = normalize(
 )
 
 /** Capsule couchee : enveloppe de deux disques cote a cote. */
-const capsule = profileFromPolygon(hullOfCircles(-0.42, 0, 0.62, 0.42, 0, 0.62), 0, 0)
+const capsule = normalize(
+  profileFromPolygon(hullOfCircles(-0.3, 0, 0.72, 0.3, 0, 0.72), 0, 0),
+  1.02
+)
 
 export const SHAPES: BotShape[] = [
   { id: 'cercle', radii: new Array(PROFILE_SAMPLES).fill(1) },

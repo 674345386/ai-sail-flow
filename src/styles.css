@@ -351,7 +351,7 @@ select.input { appearance: auto; cursor: pointer; min-height: 41px; padding-righ
 .job-track span { display: block; height: 100%; background: #7f92f5; transition: width 1s; }
 .toast { position: fixed; bottom: 26px; left: calc(50% + 117px); transform: translateX(-50%); z-index: 150; padding: 12px 19px; border: 1px solid #586382; background: #272f43; color: #dbe5ff; border-radius: 8px; box-shadow: 0 8px 35px #0005; font-size: .8125rem; display: flex; align-items: center; gap: 9px; }
 .busy-indicator { position: fixed; top: 71px; right: 26px; z-index: 100; display: flex; gap: 8px; align-items: center; border: 1px solid #455274; background: #222b40; border-radius: 6px; padding: 9px 14px; color: #bbcbed; font-size: .75rem; box-shadow: 0 4px 20px #0004; }
-.modal { border: 1px solid #414757; border-radius: 12px; background: #181b24; color: var(--text); width: min(500px, calc(100vw - 34px)); max-height: 85dvh; padding: 25px; box-shadow: 0 20px 120px #0009; }
+.modal { position: fixed; inset: 0; margin: auto; overflow: auto; border: 1px solid #414757; border-radius: 12px; background: #181b24; color: var(--text); width: min(500px, calc(100vw - 34px)); max-height: 85dvh; padding: 25px; box-shadow: 0 20px 120px #0009; }
 .modal.wide { width: min(760px, calc(100vw - 34px)); }
 .modal::backdrop { background: #060911bd; backdrop-filter: blur(4px); }
 .modal-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }

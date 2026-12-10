@@ -2,11 +2,11 @@ import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { pick } from './i18n';
 import { AUTH_TEXT } from './landing-i18n';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim() || '';
-const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
+const supabaseUrl = (typeof import.meta.env === 'object' && import.meta.env ? import.meta.env.VITE_SUPABASE_URL?.trim() : '') || '';
+const publishableKey = (typeof import.meta.env === 'object' && import.meta.env ? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() : '') || '';
 
 export const supabaseConfigured = Boolean(supabaseUrl && publishableKey);
-export const publicAuthRequired = import.meta.env.VITE_REQUIRE_AUTH === 'true';
+export const publicAuthRequired = typeof import.meta.env === 'object' && import.meta.env ? import.meta.env.VITE_REQUIRE_AUTH === 'true' : false;
 export const supabase = supabaseConfigured
   ? createClient(supabaseUrl, publishableKey, {
       auth: {
@@ -101,7 +101,7 @@ export function authErrorMessage(error: unknown) {
 export function validEmail(email: string) { return email.trim().length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()); }
 export function validEmailCode(code: string) { return /^\d{6,10}$/.test(code); }
 export function authRedirectUrl() {
-  const configured = import.meta.env.VITE_AUTH_REDIRECT_URL?.trim();
+  const configured = typeof import.meta.env === 'object' && import.meta.env ? import.meta.env.VITE_AUTH_REDIRECT_URL?.trim() : undefined;
   return configured || `${window.location.origin}/auth/callback`;
 }
 export function readAuthCallback() {

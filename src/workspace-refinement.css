@@ -172,23 +172,29 @@
 }
 
 /* Tighten the top of the navigation rail and keep primary links adjacent. */
-.app-shell:not(.sidebar-collapsed) > .sidebar { padding: 10px 8px 10px; }
-.app-shell:not(.sidebar-collapsed) .sidebar-brand-row { padding: 0 4px 10px; }
+.app-shell:not(.sidebar-collapsed) > .sidebar { padding: 10px 8px 8px; }
+.app-shell:not(.sidebar-collapsed) .sidebar-brand-row { padding: 0 6px 10px; }
+.app-shell:not(.sidebar-collapsed) .sidebar > .nav-item,
 .app-shell:not(.sidebar-collapsed) .sidebar > .sidebar-media-button,
 .app-shell:not(.sidebar-collapsed) .sidebar > .sidebar-generation-button,
-.app-shell:not(.sidebar-collapsed) .sidebar > .sidebar-research-button { flex: 0 0 36px; min-height: 36px; height: 36px; margin: 0; padding: 0 8px; gap: 10px; line-height: 20px; }
+.app-shell:not(.sidebar-collapsed) .sidebar > .sidebar-research-button { flex: 0 0 32px; min-height: 32px; height: 32px; margin: 0; padding: 0 8px; gap: 9px; font-size: 13px; font-weight: 450; line-height: 18px; }
+.app-shell:not(.sidebar-collapsed) .sidebar > .nav-item > svg { width: 15px; height: 15px; flex: none; opacity: .82; }
+.app-shell:not(.sidebar-collapsed) .sidebar > .nav-item.active > svg { opacity: 1; }
 
 /* Give the navigation and utility rows the same baseline and vertical rhythm. */
-.app-shell > .sidebar { --sidebar-utility-size: 13px; }
-.app-shell .sidebar > .sidebar-footer-row { flex: none; gap: 0; margin-top: 0; }
+.app-shell > .sidebar { --sidebar-utility-size: 12.5px; }
+.app-shell .sidebar > .sidebar-footer-row { flex: none; gap: 1px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line-soft, var(--workspace-line)); }
 .app-shell .sidebar .sidebar-workspaces .archive-list-toggle,
 .app-shell .sidebar .sidebar-footer-row > .sidebar-config,
-.app-shell .sidebar .sidebar-footer-row > .iua-theme-picker > summary { display: flex; align-items: center; flex: none; gap: 10px; min-height: 36px; height: 36px; padding: 0 8px; font-size: var(--sidebar-utility-size); line-height: 20px; }
+.app-shell .sidebar .sidebar-footer-row > .iua-theme-picker > summary { display: flex; align-items: center; flex: none; gap: 9px; min-height: 31px; height: 31px; padding: 0 8px; font-size: var(--sidebar-utility-size); font-weight: 450; line-height: 18px; }
+.app-shell .sidebar .sidebar-workspaces .archive-list-toggle > svg,
+.app-shell .sidebar .sidebar-footer-row > .sidebar-config > svg,
+.app-shell .sidebar .sidebar-footer-row > .iua-theme-picker > summary > svg { width: 15px; height: 15px; flex: none; opacity: .82; }
 .app-shell .sidebar .sidebar-footer-row > .sidebar-config { margin: 0; }
 .app-shell .sidebar .sidebar-utility-count { margin-left: auto; font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; }
 .app-shell.sidebar-collapsed .sidebar .sidebar-utility-count { display: none; }
-.app-shell:not(.sidebar-collapsed) .sidebar > .workspace-picker { flex: 0 0 36px; min-height: 36px; height: 36px; margin-top: 6px; padding: 0 8px; }
-.app-shell .sidebar > .workspace-picker > span:nth-child(2) { font-size: var(--sidebar-utility-size); line-height: 20px; }
+.app-shell:not(.sidebar-collapsed) .sidebar > .workspace-picker { flex: 0 0 32px; min-height: 32px; height: 32px; margin-top: 4px; padding: 0 8px; }
+.app-shell .sidebar > .workspace-picker > span:nth-child(2) { font-size: var(--sidebar-utility-size); line-height: 18px; }
 @media (min-width: 781px) {
   .app-shell.sidebar-collapsed .sidebar > :is(.sidebar-media-button, .sidebar-generation-button, .sidebar-research-button) { flex: 0 0 36px; justify-content: center; width: 36px; min-height: 36px; height: 36px; margin: 0 auto; padding: 0; }
 }

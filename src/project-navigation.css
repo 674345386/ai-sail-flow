@@ -1,59 +1,1045 @@
-/* Workspace folders own the sidebar; creation stages live in the main view. */
-.app-shell .sidebar-workspaces { --workspace-nav-label-size: 14px; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
-.app-shell .sidebar-workspaces-heading { flex: none; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin: 12px 0 4px; padding: 0 6px; color: var(--muted); font-size: 13px; font-weight: 400; }
-.sidebar-workspaces-actions { display: flex; align-items: center; gap: 2px; }
-.app-shell .sidebar-workspaces-heading .icon-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
-.app-shell .sidebar-workspaces .project-list.project-tree { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; padding: 0 2px 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.app-shell .sidebar-workspaces .project-tree-group + .project-tree-group { margin-top: 12px; }
-.app-shell .sidebar-workspaces .project-tree-heading { min-height: 36px; }
-.app-shell .sidebar-workspaces .project-tree-folder { gap: 8px; min-height: 36px; padding: 7px 6px; font-size: var(--workspace-nav-label-size); font-weight: 400; }
-.app-shell .sidebar-workspaces .project-tree-folder > span:not(.project-tree-indicator) { flex: 1; }
-.app-shell .sidebar-workspaces .project-tree-indicator { position: relative; display: grid; flex: 0 0 18px; width: 18px; height: 18px; place-items: center; overflow: visible; color: var(--muted); }
-.app-shell .sidebar-workspaces .project-tree-heading.current .project-tree-indicator { color: var(--iui-chart-1, var(--accent)); }
-.app-shell .sidebar-workspaces .project-tree-heading > .project-tree-action { display: none; }
-.app-shell .sidebar-workspaces .project-tree-heading:hover > .project-tree-action, .app-shell .sidebar-workspaces .project-tree-heading:focus-within > .project-tree-action { display: grid; }
-.app-shell .sidebar-workspaces .project-tree-new-creative { width: 28px; height: 28px; }
-.sidebar-new-creative-tooltip { position: fixed; z-index: 130; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 16px); padding: 6px 8px; border: 1px solid; border-radius: 6px; font: 12px/18px var(--sail-font-ui, system-ui, sans-serif); white-space: nowrap; pointer-events: none; }
-.sidebar-new-creative-shortcut { display: inline-flex; align-items: center; gap: 3px; }
-.sidebar-new-creative-shortcut kbd { display: grid; min-width: 19px; height: 19px; padding: 0 4px; place-items: center; border-radius: 4px; background: color-mix(in srgb, currentColor 12%, transparent); font: inherit; line-height: 1; }
-.app-shell .sidebar-workspaces .project-tree-children { margin: 0; padding: 0; border: 0; }
-.app-shell .sidebar-workspaces .project-tree-children .project-row { min-width: 0; min-height: 34px; max-width: 100%; padding-right: 0; }
-.app-shell .sidebar-workspaces .project-row .project-link { min-height: 34px; padding: 7px 6px 7px 32px; font-size: var(--workspace-nav-label-size); font-weight: 400; }
-/* Hidden actions do not reserve space beside the session timestamp. */
-.app-shell .sidebar-workspaces .project-row > :is(.project-pin-action, .project-archive-action) { display: none; }
-.app-shell .sidebar-workspaces .project-row:hover > :is(.project-pin-action, .project-archive-action),
-.app-shell .sidebar-workspaces .project-row:focus-within > :is(.project-pin-action, .project-archive-action),
-.app-shell .sidebar-workspaces .project-row > .project-pin-action:is(.is-visible, .is-on) { display: grid; }
-.app-shell .sidebar-workspaces .project-link-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-shell .sidebar-workspaces .project-link { position: relative; }
-.creative-unread-dot { position: absolute; left: 18px; top: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; background: var(--iui-success, var(--success)); }
-.creative-agent-status { display: inline-flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; min-width: 28px; margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; line-height: 16px; white-space: nowrap; }
-.creative-agent-status.is-failed { color: var(--iui-danger, var(--muted)); }
-.sidebar-more-link { position: relative; }
-.sidebar-more-link-title { flex: 1; }
-.sidebar-more-link > .creative-unread-dot { left: 0; overflow: visible; }
-@media (prefers-reduced-motion: reduce) {
-  .creative-agent-spinner { animation: none; }
+/* Workspace navigation rail: unified optical axis, restrained hierarchy, and crisp collapsed geometry. */
+
+.app-shell > .sidebar.sidebar {
+  --sb-ink: var(--iui-ink, var(--text));
+  --sb-ink-nav: color-mix(in srgb, var(--sb-ink) 78%, transparent);
+  --sb-ink-muted: color-mix(in srgb, var(--sb-ink) 52%, transparent);
+  --sb-ink-faint: color-mix(in srgb, var(--sb-ink) 38%, transparent);
+  --sb-hover: color-mix(in srgb, var(--sb-ink) 5.5%, transparent);
+  --sb-active: color-mix(in srgb, var(--sb-ink) 9%, transparent);
+  --sb-active-ring: transparent;
+  --sb-divider: color-mix(in srgb, var(--sb-ink) 8%, transparent);
+  --sidebar-utility-size: 12.5px;
 }
-.app-shell .sidebar-workspaces .sidebar-creative-block { grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; margin-top: 0; }
-.app-shell .sidebar-workspaces .sidebar-creative-label { padding-left: 32px; }
-.app-shell .sidebar-workspaces .sidebar-more-button, .app-shell .sidebar-workspaces .sidebar-compact-toggle, .app-shell .sidebar-workspaces .project-tree-empty { padding-left: 32px; }
-.app-shell .sidebar-workspaces .archive-list-toggle { flex: none; margin-top: 8px; }
-.app-shell .sidebar-workspaces .sidebar-project-rail { flex: 1; min-height: 0; max-height: none; align-content: start; overscroll-behavior: contain; }
-@media (hover: none), (pointer: coarse) {
-  .app-shell .sidebar-workspaces .project-tree-heading > .project-tree-action { display: grid; }
-  .app-shell .sidebar-workspaces .project-row > :is(.project-pin-action, .project-archive-action) { display: grid; opacity: 1; }
+
+/* Light-neutral airy rail palette (matches Screenshot 2 blue-boxed style when not using custom surface/background) */
+.app-shell[data-agent-theme="studio-white"] > .sidebar.sidebar[data-custom-surface="off"]:not([data-region-background="on"]),
+.app-shell > .sidebar.sidebar[data-theme="studio-white"][data-custom-surface="off"]:not([data-region-background="on"]),
+.app-shell > .sidebar.sidebar[data-theme="light"][data-custom-surface="off"]:not([data-region-background="on"]),
+.app-shell > .sidebar.sidebar[data-theme="compact"][data-custom-surface="off"]:not([data-region-background="on"]) {
+  background: #f3f3f4;
+  border-right-color: #e5e6ea;
+  color: #1c1d21;
+  --iui-canvas: #f3f3f4;
+  --iui-surface: #ececef;
+  --iui-border: rgba(0, 0, 0, 0.07);
+  --iui-border-strong: rgba(0, 0, 0, 0.1);
+  --sb-ink: #1c1d21;
+  --sb-ink-nav: #2d3038;
+  --sb-ink-muted: #727681;
+  --sb-ink-faint: #989ca6;
+  --sb-hover: rgba(0, 0, 0, 0.045);
+  --sb-active: rgba(0, 0, 0, 0.078);
+  --sb-active-ring: transparent;
+  --sb-divider: rgba(0, 0, 0, 0.07);
 }
-.app-shell > .sidebar > .sidebar-new-session { display: flex; align-items: center; justify-content: center; order: 0; flex-shrink: 0; gap: 8px; width: 100%; min-height: 38px; margin: 2px 0 10px; padding: 8px 12px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font: inherit; font-size: var(--sidebar-utility-size, 13px); font-weight: 500; line-height: 20px; cursor: pointer; transition: background 150ms ease; }
-.app-shell > .sidebar > .sidebar-new-session:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 18%, transparent); }
-.app-shell > .sidebar > .sidebar-new-session:active:not(:disabled) { background: color-mix(in srgb, var(--text) 23%, transparent); }
-.app-shell > .sidebar > .sidebar-new-session:focus-visible { outline: 2px solid var(--iui-focus, var(--accent)); outline-offset: 2px; }
-.app-shell > .sidebar > .sidebar-new-session:disabled { opacity: .45; cursor: not-allowed; }
-.sidebar-new-session > svg { flex-shrink: 0; }
+
+/* Expanded shell geometry */
+.app-shell:not(.sidebar-collapsed) > .sidebar.sidebar {
+  width: 220px;
+  padding: 12px 8px 10px;
+}
+
 @media (min-width: 781px) {
-  .app-shell.sidebar-collapsed > .sidebar > .sidebar-new-session { width: 36px; height: 36px; min-height: 36px; margin: 4px auto 8px; padding: 0; border-radius: 8px; }
-  .app-shell.sidebar-collapsed .sidebar-new-session > span { display: none; }
+  .app-shell:not(.sidebar-collapsed) > .main-shell {
+    margin-left: 220px;
+  }
 }
+
+/* 1. Brand header row (Google AI Studio open monochrome style) */
+.app-shell:not(.sidebar-collapsed) > .sidebar .sidebar-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 2px 14px;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-brand-row .brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sb-ink);
+  text-decoration: none;
+  transition: opacity 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-brand-row .brand:hover {
+  opacity: 0.88;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 20px;
+  background: transparent;
+  border: 0;
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-collapse-toggle {
+  width: 26px;
+  height: 26px;
+  margin-right: 0;
+  border-radius: 6px;
+  color: var(--sb-ink-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-collapse-toggle:hover:not(:disabled) {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+/* 2. Primary CTA: flat borderless row aligned with nav items */
+.app-shell > .sidebar.sidebar > .sidebar-new-session {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  order: 0;
+  flex-shrink: 0;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  height: 32px;
+  margin: 0 0 2px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sb-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 18px;
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-new-session > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.78;
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-new-session:hover:not(:disabled) {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-new-session:hover:not(:disabled) > svg {
+  opacity: 1;
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-new-session:active:not(:disabled) {
+  background: var(--sb-active);
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-new-session:focus-visible {
+  outline: 2px solid var(--iui-focus, var(--accent));
+  outline-offset: 2px;
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-new-session:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 3. Primary navigation group */
+.app-shell > .sidebar.sidebar .sidebar-primary-nav {
+  order: 0;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 2px;
+  margin: 0;
+}
+
+.app-shell:not(.sidebar-collapsed) > .sidebar.sidebar .sidebar-primary-nav > .nav-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 31px;
+  height: 31px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sb-ink-nav);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 18px;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-primary-nav > .nav-item > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.66;
+  transition: opacity 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-primary-nav > .nav-item:hover:not(:disabled) {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-primary-nav > .nav-item:hover:not(:disabled) > svg {
+  opacity: 0.96;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-primary-nav > .nav-item.active {
+  background: var(--sb-active);
+  box-shadow: none;
+  color: var(--sb-ink);
+  font-weight: 500;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-primary-nav > .nav-item.active > svg {
+  color: var(--sb-ink);
+  opacity: 1;
+}
+
+/* 4. Workspaces tree section */
+.app-shell > .sidebar.sidebar .sidebar-workspaces {
+  --workspace-nav-label-size: 13px;
+  order: 1;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--sb-divider);
+  overflow: hidden;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
+  height: 24px;
+  margin: 0 0 4px;
+  padding: 0 4px 0 8px;
+  color: var(--sb-ink-muted);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.03em;
+}
+
+.sidebar-workspaces-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces-heading .icon-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--sb-ink-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces-heading .icon-btn:hover:not(:disabled) {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar .sidebar-workspaces .project-list.project-tree {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  padding: 0 0 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .project-list.project-tree:hover {
+  scrollbar-color: var(--sb-divider) transparent;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .project-list.project-tree::-webkit-scrollbar {
+  width: 4px;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .project-list.project-tree::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .project-list.project-tree:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--sb-ink) 16%, transparent);
+}
+
+.app-shell > .sidebar .sidebar-workspaces .project-tree-group + .project-tree-group {
+  margin-top: 2px;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading {
+  min-height: 30px;
+  border-radius: 7px;
+  transition: background 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading:hover,
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading:focus-within {
+  background: var(--sb-hover);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-folder {
+  gap: 9px;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 8px;
+  color: var(--sb-ink-nav);
+  font-size: var(--workspace-nav-label-size);
+  font-weight: 450;
+  line-height: 18px;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading:hover .project-tree-folder,
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading.current .project-tree-folder {
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading.current .project-tree-folder {
+  font-weight: 550;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .project-tree-folder > span:not(.project-tree-indicator) {
+  flex: 1;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-indicator {
+  position: relative;
+  display: grid;
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  place-items: center;
+  overflow: visible;
+  color: currentColor;
+  opacity: 0.62;
+  transition: opacity 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading:hover .project-tree-indicator,
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading.current .project-tree-indicator {
+  color: var(--sb-ink);
+  opacity: 0.94;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading > .project-tree-action {
+  display: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--sb-ink-muted);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading:hover > .project-tree-action,
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading:focus-within > .project-tree-action {
+  display: grid;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading > .project-tree-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-ink) 8%, transparent);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-new-creative {
+  width: 22px;
+  height: 22px;
+}
+
+/* Unified floating tooltip for sidebar header and workspace row actions */
+.sidebar-action-tooltip {
+  position: fixed;
+  z-index: 150;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100vw - 20px);
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 7px;
+  background: #1c1d21;
+  color: #f4f4f6;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24), 0 1px 2px rgba(0, 0, 0, 0.12);
+  font: 500 11.5px/16px var(--sail-font-ui, system-ui, sans-serif);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: sidebar-tooltip-in 90ms ease-out;
+}
+
+.sidebar-action-tooltip-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.sidebar-action-tooltip-shortcut kbd {
+  display: inline-grid;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  place-items: center;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.92);
+  font: 500 10.5px/1 var(--sail-font-ui, system-ui, sans-serif);
+}
+
+@keyframes sidebar-tooltip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sidebar-title-marquee {
+  0%, 14% {
+    transform: translateX(0);
+  }
+  72%, 86% {
+    transform: translateX(var(--marquee-distance, 0px));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+/* Guided vertical tree for child sessions */
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-children {
+  margin: 2px 0 4px 12px;
+  padding: 0 0 0 6px;
+  border: 0;
+  border-left: 1px solid var(--sb-divider);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-children .project-row {
+  min-width: 0;
+  min-height: 29px;
+  max-width: 100%;
+  padding-right: 0;
+  border-radius: 8px;
+  transition: background 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-children .project-row:hover,
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-children .project-row:focus-within {
+  background: var(--sb-hover);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-children .project-row.selected {
+  background: var(--sb-active);
+  box-shadow: none;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row .project-link {
+  min-height: 29px;
+  padding: 4px 6px;
+  gap: 5px;
+  color: var(--sb-ink-nav);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  background: transparent;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row:hover .project-link,
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row.selected .project-link {
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row.selected .project-link {
+  font-weight: 500;
+}
+
+/* Hover-only row action buttons; status icons stay cleanly out of the way. */
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row-actions {
+  display: none;
+  align-items: center;
+  flex: none;
+  gap: 1px;
+  padding-right: 3px;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row:hover > .project-row-actions,
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row:focus-within > .project-row-actions {
+  display: inline-flex;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row:hover :is(.creative-unread-dot, .creative-agent-status, .creative-task-badge, .project-demo-tag),
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row:focus-within :is(.creative-unread-dot, .creative-agent-status, .creative-task-badge, .project-demo-tag) {
+  display: none;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row-actions :is(.project-pin-action, .project-archive-action) {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sb-ink-muted);
+  opacity: 1;
+  cursor: pointer;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row-actions :is(.project-pin-action, .project-archive-action):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-ink) 10%, transparent);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-row-actions .project-pin-action.is-on {
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-link-title {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-link-title.is-overflowing {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), transparent 100%);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-link-title.is-marquee {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-link-title-track {
+  display: inline-block;
+  will-change: transform;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-link-title.is-marquee .project-link-title-track {
+  animation: sidebar-title-marquee var(--marquee-duration, 4s) linear infinite;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .project-link {
+  position: relative;
+}
+
+.creative-unread-dot {
+  position: static;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--iui-success, var(--success));
+}
+
+.creative-agent-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  min-width: 16px;
+  margin-left: auto;
+  color: var(--sb-ink-muted, var(--muted));
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.creative-agent-status.is-failed {
+  color: var(--iui-danger, var(--muted));
+  opacity: 1;
+}
+
+.sidebar-more-link {
+  position: relative;
+}
+
+.sidebar-more-link-title {
+  flex: 1;
+}
+
+.sidebar-more-link > .creative-unread-dot {
+  overflow: visible;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .app-shell > .sidebar > .sidebar-new-session { transition: none; }
+  .creative-agent-spinner {
+    animation: none;
+  }
+}
+
+.app-shell > .sidebar .sidebar-workspaces .sidebar-creative-block {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .sidebar-creative-label {
+  padding: 5px 8px 3px;
+  color: var(--sb-ink-muted);
+  font-size: 11px;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .sidebar-more-button,
+.app-shell > .sidebar .sidebar-workspaces .sidebar-compact-toggle,
+.app-shell > .sidebar .sidebar-workspaces .project-tree-empty {
+  padding: 4px 8px;
+  min-height: 27px;
+  border-radius: 7px;
+  color: var(--sb-ink-muted);
+  font-size: 12px;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .sidebar-more-button:hover,
+.app-shell > .sidebar .sidebar-workspaces .sidebar-compact-toggle:hover,
+.app-shell > .sidebar .sidebar-workspaces .project-tree-empty:hover {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+/* Archive toggle inside Workspaces section */
+.app-shell > .sidebar.sidebar .sidebar-workspaces .archive-list-toggle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--sb-ink-muted);
+  font-size: var(--sidebar-utility-size);
+  font-weight: 450;
+  line-height: 18px;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .archive-list-toggle > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.68;
+  transition: opacity 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .archive-list-toggle:hover {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .archive-list-toggle:hover > svg,
+.app-shell > .sidebar.sidebar .sidebar-workspaces .archive-list-toggle.active > svg {
+  opacity: 1;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-workspaces .archive-list-toggle.active {
+  background: var(--sb-active);
+  box-shadow: inset 0 0 0 1px var(--sb-active-ring);
+  color: var(--sb-ink);
+  font-weight: 500;
+}
+
+.app-shell > .sidebar .sidebar-archive-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sb-ink) 8%, transparent);
+  color: var(--sb-ink-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.app-shell > .sidebar .sidebar-workspaces .sidebar-project-rail {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  align-content: start;
+  overscroll-behavior: contain;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading > .project-tree-action {
+    display: grid;
+  }
+  .app-shell > .sidebar.sidebar .sidebar-workspaces .project-row > .project-row-actions {
+    display: inline-flex;
+  }
+}
+
+/* 5. Footer: clean bottom-left Settings gear + compact account trigger */
+.app-shell > .sidebar.sidebar > .sidebar-task-assets-btn {
+  order: 2;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 9px;
+  min-height: 30px;
+  height: 30px;
+  margin: 6px 0 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sb-ink-muted);
+  font-size: var(--sidebar-utility-size);
+  font-weight: 450;
+  line-height: 18px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-task-assets-btn:hover {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-task-assets-btn.active {
+  background: var(--sb-active);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar > .sidebar-footer-row {
+  order: 3;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sb-divider);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 9px;
+  min-height: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sb-ink-nav);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 18px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-settings-btn > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.7;
+  transition: opacity 120ms ease, transform 160ms ease;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-settings-btn:hover,
+.app-shell > .sidebar.sidebar .sidebar-settings-btn.active {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-settings-btn.active {
+  background: var(--sb-active);
+  font-weight: 500;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-settings-btn:hover > svg,
+.app-shell > .sidebar.sidebar .sidebar-settings-btn.active > svg {
+  opacity: 1;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-utility-count {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sb-ink-muted);
+}
+
+.app-shell:not(.sidebar-collapsed) > .sidebar.sidebar .sidebar-account-row {
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-account-row .account-chip {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--sb-ink-nav);
+}
+
+.app-shell > .sidebar.sidebar .sidebar-account-row .account-chip:hover,
+.app-shell > .sidebar.sidebar .sidebar-account-row .account-chip.account-menu-trigger.is-open {
+  background: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+/* 6. Collapsed rail mode (desktop >= 781px) */
+@media (min-width: 781px) {
+  .app-shell.sidebar-collapsed > .sidebar.sidebar {
+    width: 56px;
+    padding: 12px 8px 10px;
+  }
+
+  .app-shell.sidebar-collapsed > .main-shell {
+    margin-left: 56px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-row {
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 0 0 10px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-row .brand {
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 8px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-row .brand:hover {
+    background: var(--sb-hover);
+    opacity: 1;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-name {
+    display: none;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-mark {
+    width: 24px;
+    height: 20px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-collapse-toggle {
+    width: 34px;
+    height: 30px;
+    margin: 0 auto;
+    border-radius: 8px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar > .sidebar-new-session {
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    margin: 0 auto 8px;
+    padding: 0;
+    border-radius: 8px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-new-session > span {
+    display: none;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-primary-nav {
+    align-items: center;
+    gap: 3px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-primary-nav > .nav-item {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    margin: 0 auto;
+    padding: 0;
+    border-radius: 8px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-primary-nav > .nav-item > span {
+    display: none;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-primary-nav > .nav-item > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-projects-compact {
+    align-items: center;
+    gap: 3px;
+    margin-top: 8px;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-projects-compact::before,
+  .app-shell.sidebar-collapsed > .sidebar.sidebar > .sidebar-footer-row::before {
+    content: "";
+    display: block;
+    flex: none;
+    width: 20px;
+    height: 1px;
+    margin: 2px auto 7px;
+    background: var(--sb-divider);
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-project-rail {
+    gap: 3px;
+    width: 100%;
+    justify-items: center;
+    margin-top: 2px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-rail-button {
+    width: 34px;
+    height: 34px;
+    margin: 0 auto;
+    border-radius: 8px;
+    color: var(--sb-ink-muted);
+    transition: background 120ms ease, color 120ms ease;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-rail-button > svg {
+    width: 16px;
+    height: 16px;
+    opacity: 0.72;
+    transition: opacity 120ms ease;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-rail-button:hover:not(:disabled) {
+    background: var(--sb-hover);
+    color: var(--sb-ink);
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-rail-button:hover:not(:disabled) > svg,
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-rail-button:is([aria-current="true"], [aria-pressed="true"]) > svg {
+    opacity: 1;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-rail-button:is([aria-current="true"], [aria-pressed="true"]) {
+    background: var(--sb-active);
+    box-shadow: inset 0 0 0 1px var(--sb-active-ring);
+    color: var(--sb-ink);
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar > .sidebar-task-assets-btn {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    margin: 4px auto 0;
+    padding: 0;
+    justify-content: center;
+    border-radius: 8px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar > .sidebar-task-assets-btn > span,
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-utility-count {
+    display: none;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar > .sidebar-footer-row {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-settings-btn {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    margin: 0 auto;
+    padding: 0;
+    justify-content: center;
+    border-radius: 8px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-settings-btn > span {
+    display: none;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-settings-btn > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-account-row {
+    margin: 2px auto 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell > .sidebar *,
+  .app-shell > .sidebar *::before {
+    transition: none !important;
+  }
+  .app-shell > .sidebar.sidebar .sidebar-workspaces .project-link-title.is-marquee .project-link-title-track {
+    animation: none !important;
+    transform: none !important;
+  }
 }
