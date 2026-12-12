@@ -1,4 +1,5 @@
-import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Component, Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
 import { Activity, ArrowRight, Check, ChevronDown, ChevronRight, Code2, CornerUpRight, Film, FlaskConical, FolderOpen, GitBranch, History, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, MessagesSquare, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
 import type { SideChatSession, SideChatTarget } from '../shared/side-chat';
@@ -44,7 +45,8 @@ import { AgentModelMenu, formatEffortLabel } from './intelligent-ui/AgentModelMe
 import { AgentSlashMenu, type AgentSlashMenuHandle, type SlashActionId } from './intelligent-ui/AgentSlashMenu';
 import { FrostCornerFiligree, GaugeMeterIcon, LiveWaveSparkleIcon, ProviderModelIcon, ShieldAlertOutlineIcon } from './intelligent-ui/AgentComposerIcons';
 import { AgentSeasonalSnow, useSeasonalSnow } from './intelligent-ui/AgentSeasonalSnow';
-import { LaunchpadColorPlayground } from './intelligent-ui/LaunchpadColorPlayground';
+import { LAUNCHPAD_BG_STORAGE_KEY, LaunchpadColorPlayground } from './intelligent-ui/LaunchpadColorPlayground';
+import { loadActiveBackgroundBase } from './landing-background-config';
 import { SandboxedHtml } from './intelligent-ui/components/html-view';
 import { AgentArtifacts, AgentArtifactIcon, AgentArtifactPreview, AgentTaskAssets, collectAgentArtifacts, type AgentArtifact } from './intelligent-ui/AgentArtifacts';
 import { useAgentWorkspaceSplit, type WorkspaceLayoutMode } from './intelligent-ui/useAgentWorkspaceSplit';
@@ -255,6 +257,8 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const [executionMode, setExecutionMode] = useState<'turbo' | 'balanced' | 'guided' | 'native'>('turbo');
   const turboPickerRef = useRef<HTMLDivElement>(null);
   const turboToggleRef = useRef<HTMLButtonElement>(null);
+  const turboPopoverRef = useRef<HTMLDivElement>(null);
+  const [turboMenuPos, setTurboMenuPos] = useState<{ top?: number; bottom?: number; right: number }>({ top: 0, right: 0 });
   const [listening, setListening] = useState(false);
   const speechRef = useRef<{ stop: () => void } | null>(null);
   const modelMenuId = useId();
@@ -333,7 +337,30 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     if (adaptation === 3) setExecutionMode('turbo');
     else if (adaptation === 2) setExecutionMode('balanced');
     else if (adaptation === 1) setExecutionMode('guided');
+    else if (adaptation === 0) setExecutionMode('native');
   }, [adaptation]);
+
+  useLayoutEffect(() => {
+    if (!turboMenuOpen) return;
+    const updatePosition = () => {
+      const rect = turboToggleRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+      const spaceBelow = window.innerHeight - rect.bottom;
+      if (spaceBelow >= 290) {
+        setTurboMenuPos({ top: Math.round(rect.bottom + 10), right });
+      } else {
+        setTurboMenuPos({ bottom: Math.round(window.innerHeight - rect.top + 10), right });
+      }
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [turboMenuOpen]);
   const presentation = normalizeAgentPresentation(agent.presentation);
   const preferencesTitle = `结果呈现：${AGENT_PRESENTATIONS.find(option => option.value === presentation)!.label}；创作适配：${AGENT_ADAPTATIONS[adaptation].label}`;
   const media = useAgentPromptMedia({ project, messages: agent.messages, disabled: disabled || running || !historyLoaded, onProjectUpdate, onError: setError });
@@ -359,7 +386,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const prevRunningRef = useRef(running);
   const isLaunchpad = historyLoaded && !historyError && messages.length === 0 && !running;
   const isSingleColumn = isLaunchpad || (!rightPaneOpen && !taskAssetsOpen);
-  const [launchpadBaseColor, setLaunchpadBaseColor] = useState('#070708');
+  const [launchpadBaseColor, setLaunchpadBaseColor] = useState(() => loadActiveBackgroundBase(LAUNCHPAD_BG_STORAGE_KEY));
   const launchpadIsLight = agentContrastColor(launchpadBaseColor) === '#000000';
   useEffect(() => {
     onLaunchpadChange?.(isLaunchpad && !launchpadIsLight);
@@ -673,7 +700,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const onOutsideInteraction = (event: PointerEvent | FocusEvent) => {
       if (layoutMenuOpen && event.target instanceof Node && !layoutPanel.current?.contains(event.target) && !layoutToggle.current?.contains(event.target)) setLayoutMenuOpen(false);
       if (bloubOpen && event.target instanceof Node && !bloubPanel.current?.contains(event.target) && !bloubToggle.current?.contains(event.target)) setBloubOpen(false);
-      if (turboMenuOpen && event.target instanceof Node && !turboPickerRef.current?.contains(event.target)) setTurboMenuOpen(false);
+      if (turboMenuOpen && event.target instanceof Node && !turboPickerRef.current?.contains(event.target) && !turboPopoverRef.current?.contains(event.target)) setTurboMenuOpen(false);
       if (contextMenuOpen && event.target instanceof Node && !contextPickerRef.current?.contains(event.target)) setContextMenuOpen(false);
       if (preferencesOpen && event.target instanceof Node && !preferencesPanel.current?.contains(event.target) && !preferencesToggle.current?.contains(event.target)) setPreferencesOpen(false);
       if (tabMenu && event.target instanceof Node && !tabMenuContainer.current?.contains(event.target)) setTabMenu(false);
@@ -1623,49 +1650,52 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                         <span>{EXECUTION_MODES.find(m => m.id === executionMode)?.label || 'Turbo'}</span>
                         <ChevronDown size={13} className="iua-v2-model-trigger-chevron" />
                       </button>
-                      {turboMenuOpen && (
-                        <div className="iua-v2-turbo-popover" role="menu" aria-label="执行模式与回答设置">
-                          <div className="iua-v2-turbo-head">Execution Mode</div>
-                          {EXECUTION_MODES.map(mode => (
+                      {turboMenuOpen && createPortal(
+                        <div ref={turboPopoverRef} className="iua-v2-turbo-portal" style={turboMenuPos}>
+                          <div className="iua-v2-turbo-popover" role="menu" aria-label="执行模式与回答设置">
+                            <div className="iua-v2-turbo-head">Execution Mode</div>
+                            {EXECUTION_MODES.map(mode => (
+                              <button
+                                key={mode.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={executionMode === mode.id}
+                                disabled={disabled || running || adaptationSaving || !historyLoaded}
+                                className="iua-v2-turbo-option"
+                                onClick={() => {
+                                  setExecutionMode(mode.id);
+                                  setTurboMenuOpen(false);
+                                  void changeAdaptation(mode.adaptation);
+                                }}
+                              >
+                                <span>
+                                  <strong>{mode.label}</strong>
+                                  <small>{mode.desc}</small>
+                                </span>
+                                {executionMode === mode.id && <Check size={14} aria-hidden="true" />}
+                              </button>
+                            ))}
+                            <div className="iua-v2-divider" role="separator" />
                             <button
-                              key={mode.id}
                               type="button"
-                              role="menuitemradio"
-                              aria-checked={executionMode === mode.id}
-                              disabled={disabled || running || adaptationSaving || !historyLoaded}
-                              className="iua-v2-turbo-option"
+                              ref={preferencesToggle}
+                              className="iua-v2-turbo-settings-btn"
+                              aria-expanded={preferencesOpen}
+                              aria-controls={preferencesId}
                               onClick={() => {
-                                setExecutionMode(mode.id);
                                 setTurboMenuOpen(false);
-                                void changeAdaptation(mode.adaptation);
+                                setPreferencesOpen(true);
                               }}
                             >
-                              <span>
-                                <strong>{mode.label}</strong>
-                                <small>{mode.desc}</small>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <SlidersHorizontal size={13} aria-hidden="true" />
+                                <span>回答设置</span>
                               </span>
-                              {executionMode === mode.id && <Check size={14} aria-hidden="true" />}
+                              <ChevronRight size={13} aria-hidden="true" />
                             </button>
-                          ))}
-                          <div className="iua-v2-divider" role="separator" />
-                          <button
-                            type="button"
-                            ref={preferencesToggle}
-                            className="iua-v2-turbo-settings-btn"
-                            aria-expanded={preferencesOpen}
-                            aria-controls={preferencesId}
-                            onClick={() => {
-                              setTurboMenuOpen(false);
-                              setPreferencesOpen(true);
-                            }}
-                          >
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                              <SlidersHorizontal size={13} aria-hidden="true" />
-                              <span>回答设置</span>
-                            </span>
-                            <ChevronRight size={13} aria-hidden="true" />
-                          </button>
-                        </div>
+                          </div>
+                        </div>,
+                        document.body,
                       )}
                     </div>
                     {chatLayout.showContextIndicator && (

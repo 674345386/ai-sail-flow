@@ -236,7 +236,7 @@ export function AgentChatDeliverables({
     {lightboxItem?.url && (
       <dialog
         ref={dialogRef}
-        className="iua-deliv-lightbox"
+        className={`iua-deliv-lightbox${lightboxItem.kind === 'image' ? ' is-image' : ''}`}
         onCancel={event => { event.preventDefault(); setLightboxItem(null); }}
         onClick={event => {
           if (event.target === event.currentTarget) {
@@ -245,27 +245,47 @@ export function AgentChatDeliverables({
           }
         }}
       >
-        <header>
-          <div>
-            <span className={`iua-deliv-badge is-${lightboxItem.role}`}>{lightboxItem.badge}</span>
-            <strong>{lightboxItem.title}</strong>
-            {lightboxItem.meta && <small>{lightboxItem.meta}</small>}
-          </div>
-          <div className="iua-deliv-actions">
-            <button type="button" onClick={() => { const id = lightboxItem.artifactId; setLightboxItem(null); onOpenArtifact(id); }}>
-              <ExternalLink size={14} aria-hidden="true" />
-              <span>右侧详情</span>
-            </button>
-            <button type="button" aria-label="关闭大屏预览" onClick={() => setLightboxItem(null)}>
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </header>
-        <div className="iua-deliv-lightbox-body">
-          {lightboxItem.kind === 'video'
-            ? <video key={lightboxItem.id} src={lightboxItem.url} poster={lightboxItem.thumbnail} controls autoPlay playsInline />
-            : <img src={lightboxItem.url} alt={lightboxItem.title} />}
-        </div>
+        {lightboxItem.kind === 'image' ? (
+          <>
+            <div className="iua-deliv-lightbox-body">
+              <img src={lightboxItem.url} alt={lightboxItem.title} />
+            </div>
+            <div className="iua-deliv-lightbox-pill">
+              <span className={`iua-deliv-badge is-${lightboxItem.role}`}>{lightboxItem.badge}</span>
+              <strong title={lightboxItem.title}>{lightboxItem.title}</strong>
+              {lightboxItem.meta && <small>{lightboxItem.meta}</small>}
+              <button type="button" onClick={() => { const id = lightboxItem.artifactId; setLightboxItem(null); onOpenArtifact(id); }}>
+                <ExternalLink size={14} aria-hidden="true" />
+                <span>右侧详情</span>
+              </button>
+              <button type="button" aria-label="关闭大屏预览" onClick={() => setLightboxItem(null)}>
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <header>
+              <div>
+                <span className={`iua-deliv-badge is-${lightboxItem.role}`}>{lightboxItem.badge}</span>
+                <strong>{lightboxItem.title}</strong>
+                {lightboxItem.meta && <small>{lightboxItem.meta}</small>}
+              </div>
+              <div className="iua-deliv-actions">
+                <button type="button" onClick={() => { const id = lightboxItem.artifactId; setLightboxItem(null); onOpenArtifact(id); }}>
+                  <ExternalLink size={14} aria-hidden="true" />
+                  <span>右侧详情</span>
+                </button>
+                <button type="button" aria-label="关闭大屏预览" onClick={() => setLightboxItem(null)}>
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </header>
+            <div className="iua-deliv-lightbox-body">
+              <video key={lightboxItem.id} src={lightboxItem.url} poster={lightboxItem.thumbnail} controls autoPlay playsInline />
+            </div>
+          </>
+        )}
       </dialog>
     )}
   </section>;

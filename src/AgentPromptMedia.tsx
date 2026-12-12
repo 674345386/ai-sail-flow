@@ -1,9 +1,48 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ImgHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { AudioLines, Film, LoaderCircle, Play, X } from 'lucide-react';
 import type { Asset, Project } from '../shared/domain';
 import { agentAttachmentLabel, sentAgentAttachmentIds, type AgentMessage } from '../shared/agent-message';
-import { api } from './api';
+import { api, apiBlob } from './api';
+
+function PromptMediaImage({ src, onError, ...rest }: ImgHTMLAttributes<HTMLImageElement>) {
+  const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
+  const attemptedRef = useRef(false);
+
+  useEffect(() => {
+    attemptedRef.current = false;
+    setFallbackSrc(null);
+  }, [src]);
+
+  useEffect(() => () => {
+    if (fallbackSrc) URL.revokeObjectURL(fallbackSrc);
+  }, [fallbackSrc]);
+
+  return (
+    <img
+      {...rest}
+      src={fallbackSrc || src}
+      onError={(event) => {
+        if (!attemptedRef.current && src && src.startsWith('/media/')) {
+          attemptedRef.current = true;
+          void apiBlob(src)
+            .then((blob) => {
+              const objectUrl = URL.createObjectURL(blob);
+              setFallbackSrc((prev) => {
+                if (prev) URL.revokeObjectURL(prev);
+                return objectUrl;
+              });
+            })
+            .catch(() => {
+              onError?.(event);
+            });
+          return;
+        }
+        onError?.(event);
+      }}
+    />
+  );
+}
 import { mediaChanged } from './mediaLibrary';
 import { promptMediaKind, validatePromptMedia } from '../shared/prompt-media';
 export { promptMediaAccept } from '../shared/prompt-media';
@@ -151,7 +190,7 @@ export function AgentPromptMedia({ assets, pending, disabled, onRemove }: {
       return <li className="iua-prompt-media-item" key={item.id} title={isImage ? undefined : `${label}：${item.name}`} aria-label={`${label}：${item.name}`}
         onPointerEnter={isImage ? event => { if (event.pointerType !== 'touch') showPreview(item.id, event.currentTarget); } : undefined}
         onPointerLeave={isImage ? () => hidePreview(item.id) : undefined}>
-        {isImage ? <img src={item.url} alt={item.name} tabIndex={0}
+        {isImage ? <PromptMediaImage src={item.url} alt={item.name} tabIndex={0}
           onFocus={event => { if (event.currentTarget.matches(':focus-visible')) showPreview(item.id, event.currentTarget); }}
           onBlur={() => hidePreview(item.id)} /> : item.kind === 'audio' ? <AudioLines className="iua-prompt-video-fallback" size={24} aria-hidden="true" />
           : <><Film className="iua-prompt-video-fallback" size={22} aria-hidden="true" />{item.thumbnail
@@ -162,7 +201,7 @@ export function AgentPromptMedia({ assets, pending, disabled, onRemove }: {
         {uploading ? <span className="iua-prompt-media-loading" role="status" aria-label={`正在上传 ${item.name}`}><LoaderCircle size={18} className="spin" /></span>
           : <button type="button" className="iua-prompt-media-remove" disabled={disabled} title={`移除 ${item.name}`} aria-label={`移除附件 ${item.name}`} onClick={() => onRemove(item.id)}><X size={13} /></button>}
         {activePreview?.id === item.id && createPortal(<div className="iua-prompt-image-preview" style={activePreview.position} aria-hidden="true">
-          <img src={item.url} alt="" draggable={false} style={activePreview.imageStyle} onError={() => hidePreview(item.id)} />
+          <PromptMediaImage src={item.url} alt="" draggable={false} style={activePreview.imageStyle} onError={() => hidePreview(item.id)} />
         </div>, document.body)}
       </li>;
     })}

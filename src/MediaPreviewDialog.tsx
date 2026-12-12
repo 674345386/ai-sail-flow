@@ -1,45 +1,103 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
+import { apiBlob } from './api';
 
-export type PreviewMedia = { kind: 'image' | 'video'; url: string; title: string; poster?: string };
+export interface PreviewMedia {
+  kind: 'image' | 'video';
+  url: string;
+  title: string;
+  poster?: string;
+  meta?: string;
+  model?: string;
+}
 
-export function MediaPreviewDialog({ media, hint, autoPlay, onClose }: {
-  media: PreviewMedia; hint?: string; autoPlay?: boolean; onClose: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+function PreviewImage({ src, alt }: { src: string; alt: string }) {
+  const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
+  const triedRef = useRef(false);
 
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const previousFocus = document.activeElement;
-    const video = dialog.querySelector('video');
-    dialog.showModal();
-    return () => {
-      video?.pause();
-      dialog.close();
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
-    };
-  }, []);
+    setFallbackSrc(null);
+    triedRef.current = false;
+  }, [src]);
 
-  return <dialog
-    className="lab-media-preview-dialog"
-    ref={ref}
-    aria-labelledby={titleId}
-    onCancel={event => { event.preventDefault(); onClose(); }}
-    onClick={event => {
-      if (event.target !== event.currentTarget) return;
-      const bounds = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
-    }}
-  >
-    <header>
-      <div><strong id={titleId} title={media.title}>{media.title}</strong>{hint && <span>{hint}</span>}</div>
-      <a href={media.url} target="_blank" rel="noreferrer" aria-label="打开原始素材"><ExternalLink size={15} aria-hidden="true" /></a>
-      <button type="button" aria-label="关闭素材预览" onClick={onClose}><X size={18} aria-hidden="true" /></button>
-    </header>
-    {media.kind === 'video'
-      ? <video src={media.url} poster={media.poster} controls autoPlay={autoPlay} playsInline preload="metadata" aria-label={media.title} />
-      : <img src={media.url} alt={media.title} />}
-  </dialog>;
+  useEffect(() => () => {
+    if (fallbackSrc) URL.revokeObjectURL(fallbackSrc);
+  }, [fallbackSrc]);
+
+  return (
+    <img
+      src={fallbackSrc || src}
+      alt={alt}
+      onError={() => {
+        if (triedRef.current || !src.startsWith('/media/')) return;
+        triedRef.current = true;
+        apiBlob(src).then(blob => {
+          setFallbackSrc(URL.createObjectURL(blob));
+        }).catch(() => {});
+      }}
+    />
+  );
+}
+
+export function MediaPreviewDialog({ media, onClose }: { media: PreviewMedia; onClose: () => void }) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const hint = [media.model, media.meta].filter(Boolean).join(' · ');
+  const isImage = media.kind === 'image';
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+  }, [media.url]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={`lab-media-preview-dialog${isImage ? ' is-image' : ''}`}
+      aria-labelledby={titleId}
+      onCancel={event => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={event => {
+        if (event.target === event.currentTarget) {
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+            onClose();
+          }
+        }
+      }}
+    >
+      {isImage ? (
+        <>
+          <PreviewImage src={media.url} alt={media.title} />
+          <div className="lab-media-preview-pill">
+            <strong id={titleId} title={media.title}>{media.title}</strong>
+            {hint && <span>{hint}</span>}
+            <a href={media.url} target="_blank" rel="noreferrer" aria-label="打开原始素材" title="打开原始素材">
+              <ExternalLink size={14} aria-hidden="true" />
+            </a>
+            <button type="button" aria-label="关闭素材预览" title="关闭预览" onClick={onClose}>
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <header>
+            <div>
+              <strong id={titleId}>{media.title}</strong>
+              {hint && <span>{hint}</span>}
+            </div>
+            <div>
+              <a href={media.url} target="_blank" rel="noreferrer">打开原始素材</a>
+              <button type="button" aria-label="关闭素材预览" onClick={onClose}>关闭</button>
+            </div>
+          </header>
+          <video key={media.url} src={media.url} poster={media.poster} controls autoPlay playsInline />
+        </>
+      )}
+    </dialog>
+  );
 }

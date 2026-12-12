@@ -397,11 +397,14 @@
   background: #f1f3f4;
 }
 
+.iua-v2-turbo-portal {
+  position: fixed;
+  z-index: 1200;
+}
+
 .iua-v2-turbo-popover {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 10px);
-  z-index: 60;
+  position: relative;
+  z-index: 1200;
   width: 244px;
   padding: 6px;
   border: 1px solid rgba(15, 23, 42, 0.08);

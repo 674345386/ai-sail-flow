@@ -60,7 +60,7 @@ export const experimentRouteSchema = z.object({
   id, familyId: id, title: text(120), description: text(2000), expectedOutcome: text(2000), tradeoff: z.string().max(2000).default(''),
   recommended: z.boolean().default(false), readiness: z.enum(['ready', 'needs-input', 'needs-setup', 'unverified', 'unavailable']),
   readinessReason: text(2000), requirements: z.array(text(500)).max(20).default([]),
-  costNote: z.string().max(500).default('费用与耗时以实际执行为准'),
+  costNote: z.string().max(500).default(''),
   sources: z.array(z.object({ kind: z.enum(['agent', 'builtin-skill', 'space-skill', 'platform-skill', 'github-skill', 'repository', 'documentation']), title: text(160), url: z.string().url().startsWith('https://').max(2000).optional(), referenceId: id.optional() })).max(12).default([]),
   steps: z.array(routeStepSchema).min(1).max(8),
 });

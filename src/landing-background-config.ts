@@ -2,6 +2,9 @@ import { normalizeAtmosphereBackground, type AtmosphereBackgroundConfig } from '
 import { playgroundDefaults } from './landing-playground-defaults';
 
 export const LANDING_BACKGROUND_KEY = 'sail-landing-bg-v1';
+export const WORKSPACE_BACKGROUND_KEY = 'sail-workspace-bg-v1';
+export const LAUNCHPAD_BACKGROUND_KEY = 'sail-launchpad-bg-v1';
+const LIGHT_DEFAULT_KEYS = new Set([WORKSPACE_BACKGROUND_KEY, LAUNCHPAD_BACKGROUND_KEY]);
 export type BackgroundType = 'ambient' | 'light' | 'atmosphere';
 
 export type LightBackgroundConfig = {
@@ -54,7 +57,9 @@ export function backgroundStorageKeys(storageKey: string) {
 function readSaved(storageKey: string, kind: 'type' | 'light' | 'atmosphere'): unknown {
   try {
     const raw = localStorage.getItem(backgroundStorageKeys(storageKey)[kind]);
-    const fallback = storageKey !== LANDING_BACKGROUND_KEY ? localStorage.getItem(backgroundStorageKeys(LANDING_BACKGROUND_KEY)[kind]) : null;
+    const fallback = storageKey !== LANDING_BACKGROUND_KEY && !LIGHT_DEFAULT_KEYS.has(storageKey)
+      ? localStorage.getItem(backgroundStorageKeys(LANDING_BACKGROUND_KEY)[kind])
+      : null;
     return JSON.parse(raw ?? fallback ?? 'null');
   } catch { return null; }
 }
@@ -62,6 +67,7 @@ function readSaved(storageKey: string, kind: 'type' | 'light' | 'atmosphere'): u
 export function loadBackgroundType(storageKey: string): BackgroundType {
   const type = readSaved(storageKey, 'type');
   if (type === 'ambient' || type === 'light' || type === 'atmosphere') return type;
+  if (LIGHT_DEFAULT_KEYS.has(storageKey)) return 'light';
   return (storageKey === LANDING_BACKGROUND_KEY && playgroundDefaults.type) || 'ambient';
 }
 
@@ -105,7 +111,7 @@ export function loadActiveBackgroundBase(storageKey: string): string {
   if (type === 'light') return loadLightBackground(storageKey).base;
   if (type === 'atmosphere') return loadAtmosphereBackground(storageKey).base;
   try {
-    const raw = JSON.parse(localStorage.getItem(storageKey) || localStorage.getItem(LANDING_BACKGROUND_KEY) || '{}');
+    const raw = JSON.parse(localStorage.getItem(storageKey) || (!LIGHT_DEFAULT_KEYS.has(storageKey) ? localStorage.getItem(LANDING_BACKGROUND_KEY) : null) || '{}');
     return typeof raw.base === 'string' && /^#[\da-f]{6}$/i.test(raw.base) ? raw.base : '#070708';
   } catch { return '#070708'; }
 }

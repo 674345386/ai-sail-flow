@@ -590,8 +590,7 @@ export function ExperimentSplitWorkbench({
                   </ol>
                 </div>
               )}
-              {route.costNote && <p className="lab-split-route-cost">{route.costNote}</p>}
-              <div className="lab-split-route-cta">
+                    <div className="lab-split-route-cta">
                 <button
                   type="button"
                   className="lab-dual-btn is-primary"

@@ -1212,6 +1212,13 @@
   box-shadow: var(--lab-pill-shadow, 0 1px 3px rgb(15 23 42 / 8%));
 }
 
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-canvas-mode-switch > button:disabled {
+  opacity: 0.42;
+  color: var(--lab-muted);
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .brk-card, .brk-card::after, .brk-live-dot, .brk-edge-flow, .brk-edge-pulse-orb, .brk-spin, .brk-hover-popover {
     animation: none !important;

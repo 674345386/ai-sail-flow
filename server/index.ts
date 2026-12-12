@@ -111,8 +111,19 @@ function cookieToken(req: Request) {
   if (!value) return '';
   try { return decodeURIComponent(value); } catch { return ''; }
 }
-function sessionCookieHeader(token: string, maxAgeSeconds: number) {
-  return `${mediaCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.max(0, maxAgeSeconds)}`;
+function isHttpsRequest(req?: Request) {
+  return Boolean(
+    req?.secure
+      || String(req?.get('x-forwarded-proto') || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase() === 'https',
+  );
+}
+
+function sessionCookieHeader(token: string, maxAgeSeconds: number, req?: Request) {
+  const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
+  return `${mediaCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly${secureFlag}; SameSite=Lax; Max-Age=${Math.max(0, maxAgeSeconds)}`;
 }
 function loopbackAddress(value: string | undefined) {
   return value === '127.0.0.1' || value === '::1' || value === '::ffff:127.0.0.1';
@@ -748,7 +759,7 @@ app.post('/api/auth/session', async (req, res) => {
     const payload = JSON.parse(Buffer.from(token.split('.')[1] || '', 'base64url').toString('utf8'));
     const maxAge = Number.isFinite(payload.exp) ? Math.min(3600, payload.exp - Math.floor(Date.now() / 1000)) : 0;
     if (maxAge <= 0) return res.status(401).json({ error: '登录已过期，请重新登录。' });
-    res.setHeader('Set-Cookie', sessionCookieHeader(token, maxAge));
+    res.setHeader('Set-Cookie', sessionCookieHeader(token, maxAge, req));
     setImmediate(() => withWorkspaceAccount(accountId, () => resumeMediaBackups(token)));
     return res.sendStatus(204);
   } catch { return res.status(503).json({ error: '登录服务暂时不可用，请稍后重试。' }); }
@@ -756,7 +767,7 @@ app.post('/api/auth/session', async (req, res) => {
 app.delete('/api/auth/session', (req, res) => {
   if (publicAuthEnabled) {
     verifiedSessions.invalidate(cookieToken(req));
-    res.setHeader('Set-Cookie', sessionCookieHeader('', 0));
+    res.setHeader('Set-Cookie', sessionCookieHeader('', 0, req));
   }
   res.sendStatus(204);
 });
@@ -779,7 +790,7 @@ app.use('/media', async (req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     const started = performance.now();
-    const accountId = await verifiedSessions.isAllowed(cookieToken(req));
+    const accountId = await verifiedSessions.isAllowed(cookieToken(req) || bearerToken(req));
     res.setHeader('Server-Timing', `auth;dur=${(performance.now() - started).toFixed(1)}`);
     if (!accountId) return res.status(401).json({ error: '请先登录后查看此素材。' });
     return withWorkspaceAccount(accountId, next);
