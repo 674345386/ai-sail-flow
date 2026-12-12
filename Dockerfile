@@ -17,7 +17,8 @@ ENV VITE_SUPABASE_URL=${VITE_SUPABASE_URL} \
   VITE_SUPABASE_PUBLISHABLE_KEY=${VITE_SUPABASE_PUBLISHABLE_KEY} \
   VITE_REQUIRE_AUTH=${VITE_REQUIRE_AUTH}
 RUN if [ "$SOP_PREBUILT_DIST" = true ]; then test -s dist/index.html; else npx vite build; fi \
-  && npm run build:server
+  && npm run build:server \
+  && node scripts/verify-build.mjs --require-auth
 RUN install -d -o node -g node /app/data \
   && chown node:node /app
 
