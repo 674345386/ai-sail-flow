@@ -44,7 +44,23 @@ Replace the application source with the new release, rerun `npm ci --include=dev
 
 Any prebuilt `app/dist` that is staged or bind-mounted into the container must come from `npm run build:prod`. A plain `npm run build` leaves `VITE_REQUIRE_AUTH` unset, tree-shakes `POST /api/auth/session`, and the browser then never receives the `sop_media_session` cookie, so `/media/*` requests return 401. `scripts/verify-build.mjs` fails public builds when that marker is missing; `npm run verify:build` checks an existing `dist/` and `server/.dist/` before packaging.
 
-Use `npm run dev` for local iteration. For the Alibaba ECS Docker deployment, stage a locally built release archive with `bash scripts/stage-release.sh /path/to/release.tar.gz`. The archive contains `app/REVISION`, the prebuilt `app/dist`, and `SHA256SUMS`. The script reuses matching files from the deployed release, verifies the new tree on ECS, and prints the staging directory. Use that directory as the Docker build context with `--build-arg SOP_PREBUILT_DIST=true`. Keep staged `app/` trees immutable because releases can share hard links.
+Use `npm run dev` for local iteration. For the Alibaba ECS Docker deployment, build the release archive with `npm run build:prod && npm run release:package` (`-- --out <path>` to name it), then stage it with `bash scripts/stage-release.sh /path/to/release.tar.gz`. The archive contains `app/REVISION`, the prebuilt `app/dist` and `app/server/.dist`, and `SHA256SUMS`. It ships only the paths the container bind-mounts — `dist`, `public`, `server`, `shared`, `src`, `scripts`, `assets`, `package.json` — about 70 MB instead of the 670 MB produced by tarring the whole repository. The script reuses matching files from the deployed release, verifies the new tree on ECS, and prints the staging directory. Use that directory as the Docker build context with `--build-arg SOP_PREBUILT_DIST=true`. Keep staged `app/` trees immutable because releases can share hard links.
+
+## Landing media
+
+The landing pages use about 200 MB of demo stills and clips from `public/assets/landing`. Vite copies `publicDir` verbatim into `dist/`, so shipping that directory with the bundle put the same 200 MB in the release twice. The build now strips `dist/assets/landing` (see `vite.config.ts`) and the packaging step leaves `public/assets/landing` out of the archive.
+
+The running server serves `/assets/landing/*` from `SOP_LANDING_MEDIA_DIR`, defaulting to `<SOP_DATA_DIR>/landing-media`, and falls back to `public/assets/landing` when that directory is missing (local `npm start`). Copy the media into the data directory once, outside the release tree, so it survives deploys:
+
+```sh
+mkdir -p /home/admin/ai-sail-flow/data/landing-media
+cp -a /home/admin/ai-sail-flow/releases/<release>/app/public/assets/landing/. /home/admin/ai-sail-flow/data/landing-media/
+```
+
+Hard links (`cp -al`) are fine and avoid duplicating 200 MB. Keep the directory owned by the same uid the container runs as, and verify `/assets/landing/v2/use-beauty.webp` returns 200 after a release switch.
+
+The image keeps `npm ci --include=dev` and the Codex CLI install in separate layers, so editing application source no longer triggers a 1.3 GB reinstall on the 2 vCPU host. It also installs `bubblewrap`, which Codex needs to spawn sandboxed commands; without it the creative agent logs `Codex could not find bubblewrap on PATH` and no agent session starts.
+
 
 On an isolated candidate, verify `/api/status` and the served build. Verify data-backed settings such as the image generation configuration after the live container mounts production data.
 

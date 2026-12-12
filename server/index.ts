@@ -1570,6 +1570,21 @@ if (process.argv.includes('--production')) {
   const distRoot = path.join(root, 'dist');
   const distAssetsRoot = path.join(distRoot, 'assets');
   if (!fs.existsSync(path.join(distRoot, 'index.html'))) throw new Error('请先运行 npm run build。');
+  // Landing media is ~200 MB of demo stills and clips that changes independently of the code, so it
+  // is kept out of the release bundle (see the strip plugin in vite.config.ts). Serve it from a
+  // directory that survives deploys, falling back to public/ for local `npm start` runs.
+  const landingMediaRoots = [
+    process.env.SOP_LANDING_MEDIA_DIR
+      ? path.resolve(process.env.SOP_LANDING_MEDIA_DIR)
+      : path.join(path.resolve(process.env.SOP_DATA_DIR || path.join(root, 'data')), 'landing-media'),
+    path.join(root, 'public', 'assets', 'landing'),
+  ];
+  for (const mediaRoot of landingMediaRoots) {
+    if (!fs.existsSync(mediaRoot)) continue;
+    app.use('/assets/landing', express.static(mediaRoot, { dotfiles: 'deny', setHeaders(res) {
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+    } }));
+  }
   app.use(express.static(distRoot, { setHeaders(res, filepath) {
     const isGeneratedAsset = path.dirname(filepath) === distAssetsRoot;
     const hasViteContentHash = /-[A-Za-z0-9_-]{8}\.[^.]+$/.test(path.basename(filepath));
