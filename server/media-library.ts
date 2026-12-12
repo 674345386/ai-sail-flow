@@ -85,7 +85,7 @@ export function getLibraryMedia(id: string) {
   return item.kind === 'video' && !details.thumbnail ? { ...details, thumbnail: thumbnailUrl(id) } : details;
 }
 export function mediaWasDeleted(id: string) { return Boolean(catalog().entries.get(id)?.deletedAt); }
-export function libraryMime(filename: string) { return [...catalog().entries.values()].find(item => item.filename === filename)?.mime; }
+export function libraryMime(filename: string) { return [...catalog().entries.values()].find(item => item.filename === filename || item.aliases?.includes(filename))?.mime; }
 
 export type CloudLibraryMedia = LibraryMedia & { cloudPath: string; coverPath?: string };
 type CloudCatalog = { initialized: boolean; items: CloudLibraryMedia[]; failedIds: string[]; queuedIds?: string[] };

@@ -790,7 +790,10 @@ app.use('/media', async (req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     const started = performance.now();
-    const accountId = await verifiedSessions.isAllowed(cookieToken(req) || bearerToken(req));
+    const bearer = bearerToken(req);
+    const cookie = cookieToken(req);
+    let accountId = bearer ? await verifiedSessions.isAllowed(bearer) : false;
+    if (!accountId && cookie && cookie !== bearer) accountId = await verifiedSessions.isAllowed(cookie);
     res.setHeader('Server-Timing', `auth;dur=${(performance.now() - started).toFixed(1)}`);
     if (!accountId) return res.status(401).json({ error: '请先登录后查看此素材。' });
     return withWorkspaceAccount(accountId, next);
@@ -1438,6 +1441,22 @@ app.post('/api/projects/:id/reference-scene-clips/:sceneIndex', async (req, res,
     res.json({ sceneIndex, clipUrl });
   } catch (error) { next(error); }
 });
+function sniffMediaMime(filepath: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(filepath, 'r');
+    const buf = Buffer.alloc(12);
+    const read = fs.readSync(fd, buf, 0, 12, 0);
+    if (read >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) return 'image/png';
+    if (read >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+    if (read >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+    if (read >= 4 && buf.toString('ascii', 0, 4) === 'GIF8') return 'image/gif';
+    if (read >= 8 && buf.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
+    if (read >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  } catch { /* ignore read errors and fall back */ }
+  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ } }
+  return undefined;
+}
 app.get('/media/library/:id/:variant', async (req, res, next) => {
   const { id, variant } = req.params;
   if (!/^(?:[a-f0-9]{64}|cloud:[^/\\]+)$/.test(id) || variant !== 'thumbnail' && variant !== 'original') return res.sendStatus(404);
@@ -1448,7 +1467,7 @@ app.get('/media/library/:id/:variant', async (req, res, next) => {
       if (thumbnail) return res.type('jpg').sendFile(thumbnail, { cacheControl: false });
     }
     if (local && variant === 'original') return res.redirect(local.url);
-    const url = publicAuthEnabled ? await cloudMediaUrl(id, variant === 'thumbnail', cookieToken(req)) : undefined;
+    const url = publicAuthEnabled ? await cloudMediaUrl(id, variant === 'thumbnail', bearerToken(req) || cookieToken(req)) : undefined;
     if (url) return res.redirect(url);
     res.sendStatus(404);
   } catch (error) { next(error); }
@@ -1459,27 +1478,34 @@ app.get('/media/:filename', (req, res, next) => {
   if (!file) return next();
   res.sendFile(file, { cacheControl: false });
 });
-app.use('/media', (req, res, next) => express.static(workspaceUploadDir(), { dotfiles: 'deny', cacheControl: !publicAuthEnabled, setHeaders(res, filepath) {
-  if (!publicAuthEnabled) setShotMediaCacheHeaders(res, filepath);
-  const imageExtension = /\.(png|jpe?g|webp)$/i.exec(filepath)?.[1].toLowerCase();
-  if (imageExtension) { res.setHeader('Content-Type', imageExtension === 'png' ? 'image/png' : imageExtension === 'webp' ? 'image/webp' : 'image/jpeg'); return; }
-  if (filepath.endsWith('.txt')) { res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return; }
-  if (filepath.endsWith('.srt')) { res.setHeader('Content-Type', 'application/x-subrip; charset=utf-8'); return; }
-  if (filepath.endsWith('.mp4')) { res.setHeader('Content-Type', 'video/mp4'); return; }
-  if (/(?:recreation|remix-character)-[a-f\d-]+\.(png|jpg|webp)$/.test(filepath)) return;
-  if (!filepath.endsWith('.jpg')) {
-    // Uploaded files use random extensionless names; set the registered, sniffed MIME type.
-    const filename = path.basename(filepath);
-    const archivedMime = libraryMime(filename);
-    if (archivedMime) { res.setHeader('Content-Type', archivedMime); return; }
-    for (const p of listProjects()) {
-      const project = getProject(p.id)!;
-      const asset = project.assets.find(a => a.filename === filename) || project.generatedVideos?.find(a => a.filename === filename) || project.composedVideos?.find(a => a.filename === filename);
-      if (asset) { res.setHeader('Content-Type', 'mime' in asset ? asset.mime || 'video/mp4' : 'video/mp4'); return; }
+app.use('/media', (req, res, next) => {
+  const accountId = workspaceAccountId();
+  return express.static(workspaceUploadDir(), { dotfiles: 'deny', cacheControl: !publicAuthEnabled, setHeaders(res, filepath) {
+    if (!publicAuthEnabled) setShotMediaCacheHeaders(res, filepath);
+    const imageExtension = /\.(png|jpe?g|webp)$/i.exec(filepath)?.[1].toLowerCase();
+    if (imageExtension) { res.setHeader('Content-Type', imageExtension === 'png' ? 'image/png' : imageExtension === 'webp' ? 'image/webp' : 'image/jpeg'); return; }
+    if (filepath.endsWith('.txt')) { res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return; }
+    if (filepath.endsWith('.srt')) { res.setHeader('Content-Type', 'application/x-subrip; charset=utf-8'); return; }
+    if (filepath.endsWith('.mp4')) { res.setHeader('Content-Type', 'video/mp4'); return; }
+    if (/(?:recreation|remix-character)-[a-f\d-]+\.(png|jpg|webp)$/.test(filepath)) return;
+    if (!filepath.endsWith('.jpg')) {
+      // Uploaded files use random extensionless names; set the registered, sniffed MIME type.
+      const filename = path.basename(filepath);
+      const resolveMime = () => {
+        const archivedMime = libraryMime(filename);
+        if (archivedMime) return archivedMime;
+        for (const p of listProjects()) {
+          const project = getProject(p.id)!;
+          const asset = project.assets.find(a => a.filename === filename) || project.generatedVideos?.find(a => a.filename === filename) || project.composedVideos?.find(a => a.filename === filename);
+          if (asset) return 'mime' in asset ? asset.mime || 'video/mp4' : 'video/mp4';
+        }
+        return undefined;
+      };
+      const mime = (accountId ? withWorkspaceAccount(accountId, resolveMime) : resolveMime()) || sniffMediaMime(filepath) || 'application/octet-stream';
+      res.setHeader('Content-Type', mime);
     }
-    res.setHeader('Content-Type', 'application/octet-stream');
-  }
-} })(req, res, next));
+  } })(req, res, next);
+});
 app.use('/media', (_req, res) => res.sendStatus(404));
 app.use('/api', (_req, res) => res.status(404).json({ error: '接口不存在。' }));
 app.get('/lab', (req, res, next) => {

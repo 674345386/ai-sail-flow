@@ -48,7 +48,7 @@ import { promptMediaKind, validatePromptMedia } from '../shared/prompt-media';
 export { promptMediaAccept } from '../shared/prompt-media';
 export { AgentMessageAttachments } from './AgentMessageAttachments';
 
-export type PromptMediaItem = { id: string; name: string; kind: Asset['kind']; url: string; thumbnail?: string };
+export type PromptMediaItem = { id: string; name: string; kind: Asset['kind']; url: string; thumbnail?: string; previewUrl?: string };
 type PendingMedia = PromptMediaItem;
 
 function fileKind(file: File): Asset['kind'] | null {
@@ -63,12 +63,16 @@ export function useAgentPromptMedia({ project, messages, disabled, onProjectUpda
   const [working, setWorking] = useState(false);
   const [pending, setPending] = useState<PendingMedia[]>([]);
   const [sentIds, setSentIds] = useState<Set<string>>(new Set());
+  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
   const historySentIds = sentAgentAttachmentIds(messages);
-  const attachments = project.assets.filter(asset => !sentIds.has(asset.id) && !historySentIds.has(asset.id));
+  const attachments = project.assets
+    .filter(asset => !sentIds.has(asset.id) && !historySentIds.has(asset.id))
+    .map(asset => localPreviews[asset.id] ? { ...asset, previewUrl: localPreviews[asset.id] } : asset);
   const markSent = (ids: string[]) => setSentIds(previous => new Set([...previous, ...ids]));
   const busy = useRef(false);
   const request = useRef<AbortController | null>(null);
   const previewUrls = useRef(new Set<string>());
+  const retainedPreviews = useRef(new Map<string, string>());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -77,6 +81,8 @@ export function useAgentPromptMedia({ project, messages, disabled, onProjectUpda
       request.current?.abort();
       previewUrls.current.forEach(url => URL.revokeObjectURL(url));
       previewUrls.current.clear();
+      retainedPreviews.current.forEach(url => URL.revokeObjectURL(url));
+      retainedPreviews.current.clear();
     };
   }, []);
 
@@ -115,11 +121,23 @@ export function useAgentPromptMedia({ project, messages, disabled, onProjectUpda
     });
     setPending(previews);
     void change(async signal => {
+      let previousIds = new Set(project.assets.map(asset => asset.id));
       for (const [index, { file, kind }] of entries.entries()) {
         if (signal.aborted) return;
         const body = new FormData(); body.append('file', file);
         const updated = await api<Project>(`/api/projects/${project.id}/assets/${kind}`, { method: 'POST', body, signal });
         if (signal.aborted) return;
+        const matched = updated.assets.find(asset => !previousIds.has(asset.id) && asset.kind === kind)
+          || [...updated.assets].reverse().find(asset => asset.kind === kind && asset.name === file.name && asset.size === file.size);
+        previousIds = new Set(updated.assets.map(asset => asset.id));
+        if (matched && kind === 'product') {
+          const blobUrl = previews[index].url;
+          previewUrls.current.delete(blobUrl);
+          const existing = retainedPreviews.current.get(matched.id);
+          if (existing && existing !== blobUrl) URL.revokeObjectURL(existing);
+          retainedPreviews.current.set(matched.id, blobUrl);
+          if (mounted.current) setLocalPreviews(current => ({ ...current, [matched.id]: blobUrl }));
+        }
         onProjectUpdate(updated); mediaChanged();
         setPending(current => current.filter(item => item.id !== previews[index].id));
       }
@@ -127,7 +145,15 @@ export function useAgentPromptMedia({ project, messages, disabled, onProjectUpda
   };
   const remove = (id: string) => void change(async signal => {
     const updated = await api<Project>(`/api/projects/${project.id}/assets/${id}`, { method: 'DELETE', signal });
-    if (!signal.aborted) onProjectUpdate(updated);
+    if (!signal.aborted) {
+      const retained = retainedPreviews.current.get(id);
+      if (retained) {
+        URL.revokeObjectURL(retained);
+        retainedPreviews.current.delete(id);
+        if (mounted.current) setLocalPreviews(current => { const next = { ...current }; delete next[id]; return next; });
+      }
+      onProjectUpdate(updated);
+    }
   });
   return { working, busy, pending, attachments, markSent, upload, remove };
 }
@@ -190,7 +216,7 @@ export function AgentPromptMedia({ assets, pending, disabled, onRemove }: {
       return <li className="iua-prompt-media-item" key={item.id} title={isImage ? undefined : `${label}：${item.name}`} aria-label={`${label}：${item.name}`}
         onPointerEnter={isImage ? event => { if (event.pointerType !== 'touch') showPreview(item.id, event.currentTarget); } : undefined}
         onPointerLeave={isImage ? () => hidePreview(item.id) : undefined}>
-        {isImage ? <PromptMediaImage src={item.url} alt={item.name} tabIndex={0}
+        {isImage ? <PromptMediaImage src={item.previewUrl || item.url} alt={item.name} tabIndex={0}
           onFocus={event => { if (event.currentTarget.matches(':focus-visible')) showPreview(item.id, event.currentTarget); }}
           onBlur={() => hidePreview(item.id)} /> : item.kind === 'audio' ? <AudioLines className="iua-prompt-video-fallback" size={24} aria-hidden="true" />
           : <><Film className="iua-prompt-video-fallback" size={22} aria-hidden="true" />{item.thumbnail
@@ -201,7 +227,7 @@ export function AgentPromptMedia({ assets, pending, disabled, onRemove }: {
         {uploading ? <span className="iua-prompt-media-loading" role="status" aria-label={`正在上传 ${item.name}`}><LoaderCircle size={18} className="spin" /></span>
           : <button type="button" className="iua-prompt-media-remove" disabled={disabled} title={`移除 ${item.name}`} aria-label={`移除附件 ${item.name}`} onClick={() => onRemove(item.id)}><X size={13} /></button>}
         {activePreview?.id === item.id && createPortal(<div className="iua-prompt-image-preview" style={activePreview.position} aria-hidden="true">
-          <PromptMediaImage src={item.url} alt="" draggable={false} style={activePreview.imageStyle} onError={() => hidePreview(item.id)} />
+          <PromptMediaImage src={item.previewUrl || item.url} alt="" draggable={false} style={activePreview.imageStyle} onError={() => hidePreview(item.id)} />
         </div>, document.body)}
       </li>;
     })}
