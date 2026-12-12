@@ -85,11 +85,28 @@ export function downloadBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export async function apiBlob(url: string): Promise<Blob> {
-  const headers = new Headers();
-  const session = await getCachedAuthSession();
-  if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
-  else if (publicAuthRequired) throw new Error('请先登录后下载交付包。');
-  const response = await fetch(url, { headers, credentials: 'same-origin' });
+  const fetchWithSession = async (session: Session | null) => {
+    const headers = new Headers();
+    if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
+    else if (publicAuthRequired) throw new Error('请先登录后下载交付包。');
+    return fetch(url, { headers, credentials: 'same-origin' });
+  };
+  let session = await getCachedAuthSession();
+  let response = await fetchWithSession(session);
+  if (response.status === 401 && supabase) {
+    const { data: current } = await supabase.auth.getSession();
+    let fresh = current.session;
+    if (!fresh || fresh.access_token === session?.access_token) {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      fresh = refreshed.session;
+    }
+    if (fresh?.access_token && fresh.access_token !== session?.access_token) {
+      cachedAuth.initialized = true;
+      cachedAuth.session = fresh;
+      session = fresh;
+      response = await fetchWithSession(session);
+    }
+  }
   if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || '交付包下载失败，请重试。'); }
   const blob = await response.blob();
   assertSameAccountSync(session?.user.id);

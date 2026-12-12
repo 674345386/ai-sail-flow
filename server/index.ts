@@ -30,6 +30,7 @@ import { importExperimentSkillInput, bindExperimentInput, readGitHubSkill, attac
 import { skillSelectionSchema } from '../shared/skill-assets';
 import { createLandingPageStore, registerLandingPageReadRoutes, registerLandingPageWriteRoutes, registerLandingPlaygroundRoutes } from './landing-editor';
 import { registerLocalDefaultsRoutes } from './local-defaults';
+import { backgroundDefaultsSchema } from '../shared/landing-playground';
 import { agentThemeDefaultsSchema } from '../shared/agent-theme';
 import { summarizeAgentActivity, type AgentActivities } from '../shared/agent-activity';
 import { AGENT_FAILURE_MESSAGE, publicAgentState } from '../shared/intelligent-ui';
@@ -106,10 +107,23 @@ function bearerToken(req: Request) {
   const header = req.headers.authorization || '';
   return /^Bearer\s+(.+)$/i.exec(header)?.[1] || '';
 }
+function cookieTokens(req: Request) {
+  const seen = new Set<string>();
+  const tokens: string[] = [];
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed.startsWith(`${mediaCookie}=`)) continue;
+    const raw = trimmed.slice(mediaCookie.length + 1);
+    if (!raw) continue;
+    try {
+      const decoded = decodeURIComponent(raw);
+      if (decoded && !seen.has(decoded)) { seen.add(decoded); tokens.push(decoded); }
+    } catch { /* ignore malformed cookie */ }
+  }
+  return tokens;
+}
 function cookieToken(req: Request) {
-  const value = (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith(`${mediaCookie}=`))?.slice(mediaCookie.length + 1);
-  if (!value) return '';
-  try { return decodeURIComponent(value); } catch { return ''; }
+  return cookieTokens(req)[0] || '';
 }
 function isHttpsRequest(req?: Request) {
   return Boolean(
@@ -120,10 +134,21 @@ function isHttpsRequest(req?: Request) {
         .toLowerCase() === 'https',
   );
 }
-
+function tokenMaxAgeSeconds(token: string) {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1] || '', 'base64url').toString('utf8'));
+    if (!Number.isFinite(payload.exp)) return 0;
+    return Math.min(3600, Math.max(0, payload.exp - Math.floor(Date.now() / 1000)));
+  } catch { return 0; }
+}
 function sessionCookieHeader(token: string, maxAgeSeconds: number, req?: Request) {
   const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   return `${mediaCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly${secureFlag}; SameSite=Lax; Max-Age=${Math.max(0, maxAgeSeconds)}`;
+}
+function refreshMediaSessionCookie(req: Request, res: Response, token: string) {
+  if (!publicAuthEnabled || !token || cookieTokens(req).includes(token)) return;
+  const maxAge = tokenMaxAgeSeconds(token);
+  if (maxAge > 0) res.append('Set-Cookie', sessionCookieHeader(token, maxAge, req));
 }
 function loopbackAddress(value: string | undefined) {
   return value === '127.0.0.1' || value === '::1' || value === '::ffff:127.0.0.1';
@@ -159,6 +184,8 @@ const landingPageStore = createLandingPageStore(path.resolve(process.env.SOP_DAT
 registerLandingPageReadRoutes(app, landingPageStore);
 const canSaveLocalDefaults = (req: Request) => !publicAuthEnabled && loopbackAddress(req.socket.remoteAddress);
 registerLandingPlaygroundRoutes(app, path.join(root, 'shared/landing-playground-defaults.json'), canSaveLocalDefaults);
+app.get('/api/launchpad-background/access', (req, res) => res.json({ canSave: canSaveLocalDefaults(req) }));
+registerLocalDefaultsRoutes(app, '/api/launchpad-background/defaults', path.join(root, 'shared/launchpad-background-defaults.json'), backgroundDefaultsSchema, canSaveLocalDefaults);
 registerLocalDefaultsRoutes(app, '/api/agent-theme/defaults', path.join(root, 'shared/agent-theme-defaults.json'), agentThemeDefaultsSchema, canSaveLocalDefaults);
 function intelligentDataRoute(handler: (request: globalThis.Request) => Promise<globalThis.Response>) {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -756,8 +783,7 @@ app.post('/api/auth/session', async (req, res) => {
   try {
     const accountId = await verifiedSessions.isAllowed(token);
     if (!accountId) return res.status(401).json({ error: '登录状态无效，请重新登录。' });
-    const payload = JSON.parse(Buffer.from(token.split('.')[1] || '', 'base64url').toString('utf8'));
-    const maxAge = Number.isFinite(payload.exp) ? Math.min(3600, payload.exp - Math.floor(Date.now() / 1000)) : 0;
+    const maxAge = tokenMaxAgeSeconds(token);
     if (maxAge <= 0) return res.status(401).json({ error: '登录已过期，请重新登录。' });
     res.setHeader('Set-Cookie', sessionCookieHeader(token, maxAge, req));
     setImmediate(() => withWorkspaceAccount(accountId, () => resumeMediaBackups(token)));
@@ -766,7 +792,7 @@ app.post('/api/auth/session', async (req, res) => {
 });
 app.delete('/api/auth/session', (req, res) => {
   if (publicAuthEnabled) {
-    verifiedSessions.invalidate(cookieToken(req));
+    for (const token of cookieTokens(req)) verifiedSessions.invalidate(token);
     res.setHeader('Set-Cookie', sessionCookieHeader('', 0, req));
   }
   res.sendStatus(204);
@@ -775,9 +801,11 @@ app.use('/api', async (req, res, next) => {
   if (!publicAuthEnabled) return next();
   try {
     const started = performance.now();
-    const accountId = await verifiedSessions.isAllowed(bearerToken(req));
+    const token = bearerToken(req);
+    const accountId = await verifiedSessions.isAllowed(token);
     res.setHeader('Server-Timing', `auth;dur=${(performance.now() - started).toFixed(1)}`);
     if (!accountId) return res.status(401).json({ error: '请先登录，或重新登录后继续。' });
+    refreshMediaSessionCookie(req, res, token);
     res.locals.skillOwnerId = accountId;
     return withWorkspaceAccount(accountId, next);
   } catch { return res.status(503).json({ error: '登录服务暂时不可用，请稍后重试。' }); }
@@ -791,9 +819,16 @@ app.use('/media', async (req, res, next) => {
   try {
     const started = performance.now();
     const bearer = bearerToken(req);
-    const cookie = cookieToken(req);
     let accountId = bearer ? await verifiedSessions.isAllowed(bearer) : false;
-    if (!accountId && cookie && cookie !== bearer) accountId = await verifiedSessions.isAllowed(cookie);
+    if (accountId) {
+      refreshMediaSessionCookie(req, res, bearer);
+    } else {
+      for (const token of cookieTokens(req)) {
+        if (token === bearer) continue;
+        accountId = await verifiedSessions.isAllowed(token);
+        if (accountId) break;
+      }
+    }
     res.setHeader('Server-Timing', `auth;dur=${(performance.now() - started).toFixed(1)}`);
     if (!accountId) return res.status(401).json({ error: '请先登录后查看此素材。' });
     return withWorkspaceAccount(accountId, next);
