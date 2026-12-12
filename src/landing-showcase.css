@@ -26,6 +26,11 @@
 .scenes-stage { position: relative; display: flex; align-items: center; isolation: isolate; min-height: 530px; overflow: hidden; border-radius: 14px; background: #171d1b; color: #f9f7f1; }
 .scenes-media { position: absolute; inset: 0 0 0 28%; z-index: -2; overflow: hidden; pointer-events: none; }
 .scenes-media :is(img, video) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.scenes-image-grid { display: grid; width: 100%; height: 100%; grid-template-columns: 1.15fr 1fr; grid-template-rows: 1fr 1fr; gap: 8px; padding: 12px; }
+.scenes-media .scenes-image-grid img { position: static; width: 100%; height: 100%; min-width: 0; min-height: 0; border-radius: 9px; object-fit: cover; }
+.scenes-media .scenes-image-grid img:first-child { grid-row: 1 / span 2; }
+.scenes-media .scenes-image-grid img:nth-child(2) { object-position: center 38%; }
+.scenes-media .scenes-image-grid img:nth-child(3) { object-position: center; }
 .scenes-stage[data-scene="commerce"] .scenes-media :is(img, video) { object-position: center top; }
 .scenes-scrim { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, #171d1b 0%, #171d1bf5 38%, #171d1bd9 52%, #171d1b00 73%), linear-gradient(0deg, #10161380, #10161300 35%); }
 .scenes-content { width: 57%; padding: clamp(38px, 4.5vw, 68px) clamp(28px, 4vw, 64px); animation: scene-change .4s cubic-bezier(.16, 1, .3, 1); }
@@ -90,6 +95,8 @@
   .scenes-tabs svg { width: 16px; height: 16px; }
   .scenes-stage { display: flex; flex-direction: column; align-items: stretch; min-height: 0; border-radius: 12px; }
   .scenes-media { position: relative; inset: auto; z-index: 0; flex-shrink: 0; width: 100%; height: clamp(230px, 48vw, 350px); }
+  .scenes-image-grid { gap: 6px; padding: 8px; }
+  .scenes-media .scenes-image-grid img { border-radius: 7px; }
   .scenes-media::after { content: ''; position: absolute; inset: 65% 0 0; background: linear-gradient(0deg, #171d1b, #171d1b00); }
   .scenes-scrim { display: none; }
   .scenes-content { width: 100%; padding: 20px 28px 32px; }

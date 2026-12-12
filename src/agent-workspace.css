@@ -17,7 +17,7 @@
 .agent-video-ready strong { flex: none; color: #a9d6b6; font-weight: 500; }
 .agent-message { margin-bottom: 25px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .agent-message.is-user { display: flex; flex-direction: column; align-items: flex-end; }
-.agent-message.is-user p { max-width: 85%; margin: 0; padding: 10px 14px; border-radius: 18px; background: rgba(255,255,255,.09); color: #f1f4f0; white-space: pre-wrap; }
+.agent-message.is-user p { max-width: 85%; margin: 0; padding: 10px 14px; border-radius: 18px; background: rgba(255,255,255,.09); color: #f1f4f0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .agent-message-images { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 85%; margin-bottom: 8px; }
 .agent-message-images a { display: grid; gap: 3px; color: #b5c9b9; font-size: 10px; line-height: 1.4; text-align: center; text-decoration: none; }
 .agent-message-images img { display: block; width: 72px; height: 72px; object-fit: cover; border: 1px solid rgba(192,229,202,.22); border-radius: 8px; }
@@ -37,8 +37,8 @@
 .agent-message.is-assistant :is(h5, h6) { margin: 17px 0 8px; color: #f0f4f0; font-size: 1em; line-height: 1.4; }
 .agent-message.is-assistant a { color: #bce6c8; text-decoration-color: rgba(188,230,200,.55); text-underline-offset: 3px; }
 .agent-message.is-assistant code { padding: 1px 4px; border-radius: 4px; background: rgba(255,255,255,.08); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; }
-.agent-message.is-assistant pre { overflow-x: auto; padding: 10px 12px; border-radius: 9px; background: rgba(255,255,255,.06); }
-.agent-message.is-assistant pre code { padding: 0; background: none; }
+.agent-message.is-assistant pre { max-width: 100%; overflow-x: auto; padding: 10px 12px; border-radius: 9px; background: rgba(255,255,255,.06); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.agent-message.is-assistant pre code { display: block; padding: 0; background: none; white-space: inherit; overflow-wrap: inherit; word-break: inherit; }
 .agent-message.is-assistant blockquote { padding-left: 11px; border-left: 2px solid rgba(188,230,200,.4); color: #acbcb0; }
 .agent-table-scroll { max-width: 100%; overflow-x: auto; margin: 0 0 18px; border: 1px solid rgba(255,255,255,.13); border-radius: 9px; }
 .agent-message.is-assistant table { width: 100%; border-collapse: collapse; font-size: .9em; line-height: 1.65; }

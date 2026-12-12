@@ -1,8 +1,12 @@
-import { useMemo, type CSSProperties } from 'react';
-import { ArrowRight, Check, ChevronLeft, FileText, Film, GitBranch, Image, LoaderCircle, Maximize2, Play, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
-import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { AlertCircle, ArrowRight, Check, ChevronLeft, FileText, Film, GitBranch, Image, LoaderCircle, Maximize2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import type { AgentMessageAction } from '../shared/agent-message';
+import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
+import { routeReadinessLabels, type AgentTurnAction, type ExperimentProposal, type ExperimentRoute } from '../shared/experiment-planning';
 import type { WorkbenchSource } from './ExperimentPlans';
+import { ExperimentRoutes } from './ExperimentRoutes';
 import { classifyStepCraft, CRAFT_STYLES, craftFilterLabel, graphHasVideoContext, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
+import { pruneSupersededFailedArtifacts } from './experiment-status';
 import './experiment-dual-views.css';
 
 export type DualStepInput = {
@@ -12,6 +16,7 @@ export type DualStepInput = {
   mediaType?: 'image' | 'video' | 'text';
   inputKind: 'reference' | 'upstream';
   originLabel: string;
+  textContext?: string;
 };
 
 export type DualStepSummary = {
@@ -80,6 +85,11 @@ function collectMethodInputs(
     if (isMedia && referenceIds.length > 0) continue;
     const source = node.sourceId ? sources.find(item => item.id === node.sourceId) : undefined;
     const title = node.title || source?.title || nodeId.slice(0, 12);
+    const textParts: string[] = [];
+    for (const part of [node.prompt, node.content, node.description]) {
+      const trimmed = (part || '').trim();
+      if (trimmed && !textParts.includes(trimmed)) textParts.push(trimmed);
+    }
     add({
       id: node.id,
       title,
@@ -87,6 +97,7 @@ function collectMethodInputs(
       mediaType: node.mediaType || source?.mediaType,
       inputKind: 'upstream',
       originLabel: resolveInputOriginLabel(node, title, 'upstream', graph),
+      textContext: textParts.join('\n\n') || undefined,
     }, node.sourceId || node.id);
   }
 
@@ -98,7 +109,9 @@ export function summarizeExperimentSteps(graph: ExperimentGraph, sources: Workbe
   const steps = graph.nodes.filter(node => node.kind === 'step');
   return steps.map((step, index) => {
     const method = activeExperimentMethod(step);
-    const artifacts = graph.nodes.filter(node => node.kind === 'artifact' && node.inputs.includes(step.id));
+    const rawArtifacts = graph.nodes.filter(node => node.kind === 'artifact' && node.inputs.includes(step.id));
+    const stepRuns = (graph.runs || []).filter(run => run.stepId === step.id);
+    const artifacts = pruneSupersededFailedArtifacts(rawArtifacts, stepRuns);
     const classified = classifyStepCraft({
       tool: typeof method?.parameters?.tool === 'string' ? method.parameters.tool : undefined,
       model: method?.model,
@@ -165,20 +178,32 @@ function SplitInputList({
 }
 
 /* ==================== Split Right Dynamic Workbench ==================== */
+const SPLIT_WIDTH_PRESETS: Array<{ label: string; pct: number }> = [
+  { label: '1/3', pct: 34 },
+  { label: '1/2', pct: 50 },
+  { label: '2/3', pct: 66 },
+];
+
 export function ExperimentSplitWorkbench({
   graph,
   sources,
   selection,
   busy,
   hasVideoContext,
+  mutate,
+  onDraft,
+  onExecute,
+  onExecuteAction,
+  drawerPct = 50,
+  onSetDrawerPct,
+  onClose,
   onSelectStep,
   onExecuteStep,
-  onBranchMethod,
+  onExecuteRoute,
   onAdoptArtifact,
   onOpenEditor,
   onOpenRoutes,
   onPreview,
-  onQualityCheck,
   onProposeFromNode,
 }: {
   graph: ExperimentGraph;
@@ -186,32 +211,156 @@ export function ExperimentSplitWorkbench({
   selection: BracketNodeData | null;
   busy: boolean;
   hasVideoContext?: boolean;
+  mutate?: (operation: ExperimentOperation) => Promise<ExperimentGraph | undefined>;
+  onDraft?: (text: string) => void;
+  onExecute?: (text: string) => void;
+  onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void;
+  drawerPct?: number;
+  onSetDrawerPct?: (pct: number) => void;
+  onClose?: () => void;
   onSelectStep: (stepId: string) => void;
   onExecuteStep: (stepId: string) => void;
-  onBranchMethod: (stepId: string) => void;
+  onExecuteRoute?: (proposalId: string, routeId: string) => void;
+  onBranchMethod?: (stepId: string) => void;
   onAdoptArtifact: (planId: string, artifactId: string) => void;
   onOpenEditor: (nodeId: string) => void;
   onOpenRoutes: () => void;
   onPreview: (nodeId: string) => void;
-  onQualityCheck: (node: ExperimentNode) => void;
+  onQualityCheck?: (node: ExperimentNode) => void;
   onProposeFromNode: (nodeId: string) => void;
 }) {
   const videoContext = hasVideoContext ?? graphHasVideoContext(graph);
   const summaries = useMemo(() => summarizeExperimentSteps(graph, sources, videoContext), [graph, sources, videoContext]);
   const stage = selection?.stage || 'proposal';
+  // Trace clicked node back to its proposal & route so the full ExperimentRoutes page focuses it
+  const clickedArtifact = stage === 'output' && selection?.canonicalNodeId
+    ? graph.nodes.find(n => n.id === selection.canonicalNodeId && n.kind === 'artifact')
+    : undefined;
+  const hasArtifactMedia = !!clickedArtifact?.url && (clickedArtifact.mediaType === 'image' || clickedArtifact.mediaType === 'video');
+  const clickedStepId = selection?.stepId || (stage === 'execution' ? selection?.canonicalNodeId : undefined);
+  const clickedStep = clickedStepId ? graph.nodes.find(n => n.id === clickedStepId) : undefined;
+  const clickedRun = clickedArtifact?.runId ? graph.runs?.find(r => r.id === clickedArtifact.runId) : undefined;
+  const isFailedNode = selection?.execState === 'failed' || clickedArtifact?.status === 'failed' || clickedStep?.status === 'failed' || clickedRun?.status === 'failed';
+  const canInspectNode = stage === 'output' || (stage === 'execution' && !!clickedStep);
+  const defaultDrawerMode: 'routes' | 'artifact' = (stage === 'output' && (hasArtifactMedia || isFailedNode)) || (stage === 'execution' && isFailedNode)
+    ? 'artifact'
+    : 'routes';
+  const [drawerMode, setDrawerMode] = useState<'routes' | 'artifact'>(defaultDrawerMode);
+  const selectionKey = selection ? `${selection.stage}:${selection.canonicalNodeId || ''}:${selection.proposalId || ''}:${selection.routeId || ''}:${selection.execState || ''}:${selection.title}` : '';
+  useEffect(() => { setDrawerMode(defaultDrawerMode); }, [selectionKey, defaultDrawerMode]);
+  const linkedPlanId = clickedArtifact?.planId || clickedStep?.planId;
+  const linkedPlan = linkedPlanId ? graph.plans?.find(p => p.id === linkedPlanId) : undefined;
+  const focusProposalId = selection?.proposalId || linkedPlan?.proposalId;
+  const focusRouteId = selection?.routeId || linkedPlan?.routeId;
+  const hasProposals = !!(graph.proposals && graph.proposals.length > 0);
+
+  const drawerHeader = (
+    <div className="lab-split-drawer-bar">
+      <div className="lab-split-drawer-title">
+        <span>{drawerMode === 'artifact' ? (hasArtifactMedia ? '产物审片' : isFailedNode ? '失败诊断' : '节点详情') : '路线提案'}</span>
+        {selection?.kicker && <small className="lab-split-drawer-kicker">{selection.kicker}</small>}
+        {canInspectNode && hasProposals && mutate && onDraft && (
+          <div className="lab-split-mode-switch" role="tablist" aria-label="抽屉视图切换">
+            <button type="button" role="tab" aria-selected={drawerMode === 'artifact'} className={drawerMode === 'artifact' ? 'is-active' : ''} onClick={() => setDrawerMode('artifact')}>{hasArtifactMedia ? '产物审片' : '节点详情'}</button>
+            <button type="button" role="tab" aria-selected={drawerMode === 'routes'} className={drawerMode === 'routes' ? 'is-active' : ''} onClick={() => setDrawerMode('routes')}>完整提案</button>
+          </div>
+        )}
+      </div>
+      <div className="lab-split-drawer-actions">
+        {onSetDrawerPct && (
+          <div className="lab-split-width-presets" role="group" aria-label="右侧面板宽度">
+            {SPLIT_WIDTH_PRESETS.map(preset => {
+              const active = Math.abs(drawerPct - preset.pct) <= 8;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className={active ? 'is-active' : ''}
+                  aria-pressed={active}
+                  title={`切换右侧面板宽度至 ${preset.label}`}
+                  onClick={() => onSetDrawerPct(preset.pct)}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <button type="button" className="lab-dual-btn" style={{ padding: '2px 8px' }} onClick={onOpenRoutes} title="全屏展开路线提案页">
+          <Maximize2 size={11} />
+          <span>全页</span>
+        </button>
+        {onClose && (
+          <button type="button" className="lab-split-drawer-close" aria-label="关闭右侧提案抽屉" title="关闭（Esc）" onClick={onClose}>
+            <X size={14} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  if (drawerMode === 'routes' && hasProposals && mutate && onDraft) {
+    return (
+      <section
+        className="lab-split-workbench is-drawer"
+        style={{ width: `${drawerPct}%` }}
+        aria-label="路线提案侧边抽屉"
+      >
+        {drawerHeader}
+        <div className="lab-split-routes-host">
+          <ExperimentRoutes
+            graph={graph}
+            busy={busy}
+            mutate={mutate}
+            onDraft={onDraft}
+            onExecute={onExecute}
+            onExecuteAction={onExecuteAction}
+            onExecution={() => onClose?.()}
+            focusProposalId={focusProposalId}
+            focusRouteId={focusRouteId}
+            embedded
+          />
+        </div>
+      </section>
+    );
+  }
 
   if (stage === 'output' && selection?.canonicalNodeId) {
-    const artifact = graph.nodes.find(n => n.id === selection.canonicalNodeId && n.kind === 'artifact');
+    const artifact = clickedArtifact;
     const ownerStep = summaries.find(s => s.step.id === selection.stepId);
-    const hasMedia = !!artifact?.url && (artifact.mediaType === 'image' || artifact.mediaType === 'video');
+    const hasMedia = hasArtifactMedia;
     const adopted = !!(artifact && graph.plans?.some(p => p.adopted && p.selectedArtifactId === artifact.id));
     const sourceRun = artifact?.runId ? graph.runs?.find(r => r.id === artifact.runId) : undefined;
     const artifactInputs = sourceRun
       ? collectMethodInputs(sourceRun.method.referenceIds, sourceRun.method.inputs, graph, sources)
       : ownerStep?.inputs || [];
+    const executionPrompt = (
+      sourceRun?.method.prompt
+      || (ownerStep ? activeExperimentMethod(ownerStep.step)?.prompt || ownerStep.step.prompt : '')
+      || artifact?.prompt
+      || ''
+    ).trim();
+    const ownerPlan = artifact?.planId ? graph.plans?.find(p => p.id === artifact.planId) : undefined;
+    const ownerProposal = ownerPlan?.proposalId ? graph.proposals?.find(p => p.id === ownerPlan.proposalId) : undefined;
+    const upstreamTextEntries: { id: string; title: string; text: string }[] = [];
+    for (const inp of artifactInputs) {
+      if (inp.url && (inp.mediaType === 'image' || inp.mediaType === 'video')) continue;
+      const text = (inp.textContext || '').trim();
+      if (text && text !== executionPrompt && !upstreamTextEntries.some(item => item.text === text)) {
+        upstreamTextEntries.push({ id: inp.id, title: inp.title, text });
+      }
+    }
+    if (!upstreamTextEntries.length) {
+      const fallbackContext = (ownerProposal?.brief.originalPrompt || ownerPlan?.goal || '').trim();
+      if (fallbackContext && fallbackContext !== executionPrompt) {
+        upstreamTextEntries.push({ id: 'brief', title: '创作意图', text: fallbackContext });
+      }
+    }
+    const mediaInputs = artifactInputs.filter(inp => !!inp.url && (inp.mediaType === 'image' || inp.mediaType === 'video'));
 
     return (
-      <section className="lab-split-workbench" aria-label="产物审片台">
+      <section className="lab-split-workbench is-drawer" style={{ width: `${drawerPct}%` }} aria-label="产物审片台">
+        {drawerHeader}
         <div className="lab-dual-tree-head">
           <span>产物审片台 · {artifact?.title || selection.title}</span>
           {ownerStep && (
@@ -229,36 +378,47 @@ export function ExperimentSplitWorkbench({
                   : <img src={artifact.url} alt={artifact.title} />}
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                <button type="button" className="lab-dual-btn" onClick={() => onPreview(artifact.id)}><Maximize2 size={12} />放大审片</button>
                 {artifact.planId && artifact.status === 'completed' && (
                   <button type="button" className="lab-dual-btn is-primary" disabled={busy || adopted} onClick={() => onAdoptArtifact(artifact.planId!, artifact.id)}>
                     <Check size={12} />{adopted ? '已采用此产物' : '采用此产物'}
                   </button>
                 )}
                 {artifact.status === 'completed' && (
-                  <>
-                    <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onQualityCheck(artifact)}><ShieldCheck size={12} />{artifact.mediaType === 'video' ? 'VLM 抽帧质检' : 'VLM 画面质检'}</button>
-                    <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onProposeFromNode(artifact.id)}><Sparkles size={12} />延续提案</button>
-                  </>
+                  <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onProposeFromNode(artifact.id)}><Sparkles size={12} />延续提案</button>
                 )}
               </div>
-              {sourceRun?.method.model && (
-                <div className="lab-focus-card-label">
-                  <span>产出模型</span>
-                  <span>{sourceRun.method.model}</span>
-                </div>
-              )}
               <div className="lab-focus-card">
                 <div className="lab-focus-card-label">
-                  <span>本产物使用的输入</span>
-                  <span>{artifactInputs.length}</span>
+                  <span>输入 Prompt 完整上下文</span>
+                  <span>{executionPrompt ? `${executionPrompt.length} 字` : `${upstreamTextEntries.length} 项`}</span>
                 </div>
-                <SplitInputList
-                  inputs={artifactInputs}
-                  onPreview={onPreview}
-                  onOpenEditor={onOpenEditor}
-                  emptyText="本次执行无外部参考素材（纯文本生成）"
-                />
+                <div className="lab-split-prompt-stack">
+                  {upstreamTextEntries.map(entry => (
+                    <div key={entry.id} className="lab-split-prompt-block">
+                      <span className="lab-split-prompt-tag">{entry.title}</span>
+                      <pre className="lab-split-prompt-echo">{entry.text}</pre>
+                    </div>
+                  ))}
+                  {executionPrompt ? (
+                    <div className="lab-split-prompt-block">
+                      {upstreamTextEntries.length > 0 && <span className="lab-split-prompt-tag">执行 Prompt</span>}
+                      <pre className="lab-split-prompt-echo">{executionPrompt}</pre>
+                    </div>
+                  ) : !upstreamTextEntries.length ? (
+                    <div className="lab-focus-empty-slot" style={{ padding: '12px 10px' }}>暂无记录的输入 Prompt 上下文</div>
+                  ) : null}
+                </div>
+                {mediaInputs.length > 0 && (
+                  <div className="lab-split-ref-media">
+                    <span className="lab-split-prompt-tag">参考素材（{mediaInputs.length}）</span>
+                    <SplitInputList
+                      inputs={mediaInputs}
+                      onPreview={onPreview}
+                      onOpenEditor={onOpenEditor}
+                      emptyText=""
+                    />
+                  </div>
+                )}
               </div>
               {artifact.qualityCheck && (
                 <div className="lab-focus-card">
@@ -266,6 +426,66 @@ export function ExperimentSplitWorkbench({
                   <p style={{ margin: 0, fontSize: '12px' }}>{artifact.qualityCheck.summary}</p>
                 </div>
               )}
+            </>
+          ) : isFailedNode ? (
+            <>
+              <div className="lab-split-failure-card" role="alert">
+                <div className="lab-split-failure-head">
+                  <AlertCircle size={15} aria-hidden="true" />
+                  <strong>本次执行失败</strong>
+                  {(sourceRun?.method.model || ownerStep?.step.method) && (
+                    <span className="lab-split-failure-model">{sourceRun?.method.model || ownerStep?.step.method}</span>
+                  )}
+                </div>
+                <p className="lab-split-failure-msg">
+                  {(sourceRun?.error || artifact?.error || ownerStep?.step.error || '本次调用未能返回有效产物，可直接重试或切换其他路线/模型。').trim()}
+                </p>
+                <div className="lab-split-failure-actions">
+                  {ownerStep && (
+                    <button type="button" className="lab-dual-btn is-primary" disabled={busy} onClick={() => onExecuteStep(ownerStep.step.id)} title="仅重试当前这一个节点，不会重新发起路线提案">
+                      <RotateCcw size={12} />仅重试此节点「{ownerStep.step.title}」
+                    </button>
+                  )}
+                  {hasProposals && mutate && onDraft && (
+                    <button type="button" className="lab-dual-btn" onClick={() => setDrawerMode('routes')}>
+                      <GitBranch size={12} />查看完整提案
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="lab-focus-card">
+                <div className="lab-focus-card-label">
+                  <span>本次输入 Prompt 上下文</span>
+                  <span>{executionPrompt ? `${executionPrompt.length} 字` : `${upstreamTextEntries.length} 项`}</span>
+                </div>
+                <div className="lab-split-prompt-stack">
+                  {upstreamTextEntries.map(entry => (
+                    <div key={entry.id} className="lab-split-prompt-block">
+                      <span className="lab-split-prompt-tag">{entry.title}</span>
+                      <pre className="lab-split-prompt-echo">{entry.text}</pre>
+                    </div>
+                  ))}
+                  {executionPrompt ? (
+                    <div className="lab-split-prompt-block">
+                      {upstreamTextEntries.length > 0 && <span className="lab-split-prompt-tag">执行 Prompt</span>}
+                      <pre className="lab-split-prompt-echo">{executionPrompt}</pre>
+                    </div>
+                  ) : !upstreamTextEntries.length ? (
+                    <div className="lab-focus-empty-slot" style={{ padding: '12px 10px' }}>暂无记录的输入 Prompt 上下文</div>
+                  ) : null}
+                </div>
+                {mediaInputs.length > 0 && (
+                  <div className="lab-split-ref-media">
+                    <span className="lab-split-prompt-tag">参考素材（{mediaInputs.length}）</span>
+                    <SplitInputList
+                      inputs={mediaInputs}
+                      onPreview={onPreview}
+                      onOpenEditor={onOpenEditor}
+                      emptyText=""
+                    />
+                  </div>
+                )}
+              </div>
             </>
           ) : (
             <div className="lab-focus-empty-slot">
@@ -282,75 +502,139 @@ export function ExperimentSplitWorkbench({
     );
   }
 
-  if (stage === 'execution') {
-    const stepSummary = summaries.find(s => s.step.id === (selection?.stepId || selection?.canonicalNodeId)) || summaries[0];
-    if (stepSummary) {
-      const method = activeExperimentMethod(stepSummary.step);
+  if (stage === 'execution' || (stage === 'proposal' && selection?.proposalId && selection?.routeId)) {
+    const targetStepId = selection?.stepId || selection?.canonicalNodeId;
+    const stepSummary = targetStepId ? summaries.find(s => s.step.id === targetStepId) : undefined;
+    const linkedPlan = stepSummary?.step.planId ? graph.plans?.find(p => p.id === stepSummary.step.planId) : undefined;
+    const resolvedProposalId = selection?.proposalId || linkedPlan?.proposalId;
+    const resolvedRouteId = selection?.routeId || linkedPlan?.routeId;
+    const proposal: ExperimentProposal | undefined = resolvedProposalId
+      ? graph.proposals?.find(p => p.id === resolvedProposalId)
+      : undefined;
+    const route: ExperimentRoute | undefined = proposal && resolvedRouteId
+      ? proposal.routes.find(r => r.id === resolvedRouteId)
+      : undefined;
+    const family = proposal && route ? proposal.families.find(f => f.id === route.familyId) : undefined;
+    const routePlan = proposal && route
+      ? graph.plans?.find(p => p.proposalId === proposal.id && p.routeId === route.id)
+      : linkedPlan;
+    const routeRuns = routePlan ? (graph.runs || []).filter(r => r.planId === routePlan.id) : [];
+    const isRunning = stepSummary?.step.status === 'running' || routeRuns.some(r => r.status === 'running');
+    const completedCount = routeRuns.filter(r => r.status === 'completed').length;
+    const canExecute = !!stepSummary || (!!proposal && !!route && route.readiness === 'ready' && !!onExecuteRoute);
+    const handleExecute = () => {
+      if (stepSummary) {
+        onExecuteStep(stepSummary.step.id);
+      } else if (proposal && route && onExecuteRoute) {
+        onExecuteRoute(proposal.id, route.id);
+      }
+    };
+
+    if (route && proposal) {
+      const latestFailedRun = routeRuns.slice().reverse().find(r => r.status === 'failed');
+      const stepError = (stepSummary?.step.error || latestFailedRun?.error || '').trim();
       return (
-        <section className="lab-split-workbench" aria-label="单步工作台">
+        <section className="lab-split-workbench is-drawer" style={{ width: `${drawerPct}%` }} aria-label="节点与路线详情">
+          {drawerHeader}
           <div className="lab-dual-tree-head">
-            <span>单步工作台 · STEP {String(stepSummary.index + 1).padStart(2, '0')}</span>
+            <span>{stepSummary ? `步骤详情 · ${stepSummary.step.title}` : `路线提案 · ${selection?.kicker || 'ROUTE'}`}</span>
+            {route.recommended && <span className="lab-route-recommended">推荐</span>}
+          </div>
+          <div className="lab-split-body">
+            {isFailedNode && (
+              <div className="lab-split-failure-card" role="alert">
+                <div className="lab-split-failure-head">
+                  <AlertCircle size={15} aria-hidden="true" />
+                  <strong>步骤执行失败</strong>
+                  {latestFailedRun?.method.model && <span className="lab-split-failure-model">{latestFailedRun.method.model}</span>}
+                </div>
+                <p className="lab-split-failure-msg">{stepError || '本次步骤未能成功完成，可直接重新执行或切回完整提案切换路线。'}</p>
+                <div className="lab-split-failure-actions">
+                  <button type="button" className="lab-dual-btn is-primary" disabled={busy || isRunning || !canExecute} onClick={handleExecute} title="仅重试当前这一个节点，不会重新发起路线提案">
+                    <RotateCcw size={12} />仅重试此节点
+                  </button>
+                  {hasProposals && mutate && onDraft && (
+                    <button type="button" className="lab-dual-btn" onClick={() => setDrawerMode('routes')}>
+                      <GitBranch size={12} />查看完整提案
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            <article className="lab-split-route-card" data-readiness={route.readiness}>
+              {family && (
+                <div className="lab-split-route-family">
+                  <GitBranch size={13} aria-hidden="true" />
+                  <span>{family.title}</span>
+                </div>
+              )}
+              <h3 className="lab-split-route-title">{route.title}</h3>
+              <p className="lab-split-route-outcome">{route.expectedOutcome}</p>
+              {route.description && <p className="lab-split-route-desc">{route.description}</p>}
+              <div className={`lab-split-route-status${completedCount > 0 ? ' is-completed' : ''}`} role="status">
+                {isRunning ? <LoaderCircle size={12} className="lab-spin" /> : completedCount > 0 ? <Check size={12} /> : <span className="lab-route-state-dot" />}
+                <strong>{isRunning ? '执行中' : completedCount > 0 ? '已完成' : routeReadinessLabels[route.readiness]}</strong>
+                <span>{completedCount > 0 ? `已产出 ${completedCount} 个成品` : route.readinessReason}</span>
+              </div>
+              {route.tradeoff && <p className="lab-split-route-tradeoff">取舍：{route.tradeoff}</p>}
+              {route.steps.length > 0 && (
+                <div className="lab-split-route-steps">
+                  <span className="lab-split-prompt-tag">执行步骤（{route.steps.length}）</span>
+                  <ol>
+                    {route.steps.map((step, idx) => (
+                      <li key={idx}>
+                        <strong>{step.title}</strong>
+                        {step.description && <p>{step.description}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+              {route.costNote && <p className="lab-split-route-cost">{route.costNote}</p>}
+              <div className="lab-split-route-cta">
+                <button
+                  type="button"
+                  className="lab-dual-btn is-primary"
+                  disabled={busy || isRunning || !canExecute}
+                  onClick={handleExecute}
+                >
+                  {isRunning ? <LoaderCircle size={13} className="lab-spin" /> : <Play size={13} fill="currentColor" />}
+                  <span>{isRunning ? '执行中…' : completedCount > 0 ? '重新执行此路线' : '执行此路线'}</span>
+                </button>
+              </div>
+            </article>
+          </div>
+        </section>
+      );
+    }
+
+    if (stepSummary) {
+      return (
+        <section className="lab-split-workbench" aria-label="步骤方案">
+          <div className="lab-dual-tree-head">
+            <span>步骤方案 · STEP {String(stepSummary.index + 1).padStart(2, '0')}</span>
             <span className="lab-dual-craft-pill" style={{ '--dual-accent': stepSummary.accent, '--dual-soft': stepSummary.soft } as CSSProperties}>
               {stepSummary.craftLabel}
             </span>
           </div>
           <div className="lab-split-body">
-            <div className="lab-focus-card is-center" style={{ '--dual-accent': stepSummary.accent, '--dual-soft': stepSummary.soft } as CSSProperties}>
-              <div className="lab-focus-card-label">
-                <span>{stepSummary.modelLabel}</span>
-                <span>{experimentStatusLabels[stepSummary.step.status]}</span>
-              </div>
-              <strong style={{ fontSize: '13.5px' }}>{stepSummary.step.title}</strong>
-              <div className="lab-focus-prompt">
-                {method?.prompt || stepSummary.step.prompt || stepSummary.step.description || '尚未填写步骤提示词。'}
-              </div>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                <button type="button" className="lab-dual-btn is-primary" disabled={busy || stepSummary.step.status === 'running'} onClick={() => onExecuteStep(stepSummary.step.id)}>
-                  <Play size={12} fill="currentColor" />执行此步骤
-                </button>
-                <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onOpenEditor(stepSummary.step.id)}>
-                  <SlidersHorizontal size={12} />编辑参数
-                </button>
-                <button type="button" className="lab-dual-btn" disabled={busy} onClick={() => onBranchMethod(stepSummary.step.id)}>
-                  <GitBranch size={12} />备选方法
-                </button>
-              </div>
-            </div>
-
-            <div className="lab-focus-card">
-              <div className="lab-focus-card-label">
-                <span>本步输入（参考素材 / 上游）</span>
-                <span>{stepSummary.inputs.length}</span>
-              </div>
-              <SplitInputList
-                inputs={stepSummary.inputs}
-                onPreview={onPreview}
-                onOpenEditor={onOpenEditor}
-                emptyText="流程起点或纯文本生成，无上游参考素材"
-              />
-            </div>
-
-            <div className="lab-focus-card-label"><span>该步骤产物 ({stepSummary.artifacts.length})</span></div>
-            <div className="lab-split-grid">
-              {stepSummary.artifacts.length ? stepSummary.artifacts.map((art, idx) => (
+            <article className="lab-split-route-card">
+              <h3 className="lab-split-route-title">{stepSummary.step.title}</h3>
+              {(stepSummary.step.description || stepSummary.step.prompt) && (
+                <p className="lab-split-route-outcome">{stepSummary.step.description || stepSummary.step.prompt}</p>
+              )}
+              <div className="lab-split-route-cta">
                 <button
                   type="button"
-                  key={art.id}
-                  className="lab-split-mini-card"
-                  style={{ '--dual-accent': stepSummary.accent } as CSSProperties}
-                  onClick={() => art.url ? onPreview(art.id) : onOpenEditor(art.id)}
+                  className="lab-dual-btn is-primary"
+                  disabled={busy || isRunning}
+                  onClick={handleExecute}
                 >
-                  {art.url ? (
-                    <div className="lab-focus-media" style={{ pointerEvents: 'none' }}>
-                      {art.mediaType === 'video' ? <video src={art.url} muted preload="metadata" /> : <img src={art.url} alt={art.title} />}
-                    </div>
-                  ) : (
-                    <div className="lab-focus-empty-slot" style={{ padding: '12px 6px' }}>{experimentStatusLabels[art.status]}</div>
-                  )}
-                  <strong style={{ fontSize: '11.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>V{idx + 1} · {art.title}</strong>
+                  {isRunning ? <LoaderCircle size={13} className="lab-spin" /> : <Play size={13} fill="currentColor" />}
+                  <span>{isRunning ? '执行中…' : '执行此步骤'}</span>
                 </button>
-              )) : <div className="lab-focus-empty-slot" style={{ gridColumn: '1 / -1' }}>暂无产出，点击上方执行按钮生成。</div>}
-            </div>
+              </div>
+            </article>
           </div>
         </section>
       );

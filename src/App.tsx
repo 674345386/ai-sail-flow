@@ -1,6 +1,6 @@
 import { DEFAULT_IMAGE_MODEL } from '../shared/image-generation-options';
 import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from 'react';
-import { Activity as ActivityIcon, Archive, ArchiveRestore, BookOpen, Check, ChevronRight, FolderOpen, Images, Info, Layers, LoaderCircle, Package, PanelLeftClose, PanelLeftOpen, Plus, Settings, SquareTerminal, X } from 'lucide-react';
+import { Activity as ActivityIcon, Archive, ArchiveRestore, BookOpen, Check, ChevronRight, FolderOpen, Images, Info, Layers, LoaderCircle, Package, PanelLeftClose, PanelLeftOpen, Pin, Plus, Settings, SquareTerminal, X } from 'lucide-react';
 import { defaultWorkspace, type Project, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { api } from './api';
 import { promptMediaKind } from '../shared/prompt-media';
@@ -21,6 +21,7 @@ import GenerationTasks from './GenerationTasks';
 import type { LibraryMedia } from '../shared/media-library';
 import { libraryFile, mediaChanged } from './mediaLibrary';
 import ProjectNavigation from './ProjectNavigation';
+import { SidebarSeasonalSnow, useSeasonalSnow } from './intelligent-ui/AgentSeasonalSnow';
 import type { AgentState } from '../shared/intelligent-ui';
 import { useAgentActivity } from './useAgentActivity';
 import { useSidebarActivityStream, useWorkspaceUpdates } from './useWorkspaceUpdates';
@@ -116,6 +117,7 @@ function OrganizationForm({ dialog, groups, busy, error, onSubmit, onClose }: { 
 }
 export default function App() {
   const agentTheme = useAgentTheme();
+  const [seasonalSnow] = useSeasonalSnow();
   const [backgroundControlsOpen, setBackgroundControlsOpen] = useState(false);
   const closeBackgroundControls = useCallback(() => {
     setBackgroundControlsOpen(false);
@@ -150,6 +152,35 @@ export default function App() {
   const [searchPaletteOpen, setSearchPaletteOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => { try { return localStorage.getItem('sop-sidebar-collapsed') === 'true'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('sop-sidebar-collapsed', String(sidebarCollapsed)); } catch {} }, [sidebarCollapsed]);
+  const [sidebarPinned, setSidebarPinned] = useState(() => { try { return localStorage.getItem('sop-sidebar-pinned') !== 'false'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem('sop-sidebar-pinned', String(sidebarPinned)); } catch {} }, [sidebarPinned]);
+  const [rightWorkbenchVisible, setRightWorkbenchVisible] = useState(false);
+  const [sidebarEdgeReveal, setSidebarEdgeReveal] = useState(false);
+  const sidebarEdgeTimerRef = useRef<number | null>(null);
+  const cancelSidebarEdgeHide = useCallback(() => {
+    if (sidebarEdgeTimerRef.current !== null) {
+      window.clearTimeout(sidebarEdgeTimerRef.current);
+      sidebarEdgeTimerRef.current = null;
+    }
+  }, []);
+  const revealEdgeSidebar = useCallback(() => {
+    cancelSidebarEdgeHide();
+    setSidebarEdgeReveal(true);
+  }, [cancelSidebarEdgeHide]);
+  const scheduleHideEdgeSidebar = useCallback(() => {
+    cancelSidebarEdgeHide();
+    sidebarEdgeTimerRef.current = window.setTimeout(() => {
+      sidebarEdgeTimerRef.current = null;
+      setSidebarEdgeReveal(false);
+    }, 220);
+  }, [cancelSidebarEdgeHide]);
+  useEffect(() => {
+    if (!rightWorkbenchVisible || sidebarPinned) {
+      cancelSidebarEdgeHide();
+      setSidebarEdgeReveal(false);
+    }
+    return cancelSidebarEdgeHide;
+  }, [rightWorkbenchVisible, sidebarPinned, cancelSidebarEdgeHide]);
   const [bootError, setBootError] = useState('');
   const [auth, setAuth] = useState<SailAuthState>(initialAuthState);
   const workspaceAccount = publicAuthRequired ? auth.session?.user.id || '' : 'local';
@@ -205,6 +236,8 @@ export default function App() {
   const sessionCacheRef = useRef(new Map<string, { project: Project; agent?: AgentState }>());
   const switchAbortRef = useRef<AbortController | null>(null);
   const createSessionAbortRef = useRef<AbortController | null>(null);
+  const landingEnteredRef = useRef(false);
+  const pendingLandingLaunchpadRef = useRef(false);
   const putSessionCache = useCallback((p: Project, agent?: AgentState) => {
     const cache = sessionCacheRef.current;
     const existing = cache.get(p.id);
@@ -266,14 +299,28 @@ export default function App() {
         const latestList = !id && bundle ? await api<ProjectSummary[]>('/api/projects') : list;
         if (!cancelled) {
           replaceNextUrl(); setStatus(modelStatus);
-          if (bundle) { adopt(bundle.project, bundle.agent); setShowArchived(Boolean(bundle.project.archivedAt)); }
+          const activeLandingSession = landingEnteredRef.current ? current.current : null;
+          if (bundle && !activeLandingSession) { adopt(bundle.project, bundle.agent); setShowArchived(Boolean(bundle.project.archivedAt)); }
           if (route && route.kind !== 'landing') {
             setShowLanding(false);
             setShowMediaLibrary(route.kind === 'library');
             setShowGenerationTasks(route.kind === 'jobs');
           }
           if (missing) setError('链接中的创意不存在或已被删除，已为你打开默认创意。');
-          setProjects(latestList); setProjectGroups(groups);
+          const mergedList = activeLandingSession && !latestList.some(item => item.id === activeLandingSession.id)
+            ? [{
+              id: activeLandingSession.id,
+              parentProjectId: activeLandingSession.parentProjectId,
+              title: activeLandingSession.title,
+              createdAt: activeLandingSession.createdAt,
+              updatedAt: activeLandingSession.updatedAt,
+              archivedAt: activeLandingSession.archivedAt,
+              isDemo: activeLandingSession.isDemo,
+              stage: 0,
+              inProgressCount: 0,
+            }, ...latestList]
+            : latestList;
+          setProjects(mergedList); setProjectGroups(groups);
           setLoadedAccount(workspaceAccount); setRouteReady(true);
         }
       } catch (e) { if (!cancelled) setBootError(e instanceof Error ? e.message : '无法连接工作台'); }
@@ -308,7 +355,10 @@ export default function App() {
       if (data.session && !callback.active && requestedRoute?.kind !== 'landing') { replaceNextUrl(); setShowLanding(false); }
       if (callback.active) {
         finishCallback();
-        if (data.session) { replaceNextUrl(); setProfileSetupPrompt(isNewUserFirstLogin(data.session.user)); setShowLanding(false); setAuthOpen(false); }
+        if (data.session) {
+          if (requestedRoute?.kind === 'landing') pendingLandingLaunchpadRef.current = true;
+          replaceNextUrl(); setProfileSetupPrompt(isNewUserFirstLogin(data.session.user)); setShowLanding(false); setAuthOpen(false);
+        }
         else { setAuthOpen(true); if (!failure) setAuth(current => ({ ...current, error: '登录授权未完成，请重新开始登录。' })); }
       }
     }).catch(error => { if (!cancelled) { applySession(null, '', authErrorMessage(error)); if (callback.active) { finishCallback(); setAuthOpen(true); } } });
@@ -387,6 +437,7 @@ export default function App() {
       if (!data.session || !data.user) throw new Error(pick(AUTH_TEXT).status.incomplete);
       setProfileSetupPrompt(isNewUserFirstLogin(data.user));
       setAuth(current => ({ ...current, session: data.session, user: data.user, status: pick(AUTH_TEXT).status.success, error: '' }));
+      if (showLanding && pendingAgentPrompt === null) pendingLandingLaunchpadRef.current = true;
       setAuthCode(''); setAuthStage('email'); setAuthOpen(false); setShowLanding(false);
     } catch (error) { setAuth(current => ({ ...current, status: '', error: authErrorMessage(error) })); }
     finally { authRequest.current = false; setAuth(current => ({ ...current, busy: false })); }
@@ -488,6 +539,7 @@ export default function App() {
     createSessionAbortRef.current?.abort();
     const controller = new AbortController();
     createSessionAbortRef.current = controller;
+    landingEnteredRef.current = true;
     setBusy('正在新建会话');
     setError('');
     try {
@@ -495,8 +547,12 @@ export default function App() {
       const title = getLang() === 'en' ? 'New session' : '新会话';
       const next = await api<Project>('/api/projects', { method: 'POST', signal: controller.signal, timeoutMs: 15_000, body: JSON.stringify({ ...(parentId ? { parentProjectId: parentId } : {}), title }) });
       if (controller.signal.aborted) return;
+      try { localStorage.setItem(`sail-agent-session-mode:${next.id}`, 'task'); } catch { /* ignore */ }
       adopt(next, { status: 'idle', messages: [] });
       prependCreatedSummary(next);
+      setAgentEntryDraft(null);
+      setTaskAssetsProjectId(null);
+      setAssetLibraryOpen(false);
       setShowLanding(false);
       setShowMediaLibrary(false);
       setShowGenerationTasks(false);
@@ -583,15 +639,51 @@ export default function App() {
     await refreshList();
     setNotice(archived ? '创意已归档，可在已归档创意中恢复' : '创意已恢复到所属工作空间');
   });
-  const enterWorkspace = () => {
-    if (publicAuthRequired && !auth.session) { setAuthOpen(true); return; }
-    setShowLanding(false);
-    setSidebarOpen(false);
-    setShowMediaLibrary(false);
-    setShowGenerationTasks(false);
+  const isBlankLaunchpadSession = (candidate: Project | null): candidate is Project => {
+    if (!candidate || candidate.archivedAt) return false;
+    if ((candidate.assets?.length ?? 0) > 0) return false;
+    const rawTitle = (candidate.title || '').trim();
+    const isPlaceholder = !rawTitle || rawTitle === '新会话' || rawTitle === 'New session';
+    if (!isPlaceholder) return false;
+    const cached = sessionCacheRef.current.get(candidate.id)?.agent;
+    return !!cached && cached.status === 'idle' && cached.messages.length === 0;
   };
+  const enterWorkspace = () => {
+    if (publicAuthRequired && !auth.session) {
+      pendingLandingLaunchpadRef.current = true;
+      setAuthOpen(true);
+      return;
+    }
+    pendingLandingLaunchpadRef.current = false;
+    landingEnteredRef.current = true;
+    if (isBlankLaunchpadSession(current.current)) {
+      try { localStorage.setItem(`sail-agent-session-mode:${current.current.id}`, 'task'); } catch { /* ignore */ }
+      adopt(current.current, { status: 'idle', messages: [] });
+      setAgentEntryDraft(null);
+      setTaskAssetsProjectId(null);
+      setAssetLibraryOpen(false);
+      setShowLanding(false);
+      setSidebarOpen(false);
+      setShowMediaLibrary(false);
+      setShowGenerationTasks(false);
+      setShowLangfuseDev(false);
+      setShowArchived(false);
+      return;
+    }
+    void quickNewSession();
+  };
+  useEffect(() => {
+    if (!pendingLandingLaunchpadRef.current || componentLibrary) return;
+    if (publicAuthRequired && (!auth.initialized || !auth.session)) return;
+    if (profileWelcomeOpen || pendingAgentPrompt !== null || !routeReady || !workspaceVisible) return;
+    enterWorkspace();
+  }, [componentLibrary, auth.initialized, auth.session?.user.id, profileWelcomeOpen, pendingAgentPrompt, routeReady, workspaceVisible]);
   const startAgentEntry = (prompt: string, files: File[] = []) => {
     if (busy || agentEntryStarting.current) return;
+    if (!prompt.trim() && files.length === 0) {
+      enterWorkspace();
+      return;
+    }
     pendingAgentFiles.current = files;
     try { sessionStorage.setItem('sail-agent-entry-prompt', prompt); } catch { /* The in-memory draft still works. */ }
     setPendingAgentPrompt(prompt);
@@ -699,7 +791,7 @@ export default function App() {
     : showGenerationTasks ? { kind: 'jobs' } : showMediaLibrary ? { kind: 'library' }
     : project ? { kind: 'creative', id: project.id } : null);
   const viewTitle = !viewRoute || viewRoute.kind === 'landing'
-    ? `${appTitle} · ${landingMode === 'agent' ? 'Agent 创作空间' : '跨境内容工作台'}`
+    ? `${appTitle} · ${landingMode === 'agent' ? 'Agent 创作空间' : 'AI 创作工作台'}`
     : viewRoute.kind === 'components' ? `组件配置中心 · ${appTitle}`
     : viewRoute.kind === 'jobs' ? `任务进度 · ${appTitle}`
     : viewRoute.kind === 'library' ? `所有媒体 · ${appTitle}`
@@ -780,7 +872,7 @@ export default function App() {
         <AccountMenu variant="landing" theme="dark" user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel={L.nav.signIn} onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onSignOut={() => { void signOut(); }} />
       </div>
     </header>
-    <LandingPromptHero onStart={startAgentEntry} busy={!!busy || pendingAgentPrompt !== null} error={error || bootError} />
+    <LandingPromptHero onEnter={enterWorkspace} busy={!!busy || pendingAgentPrompt !== null} error={error || bootError} />
     <LandingHero headingLevel={2} authRequired={publicAuthRequired} onEnter={enterWorkspace} onStart={startAgentEntry} busy={!!busy || pendingAgentPrompt !== null} />
     <LandingSections onEnter={() => enterWorkspace()} />
     <LandingToc />
@@ -795,7 +887,21 @@ export default function App() {
   const parentProject = workspaceVisible ? projectGroups.find(group => group.id === project?.parentProjectId) : undefined;
   const returnCreativeId = componentLibrary?.creativeId || (workspaceVisible ? project?.id : undefined);
   const workspaceHref = returnCreativeId ? routePath({ kind: 'creative', id: returnCreativeId }) : '/agent';
-  const sidebarIsCollapsed = !componentLibrary && sidebarCollapsed && !sidebarOpen;
+  const sidebarAutoHideEligible = !componentLibrary && agentConversationVisible && rightWorkbenchVisible && !sidebarOpen;
+  const sidebarAutoHide = sidebarAutoHideEligible && !sidebarPinned;
+  const sidebarIsCollapsed = !componentLibrary && sidebarCollapsed && !sidebarOpen && !sidebarAutoHide;
+  const pinSidebar = () => {
+    cancelSidebarEdgeHide();
+    setSidebarEdgeReveal(false);
+    setSidebarOpen(false);
+    setSidebarCollapsed(false);
+    setSidebarPinned(true);
+  };
+  const unpinSidebar = () => {
+    setSidebarOpen(false);
+    setSidebarCollapsed(false);
+    setSidebarPinned(false);
+  };
   const editParentProject = (group: WorkspaceProject) => { setError(''); setOrganizationDialog({ kind: 'project-edit', parentId: group.id, title: group.title }); };
   const shellTheme = agentTheme.chatTheme;
   const studioWhiteShell = shellTheme === 'studio-white';
@@ -804,11 +910,13 @@ export default function App() {
   const sharedAgentBackground = agentWorkflow && agentTheme.hasWorkspaceBackground;
   const chatBackground = sharedAgentBackground && agentTheme.usesBackground('chat');
   const isLaunchpadDark = agentConversationVisible && launchpadDark;
-  return <div className={`app-shell ${componentLibrary ? 'component-library-page' : ''} ${agentWorkflow && (!studioWhiteShell || isLaunchpadDark) ? 'workflow-dark' : ''} ${isLaunchpadDark ? 'is-launchpad-dark' : ''} ${sidebarIsCollapsed ? 'sidebar-collapsed' : ''}`} data-agent-theme={shellTheme} data-launchpad-dark={isLaunchpadDark ? 'on' : 'off'} data-agent-background={sharedAgentBackground ? 'on' : 'off'} style={sharedAgentBackground ? agentTheme.backgroundStyle : undefined}>
+  return <div className={`app-shell ${componentLibrary ? 'component-library-page' : ''} ${agentWorkflow && (!studioWhiteShell || isLaunchpadDark) ? 'workflow-dark' : ''} ${isLaunchpadDark ? 'is-launchpad-dark' : ''} ${sidebarIsCollapsed ? 'sidebar-collapsed' : ''} ${sidebarAutoHide ? 'sidebar-auto-hide' : ''} ${sidebarAutoHide && sidebarEdgeReveal ? 'sidebar-edge-reveal' : ''}`} data-agent-theme={shellTheme} data-launchpad-dark={isLaunchpadDark ? 'on' : 'off'} data-agent-background={sharedAgentBackground ? 'on' : 'off'} style={sharedAgentBackground ? agentTheme.backgroundStyle : undefined}>
     {!componentLibrary && project && workspaceVisible && <>
     {(sharedAgentBackground || backgroundControlsOpen) && <div className="agent-global-background"><LandingBackground storageKey="sail-workspace-bg-v1" uiStorageKey="sail-workspace-bg-ui-v1" onBaseColorChange={agentTheme.setBackgroundBase} controlsOpen={backgroundControlsOpen} onControlsClose={closeBackgroundControls} backgroundEnabled={sharedAgentBackground} /></div>}
     {sidebarOpen && <button className="sidebar-scrim" aria-label="关闭导航" onClick={() => setSidebarOpen(false)} />}
-    <aside id="workspace-sidebar" aria-label="工作区导航" className={`sidebar ${shellTheme ? 'agent-shell-surface intelligent-ui-surface' : ''} ${sidebarOpen ? 'open' : ''}`} {...(shellTheme ? agentTheme.regionProps('sidebar', sharedAgentBackground) : undefined)}>
+    {sidebarAutoHide && <div className="sidebar-edge-hotzone" aria-hidden="true" title="悬停展开侧边栏，点击固定" onMouseEnter={revealEdgeSidebar} onMouseLeave={scheduleHideEdgeSidebar} onClick={pinSidebar} />}
+    <aside id="workspace-sidebar" aria-label="工作区导航" data-seasonal-snow={seasonalSnow ? 'on' : 'off'} className={`sidebar ${shellTheme ? 'agent-shell-surface intelligent-ui-surface' : ''} ${sidebarOpen ? 'open' : ''}`} onMouseEnter={sidebarAutoHide ? revealEdgeSidebar : undefined} onMouseLeave={sidebarAutoHide ? scheduleHideEdgeSidebar : undefined} {...(shellTheme ? agentTheme.regionProps('sidebar', sharedAgentBackground) : undefined)}>
+      {seasonalSnow && <SidebarSeasonalSnow />}
       <div className="sidebar-brand-row"><a className="brand" href="/" title="回到门户首页" aria-label="AI Creative Lab，回到门户首页" onClick={event => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
@@ -816,7 +924,7 @@ export default function App() {
         setLandingMode('home');
         setShowLanding(true);
         window.scrollTo(0, 0);
-      }}><span className="sidebar-brand-mark"><OriginalSailMark /></span><strong className="sidebar-brand-name">AI Creative Lab</strong></a><button className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button></div>
+      }}><span className="sidebar-brand-mark"><OriginalSailMark /></span><strong className="sidebar-brand-name">AI Creative Lab</strong></a><div className="sidebar-brand-actions">{sidebarAutoHideEligible && (sidebarPinned ? <button type="button" className="icon-btn sidebar-pin-btn is-pinned" aria-pressed={true} aria-label="取消固定侧边栏" title="取消固定（工作台展开时自动隐藏）" onClick={unpinSidebar}><Pin size={14} strokeWidth={1.9} aria-hidden="true" /></button> : <button type="button" className="sidebar-pin-btn" aria-pressed={false} aria-label="固定侧边栏" title="固定侧边栏（工作台展开时不自动隐藏）" onClick={pinSidebar}><Pin size={13} strokeWidth={1.85} aria-hidden="true" /><span>固定</span></button>)}{!sidebarAutoHide && <button type="button" className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button>}</div></div>
       <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => void quickNewSession()}><Plus size={15} strokeWidth={1.75} aria-hidden="true" /><span>新建会话</span></button>
       <nav className="sidebar-primary-nav" aria-label="主导航">
         <button type="button" className={`nav-item sidebar-media-button ${showMediaLibrary ? 'active' : ''}`} aria-label="所有媒体" title="所有媒体" aria-pressed={showMediaLibrary} disabled={!!busy} onClick={() => { setShowGenerationTasks(false); setShowLangfuseDev(false); setShowMediaLibrary(true); setSidebarOpen(false); }}><Images size={15} strokeWidth={1.5} aria-hidden="true" /><span>所有媒体</span></button>
@@ -862,7 +970,7 @@ export default function App() {
         {project.archivedAt && <div className="banner sample"><Archive size={16} /><span>此创意已归档，素材和制作结果仍保存在本机。</span><button disabled={!!busy || running} onClick={() => setProjectArchived(project.id, false)}>恢复到所属工作空间 <ArchiveRestore size={14} /></button></div>}
         {error && <div className="banner error" role="alert"><Info size={16} /><span>{error}</span><button aria-label="关闭错误提示" onClick={() => setError('')}><X size={16} /></button></div>}
         <div className="unified-workspace">
-          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={project.id} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={updates?.connected} historyError={updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onBloubChange={updateAccountBloub} onOpenLangfuseDev={openLangfuseDev} onOpenAssetLibrary={() => openAssetLibrary()} onFirstMessageSent={autoTitleProject} onLaunchpadChange={setLaunchpadDark} /></Suspense></div>
+          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={project.id} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={updates?.connected} historyError={updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onBloubChange={updateAccountBloub} onOpenLangfuseDev={openLangfuseDev} onOpenAssetLibrary={() => openAssetLibrary()} onFirstMessageSent={autoTitleProject} onLaunchpadChange={setLaunchpadDark} onRightWorkbenchChange={setRightWorkbenchVisible} /></Suspense></div>
         </div>
         </>}
       </main>}

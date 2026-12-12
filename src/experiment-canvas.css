@@ -86,6 +86,8 @@
 .lab-media-canvas .lab-skill-source code { color: #aaa; font-size: 10px; }
 .lab-media-canvas .lab-node-result-link { position: relative; z-index: 2; justify-content: center; width: calc(100% - 20px); min-height: 29px; margin: 0 10px 10px; padding: 5px 7px; border: 0; background: #353c40; color: #c5e1f7; font-size: 10px; }
 .lab-media-canvas .lab-node-result-link:hover:not(:disabled) { background: #43535e; }
+.lab-media-canvas .lab-node-result-link.is-retry { background: #dc2626; color: #ffffff; font-weight: 600; border-radius: 8px; }
+.lab-media-canvas .lab-node-result-link.is-retry:hover:not(:disabled) { background: #b91c1c; }
 
 /* A single floating dock, with small independent viewport controls. */
 .lab-media-canvas .lab-canvas-tools { position: absolute; z-index: 6; top: auto; bottom: 21px; left: 50%; display: flex; align-items: center; gap: 3px; padding: 6px; transform: translateX(-50%); border: 1px solid #383838; border-radius: 14px; background: #252525; box-shadow: 0 12px 32px #0003; }
@@ -126,22 +128,15 @@
 .lab-media-canvas .lab-help, .lab-media-canvas .lab-field-label > span { color: #aaa; }
 .lab-media-canvas .lab-policy-stops button { border-color: transparent; background: transparent; }
 .lab-media-canvas .lab-policy-stops button[aria-pressed='true'] { color: #d1e9d7; }
-.lab-media-canvas .lab-welcome { max-width: 880px; padding-bottom: 45px; background: #191919; }
-.lab-media-canvas .lab-welcome-symbol { border-color: #424242; background: #2b302c; color: #c1d2c4; }
-.lab-media-canvas .lab-welcome h2 { color: #e6e6e6; }
-.lab-media-canvas .lab-recipe-grid > button { background: transparent; border-bottom-color: #3b3b3b; }
-.lab-media-canvas .lab-recipe-grid > button:hover:not(:disabled) { background: #242424; color: #e7e7e7; }
-.lab-media-canvas .lab-recipe-grid > button > svg:first-child { color: #a8b7ac; }
 
 @container experiment-workbench (max-width: 950px) {
-  .lab-media-canvas .lab-canvas-zoom { bottom: 82px; left: 12px; }
   .lab-media-canvas .lab-canvas-hint { display: none; }
 }
-@container experiment-workbench (max-width: 600px) {
-  .lab-media-canvas .lab-canvas-tools { gap: 1px; bottom: 15px; padding: 5px; border-radius: 12px; }
+@container experiment-workbench (max-width: 560px) {
+  .lab-media-canvas .lab-canvas-tools { gap: 1px; bottom: 14px; padding: 5px; border-radius: 12px; }
   .lab-media-canvas .lab-canvas-tools button { width: 32px; min-width: 32px; height: 34px; min-height: 34px; }
   .lab-media-canvas .lab-canvas-tools .lab-canvas-secondary { display: none; }
-  .lab-media-canvas .lab-canvas-zoom { bottom: 71px; }
+  .lab-media-canvas .lab-canvas-zoom { bottom: 68px; left: 12px; }
   .lab-media-canvas .lab-inspector { top: 9px; right: 9px; bottom: 110px; width: min(300px, calc(100% - 18px)); }
   .lab-media-canvas .lab-toolbar-actions { gap: 3px; }
   .lab-media-canvas .lab-toolbar-popover > summary { min-width: 29px; padding-inline: 6px; }

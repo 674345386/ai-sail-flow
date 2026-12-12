@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronRight, Info } from 'lucide-react';
-import { effortsForAgentModel } from '../../shared/agent-models';
 import { ProviderModelIcon } from './AgentComposerIcons';
 
 export type ServerModelOption = {
@@ -22,13 +21,15 @@ type CuratedModelEntry = {
   isOrchestrator?: boolean;
 };
 
+const THINKING_EFFORTS = ['low', 'medium', 'high'] as const;
+
 const CURATED_MODELS: CuratedModelEntry[] = [
   {
     id: 'gemini-4-neon',
     label: 'Gemini 4 Neon',
     provider: 'gemini',
     defaultEffort: 'medium',
-    efforts: ['low', 'medium', 'high', 'xhigh'],
+    efforts: [...THINKING_EFFORTS],
     isNew: true,
     info: '旗舰多模态与高速推理模型，适合复杂创作编排与高精视觉任务。',
   },
@@ -37,7 +38,7 @@ const CURATED_MODELS: CuratedModelEntry[] = [
     label: 'Gemini 4 Carbon',
     provider: 'gemini',
     defaultEffort: 'medium',
-    efforts: ['low', 'medium', 'high', 'xhigh'],
+    efforts: [...THINKING_EFFORTS],
     info: '均衡性能与深度分析能力，适合长上下文规划与脚本迭代。',
   },
   {
@@ -45,7 +46,7 @@ const CURATED_MODELS: CuratedModelEntry[] = [
     label: 'Gemini 4 Hydrogen',
     provider: 'gemini',
     defaultEffort: 'medium',
-    efforts: ['low', 'medium', 'high', 'xhigh'],
+    efforts: [...THINKING_EFFORTS],
     info: '超低延迟轻量模型，适合快速问答、草稿润色与即时修改。',
   },
   {
@@ -53,7 +54,7 @@ const CURATED_MODELS: CuratedModelEntry[] = [
     label: 'Orchestrator',
     provider: 'gemini',
     defaultEffort: 'high',
-    efforts: ['low', 'medium', 'high', 'xhigh'],
+    efforts: [...THINKING_EFFORTS],
     isNew: true,
     isOrchestrator: true,
     info: '多模型智能编排器：自动路由子任务，由主控模型统筹全局规划与质量验证。',
@@ -63,7 +64,7 @@ const CURATED_MODELS: CuratedModelEntry[] = [
     label: 'Claude Opus 5.5',
     provider: 'claude',
     defaultEffort: 'medium',
-    efforts: ['low', 'medium', 'high', 'max'],
+    efforts: [...THINKING_EFFORTS],
     info: '深度架构设计与长文本精细写作模型。',
   },
   {
@@ -71,7 +72,7 @@ const CURATED_MODELS: CuratedModelEntry[] = [
     label: 'Claude Sonnet 5.5',
     provider: 'claude',
     defaultEffort: 'medium',
-    efforts: ['low', 'medium', 'high'],
+    efforts: [...THINKING_EFFORTS],
     info: '高性价比日常编码、分镜撰写与多轮交互模型。',
   },
 ];
@@ -86,8 +87,8 @@ const EFFORT_LABELS: Record<string, { label: string; desc: string }> = {
   low: { label: 'Low', desc: '最快响应，轻量思考' },
   medium: { label: 'Medium', desc: '速度与推理深度均衡' },
   high: { label: 'High', desc: '更深推理与更稳规划' },
-  xhigh: { label: 'XHigh', desc: '复杂难题深度拆解' },
-  max: { label: 'Max', desc: '极限推理预算' },
+  xhigh: { label: 'High', desc: '更深推理与更稳规划' },
+  max: { label: 'High', desc: '更深推理与更稳规划' },
 };
 
 export function formatEffortLabel(effort: string): string {
@@ -132,17 +133,27 @@ export function AgentModelMenu({
   onClose: () => void;
 }) {
   const popoverRef = useRef<HTMLDivElement>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
   const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
+  const [hoveredOrchSubId, setHoveredOrchSubId] = useState<string | null>(null);
   const [submenuTop, setSubmenuTop] = useState<number>(126);
-  const [coords, setCoords] = useState<{ left: number; bottom: number; flipLeft: boolean }>({
+  const [tier3Top, setTier3Top] = useState<number>(0);
+  const [coords, setCoords] = useState<{ left: number; bottom: number; flipLeft: boolean; flipTier3Left: boolean }>({
     left: 16,
     bottom: 72,
     flipLeft: false,
+    flipTier3Left: false,
   });
 
   useEffect(() => {
     if (!open) return;
     setHoveredRowId(orchestratorEnabled ? 'orchestrator' : currentModel);
+    setHoveredOrchSubId(
+      orchestratorEnabled && ORCHESTRATOR_SUBMODELS.some(sub => sub.id === currentModel)
+        ? currentModel
+        : null,
+    );
+    setTier3Top(0);
   }, [open, orchestratorEnabled, currentModel]);
 
   const rows = useMemo<CuratedModelEntry[]>(() => {
@@ -151,11 +162,10 @@ export function AgentModelMenu({
       if (item.isOrchestrator) return item;
       const live = serverById.get(item.id);
       if (!live) return item;
-      const liveEfforts = live.supportedReasoningEfforts?.map(e => e.reasoningEffort).filter(Boolean);
       return {
         ...item,
         label: live.label || item.label,
-        efforts: liveEfforts?.length ? liveEfforts : item.efforts,
+        efforts: [...THINKING_EFFORTS],
       };
     });
     const knownIds = new Set(base.map(item => item.id));
@@ -163,13 +173,12 @@ export function AgentModelMenu({
     for (const live of serverModels) {
       if (knownIds.has(live.model)) continue;
       if (live.model === currentModel || live.model === 'deepseek-flash') {
-        const liveEfforts = live.supportedReasoningEfforts?.map(e => e.reasoningEffort).filter(Boolean);
         extras.push({
           id: live.model,
           label: live.label || live.model,
           provider: inferProvider(live.model, live.provider),
           defaultEffort: 'high',
-          efforts: liveEfforts?.length ? liveEfforts : [...effortsForAgentModel(live.model)],
+          efforts: [...THINKING_EFFORTS],
           info: `已接入服务端模型：${live.model}`,
         });
       }
@@ -182,11 +191,13 @@ export function AgentModelMenu({
     const updatePosition = () => {
       const rect = anchorEl.getBoundingClientRect();
       const menuWidth = 312;
-      const submenuWidth = 286;
+      const submenuWidth = 268;
+      const tier3Width = 184;
       const left = Math.max(12, Math.min(rect.left - 8, window.innerWidth - menuWidth - 12));
       const bottom = Math.max(12, window.innerHeight - rect.top + 12);
       const flipLeft = left + menuWidth + submenuWidth + 16 > window.innerWidth;
-      setCoords({ left, bottom, flipLeft });
+      const flipTier3Left = flipLeft || left + menuWidth + submenuWidth + tier3Width + 24 > window.innerWidth;
+      setCoords({ left, bottom, flipLeft, flipTier3Left });
     };
     updatePosition();
     window.addEventListener('resize', updatePosition);
@@ -223,14 +234,35 @@ export function AgentModelMenu({
   if (!open) return null;
 
   const activeHoverRow = rows.find(r => r.id === hoveredRowId) || null;
+  const activeOrchSub = activeHoverRow?.isOrchestrator
+    ? ORCHESTRATOR_SUBMODELS.find(sub => sub.id === hoveredOrchSubId) || null
+    : null;
 
   const handleRowHover = (rowId: string, el: HTMLButtonElement | null) => {
     setHoveredRowId(rowId);
+    if (rowId !== 'orchestrator') {
+      setHoveredOrchSubId(null);
+    }
     if (el && popoverRef.current) {
       const rowRect = el.getBoundingClientRect();
       const popRect = popoverRef.current.getBoundingClientRect();
       setSubmenuTop(Math.max(16, rowRect.top - popRect.top - 6));
     }
+  };
+
+  const handleOrchSubHover = (subId: string, el: HTMLButtonElement | null) => {
+    setHoveredOrchSubId(subId);
+    if (el && submenuRef.current) {
+      const rowRect = el.getBoundingClientRect();
+      const subRect = submenuRef.current.getBoundingClientRect();
+      setTier3Top(Math.max(0, rowRect.top - subRect.top - 6));
+    }
+  };
+
+  const normalizedCurrentEffort = currentEffort === 'xhigh' || currentEffort === 'max' ? 'high' : currentEffort;
+  const resolveEffectiveEffort = (isActiveModel: boolean, defaultEffort: string) => {
+    const candidate = isActiveModel ? normalizedCurrentEffort : defaultEffort;
+    return (THINKING_EFFORTS as readonly string[]).includes(candidate) ? candidate : defaultEffort;
   };
 
   return createPortal(
@@ -254,8 +286,8 @@ export function AgentModelMenu({
             const isCurrent = isOrch ? orchestratorEnabled : (!orchestratorEnabled && currentModel === row.id);
             const isHovered = hoveredRowId === row.id;
             const displayEffort = isOrch
-              ? `${currentModelLabel} ${formatEffortLabel(currentEffort)}`
-              : formatEffortLabel(currentModel === row.id ? currentEffort : row.defaultEffort);
+              ? `${currentModelLabel} ${formatEffortLabel(normalizedCurrentEffort)}`
+              : formatEffortLabel(resolveEffectiveEffort(isCurrent, row.defaultEffort));
 
             return (
               <button
@@ -301,46 +333,89 @@ export function AgentModelMenu({
 
       {activeHoverRow && (
         <div
-          className={`iua-v2-submenu${coords.flipLeft ? ' is-flip-left' : ''}`}
+          ref={submenuRef}
+          className={`iua-v2-submenu${!activeHoverRow.isOrchestrator ? ' iua-v2-submenu-effort' : ''}${coords.flipLeft ? ' is-flip-left' : ''}`}
           style={{ top: submenuTop }}
           role="menu"
-          aria-label={activeHoverRow.isOrchestrator ? 'Orchestrator lead models' : `${activeHoverRow.label} reasoning effort`}
+          aria-label={activeHoverRow.isOrchestrator ? 'Orchestrator lead models' : `${activeHoverRow.label} thinking effort`}
         >
           {activeHoverRow.isOrchestrator ? (
-            ORCHESTRATOR_SUBMODELS.map(sub => {
-              const selected = orchestratorEnabled && currentModel === sub.id;
-              const subEffort = selected ? currentEffort : sub.defaultEffort;
-              return (
-                <button
-                  key={sub.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={selected}
-                  disabled={modelSaving}
-                  className={`iua-v2-sub-row${selected ? ' is-selected' : ''}`}
-                  onClick={() => onSelectModel(sub.id, subEffort, true)}
-                >
-                  <span className="iua-v2-model-icon-slot" aria-hidden="true">
-                    <ProviderModelIcon modelId={sub.id} provider={sub.provider} size={16} />
-                  </span>
-                  <span className="iua-v2-sub-label">
-                    <strong>{sub.label}</strong>
-                    <span>{formatEffortLabel(subEffort)}</span>
-                  </span>
-                  {selected ? (
-                    <Check size={14} className="iua-v2-sub-check" aria-hidden="true" />
-                  ) : (
+            <>
+              {ORCHESTRATOR_SUBMODELS.map(sub => {
+                const selected = orchestratorEnabled && currentModel === sub.id;
+                const isSubHovered = hoveredOrchSubId === sub.id;
+                const subEffort = resolveEffectiveEffort(selected, sub.defaultEffort);
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="menuitem"
+                    disabled={modelSaving}
+                    className={`iua-v2-sub-row${isSubHovered ? ' is-hovered' : ''}${selected ? ' is-selected' : ''}`}
+                    onMouseEnter={e => handleOrchSubHover(sub.id, e.currentTarget)}
+                    onFocus={e => handleOrchSubHover(sub.id, e.currentTarget)}
+                    onClick={() => onSelectModel(sub.id, subEffort, true)}
+                  >
+                    <span className="iua-v2-model-icon-slot" aria-hidden="true">
+                      <ProviderModelIcon modelId={sub.id} provider={sub.provider} size={16} />
+                    </span>
+                    <span className="iua-v2-sub-label">
+                      <strong>{sub.label}</strong>
+                      <span>{formatEffortLabel(subEffort)}</span>
+                    </span>
                     <ChevronRight size={13} className="iua-v2-row-chevron" aria-hidden="true" />
-                  )}
-                </button>
-              );
-            })
+                  </button>
+                );
+              })}
+
+              {activeOrchSub && (
+                <div
+                  className={`iua-v2-submenu iua-v2-submenu-effort iua-v2-submenu-tier3${coords.flipTier3Left ? ' is-flip-left' : ''}`}
+                  style={{ top: tier3Top }}
+                  role="menu"
+                  aria-label={`${activeOrchSub.label} thinking effort`}
+                >
+                  <div className="iua-v2-sub-head iua-v2-sub-head-effort">
+                    <span>Thinking effort</span>
+                    <span className="iua-v2-info-icon" title="控制主控模型的思考深度与推理预算">
+                      <Info size={13} strokeWidth={1.7} aria-hidden="true" />
+                    </span>
+                  </div>
+                  {THINKING_EFFORTS.map(level => {
+                    const subEffectiveEffort = resolveEffectiveEffort(orchestratorEnabled && currentModel === activeOrchSub.id, activeOrchSub.defaultEffort);
+                    const effortSelected = subEffectiveEffort === level;
+                    const meta = EFFORT_LABELS[level];
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={effortSelected}
+                        disabled={modelSaving}
+                        title={meta?.desc}
+                        className={`iua-v2-sub-row is-effort${effortSelected ? ' is-selected' : ''}`}
+                        onClick={() => onSelectModel(activeOrchSub.id, level, true)}
+                      >
+                        <span className="iua-v2-sub-effort-label">{meta?.label || formatEffortLabel(level)}</span>
+                        {effortSelected && <Check size={14} className="iua-v2-sub-check" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           ) : (
             <>
-              <div className="iua-v2-sub-head">{activeHoverRow.label} · Reasoning</div>
-              {activeHoverRow.efforts.map(level => {
-                const selected = !orchestratorEnabled && currentModel === activeHoverRow.id && currentEffort === level;
-                const meta = EFFORT_LABELS[level.toLowerCase()];
+              <div className="iua-v2-sub-head iua-v2-sub-head-effort">
+                <span>Thinking effort</span>
+                <span className="iua-v2-info-icon" title="控制模型的思考深度与推理预算">
+                  <Info size={13} strokeWidth={1.7} aria-hidden="true" />
+                </span>
+              </div>
+              {THINKING_EFFORTS.map(level => {
+                const rowEffectiveEffort = resolveEffectiveEffort(!orchestratorEnabled && currentModel === activeHoverRow.id, activeHoverRow.defaultEffort);
+                const selected = rowEffectiveEffort === level;
+                const meta = EFFORT_LABELS[level];
                 return (
                   <button
                     key={level}
@@ -348,13 +423,11 @@ export function AgentModelMenu({
                     role="menuitemradio"
                     aria-checked={selected}
                     disabled={modelSaving}
+                    title={meta?.desc}
                     className={`iua-v2-sub-row is-effort${selected ? ' is-selected' : ''}`}
                     onClick={() => onSelectModel(activeHoverRow.id, level, false)}
                   >
-                    <span className="iua-v2-sub-effort-copy">
-                      <strong>{meta?.label || formatEffortLabel(level)}</strong>
-                      {meta?.desc && <small>{meta.desc}</small>}
-                    </span>
+                    <span className="iua-v2-sub-effort-label">{meta?.label || formatEffortLabel(level)}</span>
                     {selected && <Check size={14} className="iua-v2-sub-check" aria-hidden="true" />}
                   </button>
                 );

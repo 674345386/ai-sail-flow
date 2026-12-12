@@ -8,10 +8,10 @@ import type { ExperimentNodePresentation } from './experiment-status';
 export type ExperimentCanvasFlowNode = Node<{
   item: ExperimentNode; planTitle?: string; methodTitle?: string; dimmed?: boolean; related?: boolean; adopted?: boolean;
   ratio: number; presentation: ExperimentNodePresentation;
-  onOpenCompleted: (id: string) => void; onNextMenu: (id: string, point: { x: number; y: number }) => void;
+  onOpenCompleted: (id: string) => void; onRetryStep?: () => void; onNextMenu: (id: string, point: { x: number; y: number }) => void;
   onPreview: (id: string) => void; onMediaSize: (id: string, width: number, height: number) => void;
   onResize: (id: string, width: number, ratio: number, position: { x: number; y: number }) => void;
-  role?: 'input' | 'output' | 'heading'; inputKind?: 'reference' | 'upstream'; referenceId?: string; onSettings?: () => void;
+  role?: 'input' | 'output' | 'heading'; inputKind?: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame'; referenceId?: string; onSettings?: () => void;
   retryAttempt?: number; retryOfTurnIndex?: number;
 }, 'experiment'>;
 const kindIcons = { asset: Image, step: Workflow, skill: Github, artifact: Film, compare: GitBranch };
@@ -129,9 +129,9 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
         <div className="lab-turn-heading-title">
           <strong>{n.title}</strong>
           {data.retryAttempt ? (
-            <span className="lab-turn-retry-badge" title={`因 Turn ${data.retryOfTurnIndex} 执行失败，系统自动重试第 ${data.retryAttempt} 次`}>
+            <span className="lab-turn-retry-badge" title={`本节点已原地重试 ${data.retryAttempt} 次（上限 2 次）`}>
               <RotateCw size={12} strokeWidth={2} />
-              系统自动重试 #{data.retryAttempt}
+              原地重试 {data.retryAttempt}/2
             </span>
           ) : null}
         </div>
@@ -146,7 +146,7 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
   const visual = hasMedia || emptyArtifact && (n.mediaType === 'image' || n.mediaType === 'video');
   const method = n.kind === 'step' ? activeExperimentMethod(n) : undefined;
   const menu = (element: HTMLElement) => { const rect = element.getBoundingClientRect(); data.onNextMenu(n.id, { x: rect.right + 8, y: rect.top }); };
-  const refLabel = n.mediaType === 'video' ? '参考视频' : '参考图';
+  const refLabel = data.inputRole === 'first_frame' ? '首帧' : data.inputRole === 'last_frame' ? '尾帧' : n.mediaType === 'video' ? '参考视频' : '参考图';
   const roleLabel = data.role === 'input' ? (data.inputKind === 'reference' ? refLabel : data.inputKind === 'upstream' ? '上游' : '输入') : data.role === 'output' ? '输出' : undefined;
   return <article className={`lab-node lab-node-${n.kind}${hasMedia ? ' has-media' : ''}${visual ? ' has-media-ratio' : ''}${isTextCard ? ' is-text-card' : ''}${isGeneratingPlaceholder ? ' is-generating-placeholder' : ''}${data.inputKind === 'upstream' ? ' is-upstream-input' : ''}${selected ? ' is-selected' : ''}${data.dimmed ? ' is-dimmed' : ''}${data.related ? ' is-related' : ''}`}
     data-status={displayStatus} data-canvas-node={id} style={{ '--lab-node-ratio': data.ratio } as CSSProperties} aria-label={`${data.role === 'input' ? (data.inputKind === 'reference' ? `${refLabel}输入` : '上游输入') : data.role === 'output' ? '本轮输出' : experimentKindLabels[n.kind]}：${n.title}，${data.presentation.label}`}>
@@ -154,7 +154,7 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
     <div className="lab-node-caption">{roleLabel && <span className={`lab-turn-role${data.inputKind === 'upstream' ? ' is-upstream' : ''}`}>{roleLabel}</span>}<Icon size={13} strokeWidth={1.6} /><h3 title={n.title}>{n.title}</h3>{data.onSettings && <button type="button" className="lab-turn-settings nodrag" onClick={event => { event.stopPropagation(); data.onSettings!(); }}>参数</button>}</div>
     {data.role !== 'input' && <Handle type="target" position={Position.Left} className="lab-node-port" aria-label="上游输入连接点" title="拖动连接上游输入"><Plus size={12} strokeWidth={1.7} /></Handle>}
     <div className="lab-node-surface">
-      {!isGeneratingPlaceholder && <div className="lab-node-badges">{data.retryAttempt ? <span className="lab-retry-badge" title={`因 Turn ${data.retryOfTurnIndex} 执行失败，系统自动重试第 ${data.retryAttempt} 次`}><RotateCw size={10} strokeWidth={2} />系统重试 #{data.retryAttempt}</span> : null}{n.assetRole && <span className="lab-asset-role" title={`Asset Bible · ${assetRoleLabels[n.assetRole]}`}><Bookmark size={10} />{assetRoleLabels[n.assetRole]}</span>}{n.qualityCheck && <span className={`lab-qc-badge is-${n.qualityCheck.status}`} title={`${n.qualityCheck.summary}${n.qualityCheck.suggestion ? ` · 建议：${n.qualityCheck.suggestion}` : ''}`}>{n.qualityCheck.status === 'pass' ? <ShieldCheck size={11} /> : n.qualityCheck.status === 'warn' ? <AlertTriangle size={11} /> : <XCircle size={11} />}质检 {Math.round(n.qualityCheck.score)}</span>}{data.adopted && <span className="lab-adopted"><Check size={11} />已采用</span>}<span className={`lab-status lab-status-${displayStatus}`} title={data.presentation.hint}>{n.status === 'running' ? <LoaderCircle size={11} className="lab-spin" /> : n.status === 'completed' ? <Check size={11} /> : <span className="lab-node-state-dot" />}{data.presentation.label}</span></div>}
+      {!isGeneratingPlaceholder && <div className="lab-node-badges">{data.retryAttempt ? <span className="lab-retry-badge" title={`本节点已原地重试 ${data.retryAttempt} 次（上限 2 次）`}><RotateCw size={10} strokeWidth={2} />原地重试 {data.retryAttempt}/2</span> : null}{n.assetRole && <span className="lab-asset-role" title={`Asset Bible · ${assetRoleLabels[n.assetRole]}`}><Bookmark size={10} />{assetRoleLabels[n.assetRole]}</span>}{n.qualityCheck && <span className={`lab-qc-badge is-${n.qualityCheck.status}`} title={`${n.qualityCheck.summary}${n.qualityCheck.suggestion ? ` · 建议：${n.qualityCheck.suggestion}` : ''}`}>{n.qualityCheck.status === 'pass' ? <ShieldCheck size={11} /> : n.qualityCheck.status === 'warn' ? <AlertTriangle size={11} /> : <XCircle size={11} />}质检 {Math.round(n.qualityCheck.score)}</span>}{data.adopted && <span className="lab-adopted"><Check size={11} />已采用</span>}<span className={`lab-status lab-status-${displayStatus}`} title={data.presentation.hint}>{n.status === 'running' ? <LoaderCircle size={11} className="lab-spin" /> : n.status === 'completed' ? <Check size={11} /> : <span className="lab-node-state-dot" />}{data.presentation.label}</span></div>}
       {n.url && n.mediaType === 'image' ? <img className="lab-node-image" src={n.url} alt={n.title} loading="lazy" draggable={false} onLoad={event => data.onMediaSize(n.id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onDoubleClick={event => { event.stopPropagation(); data.onPreview(n.id); }} />
         : n.url && n.mediaType === 'video' ? <video className="lab-node-image nodrag nowheel" src={n.url} poster={`${n.url}.jpg`} controls playsInline preload={data.role === 'input' ? 'none' : 'metadata'} onLoadedMetadata={event => data.onMediaSize(n.id, event.currentTarget.videoWidth, event.currentTarget.videoHeight)} onDoubleClick={event => { event.stopPropagation(); data.onPreview(n.id); }} />
         : isTextCard ? <div className="lab-node-content lab-node-text-card">
@@ -167,6 +167,7 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
           {n.kind === 'compare' && n.selectedInput && <div className="lab-node-method"><Check size={11} />已选定制作方案</div>}{n.kind === 'step' && data.presentation.hint && <p className="lab-node-execution-hint">{data.presentation.hint}</p>}
         </div>}
       {hasMedia && <div className="lab-node-media-actions"><button type="button" className="nodrag" title="放大查看素材" aria-label="放大查看素材" onClick={event => { event.stopPropagation(); data.onPreview(n.id); }}><Maximize2 size={13} /></button>{n.mediaType === 'image' && n.status === 'completed' && n.sourceId && <button type="button" className="nodrag" draggable title="拖入创作面板作为参考" aria-label="拖入创作面板作为参考" onDragStart={event => { event.dataTransfer.setData(CANVAS_REFERENCE_MIME, data.referenceId || n.id); event.dataTransfer.setData('text/plain', n.title); event.dataTransfer.effectAllowed = 'copy'; }}><GripVertical size={13} /></button>}</div>}
+      {displayStatus === 'failed' && data.onRetryStep && <button type="button" className="lab-node-result-link is-retry nodrag" title="仅重试当前失败节点（不重跑整条提案）" onClick={event => { event.stopPropagation(); data.onRetryStep?.(); }}><RotateCw size={12} />仅重试此节点</button>}
       {data.presentation.completedArtifactId && <button type="button" className="lab-node-result-link nodrag" onClick={event => { event.stopPropagation(); data.onOpenCompleted(data.presentation.completedArtifactId!); }}><Check size={12} />{n.kind === 'step' && data.presentation.label === '新版待生成' ? '查看已有结果' : '查看原方案结果'}<ArrowRight size={12} /></button>}
     </div>
     <footer><span title={data.planTitle || data.methodTitle || n.method}>{n.kind === 'step' ? `${n.methods?.length || 1} 种方法 · ${method?.referenceIds.length || 0} 张参考图` : data.methodTitle ? `来自 ${data.methodTitle}` : data.role === 'input' ? (data.inputKind === 'reference' ? (/\d+\.\d+\s*秒/.test(n.title) ? '原片抽帧参考图' : '参考素材') : '上游输入') : data.planTitle || n.method || (n.inputs.length ? `${n.inputs.length} 个上游输入` : experimentKindLabels[n.kind])}</span>{(data.role !== 'input' || n.revision > 1) && <span>v{n.revision}</span>}</footer>

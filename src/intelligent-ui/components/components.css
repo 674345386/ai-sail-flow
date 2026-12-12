@@ -24,7 +24,14 @@
 .iui-col, .iui-box { display: flex; flex-direction: column; min-width: 0; }
 .iui-row { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
 .iui-row > * { min-width: 0; }
-.iui-grid { display: grid; min-width: 0; }
+.iui-grid {
+  --iui-grid-col-gap: var(--iui-grid-base-gap, 12px);
+  --iui-grid-row-gap: var(--iui-grid-base-gap, 12px);
+  display: grid;
+  min-width: 0;
+  row-gap: var(--iui-grid-row-gap);
+  column-gap: var(--iui-grid-col-gap);
+}
 .iui-grid > * { min-width: 0; }
 .iui-spacer { flex: 1 1 auto; }
 .iui-card {
@@ -71,8 +78,9 @@
 .iui-text strong, .iui-caption strong, .iui-markdown strong, .iui-list strong { font-weight: 640; }
 .iui-caption { margin: 0; color: var(--iui-muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .iui-label { color: var(--iui-ink); font-size: 14px; line-height: 1.4; font-weight: 560; }
-.iui-code { padding: 1px 5px; border-radius: 5px; background: var(--iui-surface); font-family: var(--iui-mono); font-size: 0.88em; }
-.iui-code-block { margin: 0; padding: 14px 16px; overflow-x: auto; border-radius: var(--iui-radius-md); background: var(--iui-surface); font: 13px/1.6 var(--iui-mono); }
+.iui-code { padding: 1px 5px; border-radius: 5px; background: var(--iui-surface); font-family: var(--iui-mono); font-size: 0.88em; overflow-wrap: anywhere; word-break: break-word; }
+.iui-code-block { margin: 0; padding: 14px 16px; overflow-x: auto; border-radius: var(--iui-radius-md); background: var(--iui-surface); font: 13px/1.6 var(--iui-mono); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.iui-code-block code { display: block; white-space: inherit; overflow-wrap: inherit; word-break: inherit; }
 .iui-link { color: inherit; text-decoration: underline; text-decoration-color: var(--iui-border-strong); text-underline-offset: 3px; }
 .iui-link:hover { text-decoration-color: currentColor; }
 .iui-link-arrow { display: inline; width: 0.85em; height: 0.85em; margin-left: 2px; vertical-align: -0.05em; }
@@ -246,7 +254,7 @@
 .iui-choice:has(:focus-visible) { outline: 2px solid var(--iui-focus); outline-offset: 2px; }
 
 /* Media and data */
-.iui-image { position: relative; display: grid; place-items: center; width: 100%; min-width: 0; overflow: hidden; background: var(--iui-photo-empty); }
+.iui-image { position: relative; display: grid; place-items: center; width: 100%; max-width: min(100%, calc(var(--iui-image-max-h, min(62vh, 540px)) * var(--iui-image-ratio, 1.5))); min-width: 0; margin-inline: auto; overflow: hidden; background: var(--iui-photo-empty); }
 .iui-image::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iui-ink) 7%, transparent); pointer-events: none; z-index: 1; }
 .iui-image:not(.is-loaded)::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--iui-canvas) 55%, transparent) 50%, transparent 70%) 0 0 / 220% 100%; animation: iui-shimmer 1.4s linear infinite; }
 .iui-image:has(.iui-image-empty)::before { display: none; }
@@ -326,9 +334,11 @@
 
 .iui-codeblock { min-width: 0; overflow: hidden; border: 1px solid var(--iui-border); border-radius: var(--iui-radius-lg); background: var(--iui-surface); }
 .iui-codeblock-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--iui-border); color: var(--iui-muted); font-size: 12px; }
+.iui-codeblock-head.is-compact { justify-content: flex-end; padding: 4px 8px; }
 .iui-codeblock-head button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .iui-codeblock-head button:hover { background: var(--iui-hover); color: var(--iui-ink); }
-.iui-codeblock pre { margin: 0; padding: 14px 16px; overflow-x: auto; font: 13px/1.6 var(--iui-mono); }
+.iui-codeblock pre { margin: 0; padding: 14px 16px; overflow-x: auto; font: 13px/1.6 var(--iui-mono); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.iui-codeblock pre code { white-space: inherit; overflow-wrap: inherit; word-break: inherit; }
 
 .iui-quote { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 14px 16px; border-left: 3px solid var(--iui-ink); border-radius: 0 12px 12px 0; background: var(--iui-surface); }
 .iui-quote > p { margin: 0; font-size: 16px; line-height: 1.6; }
@@ -413,8 +423,8 @@
    Carousel drop the heavy 20px box frame, let the image bleed full-column with a
    crisp 10px radius, and establish clear title / muted-summary / quiet-meta hierarchy. */
 .iui-grid:has(.iui-image) {
-  row-gap: 28px !important;
-  column-gap: 20px !important;
+  --iui-grid-row-gap: 28px;
+  --iui-grid-col-gap: 20px;
 }
 :is(.iui-grid, .iui-carousel-item) > .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),
 :is(.iui-grid, .iui-carousel-item) > .iui-kit-slot > .iui-card:not(.iui-card-soft):has(> :is(.iui-image:first-child, .iui-kit-slot:first-child > .iui-image)),

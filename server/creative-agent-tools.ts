@@ -1,6 +1,7 @@
 import { IMAGE_RATIO_PATTERN, IMAGE_SIZE_PATTERN, IMAGE_RATIO_SIZES, IMAGE_QUALITIES, IMAGE_SIZE_LIMITS } from '../shared/image-generation-options';
 import { z } from 'zod';
 import { activeExperimentMethod, experimentAgentContext, experimentOperation, type ExperimentGraph, type ExperimentMethod } from '../shared/experiment';
+import { MAX_IN_PLACE_RETRIES } from '../shared/failure-diagnostics';
 import { MINIMAX_RESOLUTIONS, minimaxVideoTool, VIDEO_GENERATION_FAILED, VIDEO_STATUS_UNCONFIRMED } from '../shared/minimax-video';
 import { environmentSchema, evaluationInput } from '../shared/skill-assets';
 import { referenceFramesInput, referenceFramesPath, saveReferenceAnalysisInput } from '../shared/agent-video-analysis';
@@ -31,9 +32,9 @@ export const tools = [
   { name: 'bind_experiment_source', description: 'Connect an existing real creative asset or generation record to an experiment asset, step or artifact node. Source IDs must belong to this creative. For a step, creates an artifact and tracks real task status. Read get_creative for IDs. Never bind an unrelated output merely to mark a step completed.', inputSchema: { type: 'object', properties: { stepId: { type: 'string' }, sourceId: { type: 'string' }, runId: { type: 'string' }, title: { type: 'string', description: 'Name the actual deliverable, not its generation prompt.' } }, required: ['stepId', 'sourceId'], additionalProperties: false } },
   { name: 'get_creative', description: 'Read the current creative, uploaded reference video, analysis, storyboard grids, prompts, generated clips and imageReferences, including published images and extracted video frames. Always read again after a user edit or a long task.', inputSchema: { type: 'object', properties: {} } },
   { name: 'fetch_webpage', description: 'Fetch and extract readable text from a public http/https webpage (documentation, articles, model pages, product pages, blogs, etc.). Use whenever the user shares a URL to read, summarize, or verify its content.', inputSchema: { type: 'object', properties: { url: { type: 'string', description: 'Full public http:// or https:// URL to read.' }, maxChars: { type: 'integer', minimum: 1000, maximum: 40000, default: 24000 } }, required: ['url'], additionalProperties: false } },
-  { name: 'show_intelligent_ui', description: 'Publish a complete Open Intelligent UI panel before a long creation tool. For ordinary visual answers, write the Open Intelligent UI program directly as the final answer so it renders while streaming. All facts must be grounded; SearchImage resolves public reference photos.', inputSchema: { type: 'object', properties: { title: { type: 'string', minLength: 1, maxLength: 100 }, source: { type: 'string', minLength: 1, maxLength: 120000 } }, required: ['title', 'source'], additionalProperties: false } },
-  { name: 'publish_coding_preview', description: 'Publish a self-contained HTML5 prototype or multi-file coding experiment into an isolated Orca run workspace (runs/<runId>), run the Objective Judge (syntax, CSP hygiene, Python compile check), and render it live in the right-hand Code Lab panel. Use this whenever the user asks to build an interactive app, game, dashboard, web prototype, or coding experiment. If the returned judge verdict is fail, fix the reported issues and call publish_coding_preview again with the same runId.', inputSchema: z.toJSONSchema(publishCodingPreviewInput, { io: 'input' }) },
-  { name: 'run_coding_judge', description: 'Re-run the Objective Judge on an existing Orca Code Lab runId to verify syntax, CSP compliance, and compilation status.', inputSchema: { type: 'object', properties: { runId: { type: 'string', minLength: 1, maxLength: 100 } }, required: ['runId'], additionalProperties: false } },
+  { name: 'show_intelligent_ui', description: 'Publish a complete Open Intelligent UI panel before a long creation tool. For ordinary visual answers, write the Open Intelligent UI program directly as the final answer so it renders while streaming. All facts must be grounded; SearchImage resolves real-world Wikipedia/Wikimedia documentary photos ONLY (never use it for anime, illustrations, or AI-art prompt previews).', inputSchema: { type: 'object', properties: { title: { type: 'string', minLength: 1, maxLength: 100 }, source: { type: 'string', minLength: 1, maxLength: 120000 } }, required: ['title', 'source'], additionalProperties: false } },
+  { name: 'publish_coding_preview', description: 'Publish a self-contained HTML5 prototype or multi-file coding experiment into an isolated RunMatrix run workspace (runs/<runId>), run the Objective Judge (syntax, CSP hygiene, Python compile check), and render it live in the right-hand Code Lab panel. Use this whenever the user asks to build an interactive app, game, dashboard, web prototype, or coding experiment. If the returned judge verdict is fail, fix the reported issues and call publish_coding_preview again with the same runId.', inputSchema: z.toJSONSchema(publishCodingPreviewInput, { io: 'input' }) },
+  { name: 'run_coding_judge', description: 'Re-run the Objective Judge on an existing RunMatrix Code Lab runId to verify syntax, CSP compliance, and compilation status.', inputSchema: { type: 'object', properties: { runId: { type: 'string', minLength: 1, maxLength: 100 } }, required: ['runId'], additionalProperties: false } },
   { name: 'show_canvas_component', description: 'Immediately reveal or update an interactive controller on the right video canvas during this turn. Use before long-running tools when camera motion, color grading, or storyboard selection is relevant. This does not generate or modify media. Later get_creative returns updated values chosen by the user.', inputSchema: { type: 'object', properties: {
     kind: { type: 'string', enum: ['camera', 'color', 'storyboard'] },
     duration: { type: 'number', minimum: 0.1, maximum: 30, description: 'Camera motion duration in seconds; camera only.' },
@@ -100,7 +101,12 @@ async function performCall(name: string, args: Record<string, unknown>): Promise
     if (name === 'generate_image') {
       const image = state.images?.find((item: { id: string }) => item.id === body.imageId);
       if (image?.status === 'failed') throw new Error(String(image.error || '图片生成失败'));
-      if (image?.status === 'completed') return { image, imageReferences: state.imageReferences };
+      if (image?.status === 'completed') {
+        const artifactNode = (state.experiment as ExperimentGraph | undefined)?.nodes?.find(
+          (node: { kind?: string; sourceId?: string }) => node.kind === 'artifact' && node.sourceId === image.id,
+        );
+        return { image, artifactNodeId: artifactNode?.id, imageReferences: state.imageReferences };
+      }
       continue;
     }
     if (body.videoId) {
@@ -130,6 +136,21 @@ export async function call(name: string, args: Record<string, unknown>) {
     if (graph.nodes.some(n => n.kind === 'artifact' && n.inputs.includes(step.id) && n.status === 'running')) throw new Error('此步骤已有生成任务在运行，请查询或恢复现有任务，不要重复提交。');
     if (step.inputs.some(id => graph.nodes.find(n => n.id === id)?.status !== 'completed')) throw new Error('请先完成实验台步骤的上游输入，尚未提交生成任务。');
     const method = activeExperimentMethod(step);
+    const requestedPrompt = (typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt : method?.prompt || '').trim();
+    const stepRuns = (graph.runs || []).filter(run => run.stepId === step.id);
+    let consecutiveSameMethodFailures = 0;
+    for (let i = stepRuns.length - 1; i >= 0; i--) {
+      const r = stepRuns[i];
+      if (r.status === 'completed') break;
+      if (r.status === 'failed' && (!requestedPrompt || r.method.prompt.trim() === requestedPrompt)) {
+        consecutiveSameMethodFailures++;
+      } else if (r.status === 'failed') {
+        break;
+      }
+    }
+    if (consecutiveSameMethodFailures >= MAX_IN_PLACE_RETRIES + 1) {
+      throw new Error(`该节点已原地重试 ${MAX_IN_PLACE_RETRIES} 次（累计失败 ${consecutiveSameMethodFailures} 次，达到单节点重试上限），不再自动重试；请先查看具体失败原因，并在调整提示词、模型或参数后再试。`);
+    }
     if (name === 'generate_image' && typeof args.sceneIndex === 'number') {
       const plan = state.videoProductionPlan;
       const scene = plan?.scenes[args.sceneIndex - 1];

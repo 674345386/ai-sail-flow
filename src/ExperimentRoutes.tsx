@@ -51,9 +51,9 @@ export function ExperimentPolicyControl({ graph, busy, mutate }: { graph: Experi
   </section>;
 }
 
-function RouteCard({ route, proposal, selected, busy, limitReached, onToggle, onDraft, graph }: {
-  route: ExperimentRoute; proposal: ExperimentProposal; selected: boolean; busy: boolean; limitReached: boolean;
-  onToggle: () => void; onDraft: (text: string) => void; graph: ExperimentGraph;
+function RouteCard({ route, proposal, selected, focused, busy, limitReached, onToggle, onDraft, onExecution, graph }: {
+  route: ExperimentRoute; proposal: ExperimentProposal; selected: boolean; focused?: boolean; busy: boolean; limitReached: boolean;
+  onToggle: () => void; onDraft: (text: string) => void; onExecution: () => void; graph: ExperimentGraph;
 }) {
   const labelId = useId();
   const plan = graph.plans?.find(item => item.proposalId === proposal.id && item.routeId === route.id);
@@ -62,43 +62,69 @@ function RouteCard({ route, proposal, selected, busy, limitReached, onToggle, on
   const running = runs.some(run => run.status === 'running');
   const completed = runs.filter(run => run.status === 'completed').length;
   const prepare = () => onDraft(`请先准备路线「${route.title}」（proposalId：${proposal.id}，routeId：${route.id}）。\n目标：${proposal.brief.goal}\n待解决条件：${route.readinessReason}\n${route.requirements.join('\n')}\n先读取 get_creative，核实素材、依赖和执行能力，说明准备工作；不要提交付费生成。条件补齐后，使用 propose-routes 发布更新后的路线提案，保留其他仍适用的候选，让我重新选择。`);
-  return <article className={`lab-route-card${selected ? ' is-selected' : ''}`} data-readiness={route.readiness}>
+  return <article className={`lab-route-card${selected ? ' is-selected' : ''}${focused ? ' is-focused' : ''}`} data-route-id={route.id} data-readiness={route.readiness}>
     <div className="lab-route-card-top"><label className="lab-route-choice"><input type="checkbox" checked={selected} disabled={busy || route.readiness !== 'ready' || (!selected && limitReached)} onChange={onToggle} aria-labelledby={labelId} /><span id={labelId}>{route.title}</span></label>{route.recommended && <span className="lab-route-recommended">推荐</span>}</div>
     <p className="lab-route-outcome">{route.expectedOutcome}</p>
     <p className="lab-route-description">{route.description}</p>
-    <div className="lab-route-readiness" role="status">{running ? <LoaderCircle size={12} className="lab-spin" /> : selected && proposal.selectedRouteIds.includes(route.id) ? <Check size={12} /> : <span className="lab-route-state-dot" />}<strong>{running ? '执行中' : routeReadinessLabels[route.readiness]}</strong><span>{route.readinessReason}</span></div>
+    <div className="lab-route-readiness" role="status">{running ? <LoaderCircle size={12} className="lab-spin" /> : completed > 0 || (selected && proposal.selectedRouteIds.includes(route.id)) ? <Check size={12} /> : <span className="lab-route-state-dot" />}<strong>{running ? '执行中' : completed > 0 ? '已完成' : routeReadinessLabels[route.readiness]}</strong><span>{completed > 0 ? `已产出 ${completed} 个成品，可在执行画布查看` : route.readinessReason}</span></div>
     {route.tradeoff && <p className="lab-route-tradeoff">取舍：{route.tradeoff}</p>}
     <details className="lab-route-details"><summary>查看步骤与方法来源<ChevronDown size={13} /></summary>
       <ol>{route.steps.map((step, index) => <li key={index}><strong>{step.title}</strong>{step.model && <span>{step.model}</span>}{step.description && <p>{step.description}</p>}{step.prompt && <details><summary>提示词与制作要求</summary><pre>{step.prompt}</pre></details>}{!!step.referenceIds.length && <small>{step.referenceIds.length} 张参考图</small>}</li>)}</ol>
       {!!route.requirements.length && <div className="lab-route-requirements"><strong>需要的条件</strong><ul>{route.requirements.map((requirement, index) => <li key={index}>{requirement}</li>)}</ul></div>}
       {!!route.sources.length && <div className="lab-route-sources"><strong>方法来源</strong>{route.sources.map((source, index) => source.url ? <a key={index} href={source.url} target="_blank" rel="noreferrer">{source.title}<ExternalLink size={11} /></a> : <span key={index} className={source.kind === 'builtin-skill' ? 'lab-route-skill-tag' : undefined}>{source.kind === 'builtin-skill' && <Sparkles size={11} aria-hidden="true" />}{source.kind === 'builtin-skill' ? `内置 Skill · ${source.title}` : source.title}</span>)}</div>}
     </details>
-    <footer><span>{route.costNote}</span>{route.readiness !== 'ready' && <button type="button" disabled={busy} onClick={prepare}><Search size={12} />补齐条件</button>}{completed > 0 && <span>{completed} 个步骤已完成</span>}</footer>
+    <footer><span>{route.costNote}</span>{route.readiness !== 'ready' && <button type="button" disabled={busy} onClick={prepare}><Search size={12} />补齐条件</button>}{completed > 0 && <button type="button" className="lab-route-inline-cta" onClick={onExecution}><span>查看成品（{completed}）</span><ArrowRight size={12} aria-hidden="true" /></button>}</footer>
     {failure && <div className="lab-route-failure"><strong>上次执行未完成</strong><p>{failure.error || '请查看执行记录，核对服务或环境后重试。'}</p></div>}
   </article>;
 }
 
-export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onExecuteAction, onExecution }: {
+export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onExecuteAction, onExecution, focusProposalId, focusRouteId, embedded }: {
   graph: ExperimentGraph; busy: boolean; mutate: Mutate; onDraft: (text: string) => void;
   onExecute?: (text: string) => void; onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void; onExecution: () => void;
+  focusProposalId?: string; focusRouteId?: string; embedded?: boolean;
 }) {
-  const proposal = activeExperimentProposal(graph);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const proposal = (focusProposalId ? graph.proposals?.find(item => item.id === focusProposalId) : undefined) || activeExperimentProposal(graph);
   const [selected, setSelected] = useState<string[]>(proposal?.selectedRouteIds || []);
   const [submitting, setSubmitting] = useState(false);
+  const [promptExpanded, setPromptExpanded] = useState(false);
   const submittingRef = useRef(false);
   const selectionKey = proposal?.selectedRouteIds.join(',');
   useEffect(() => setSelected(proposal?.selectedRouteIds || []), [proposal?.id, selectionKey]);
+  useEffect(() => setPromptExpanded(false), [proposal?.id]);
+  useEffect(() => {
+    if (!focusRouteId || !boardRef.current) return;
+    const target = boardRef.current.querySelector<HTMLElement>(`[data-route-id="${focusRouteId.replace(/"/g, '\\"')}"]`);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [focusRouteId, proposal?.id]);
   if (!proposal) return <div className="lab-routes-empty"><GitBranch size={30} strokeWidth={1.4} /><h2>让灵感，先做一次实验。</h2><p>在左侧描述想做的事，并添加参考素材。Agent 会按实验深度，提出适合这个目标的制作路线。</p><span>先看预期效果与所需条件，再决定从哪条路线开始。</span></div>;
+  const completedRouteIds = new Set(
+    proposal.routes
+      .filter(route => {
+        const plan = graph.plans?.find(item => item.proposalId === proposal.id && item.routeId === route.id);
+        if (!plan) return false;
+        const planRuns = graph.runs?.filter(run => run.planId === plan.id) || [];
+        return planRuns.some(run => run.status === 'completed');
+      })
+      .map(route => route.id),
+  );
+  const pendingSelected = selected.filter(id => !completedRouteIds.has(id));
+  const allSelectedCompleted = selected.length > 0 && pendingSelected.length === 0;
   const locked = busy || submitting;
   const changed = [...selected].sort().join(',') !== [...proposal.selectedRouteIds].sort().join(',');
   const start = async () => {
     if (!selected.length || locked || submittingRef.current) return;
+    if (allSelectedCompleted) {
+      onExecution();
+      return;
+    }
+    const routesToRun = pendingSelected.length > 0 ? pendingSelected : selected;
     submittingRef.current = true; setSubmitting(true);
     try {
       const updated = await mutate({ op: 'select-routes', proposalId: proposal.id, routeIds: selected });
       const next = updated && activeExperimentProposal(updated);
       if (!updated || !next) return;
-      const chosenRoutes = selected.map(id => next.routes.find(route => route.id === id)).filter((route): route is ExperimentRoute => !!route);
+      const chosenRoutes = routesToRun.map(id => next.routes.find(route => route.id === id)).filter((route): route is ExperimentRoute => !!route);
       const routeNames = chosenRoutes.map(route => route.title);
       const title = routeNames.length === 1
         ? `执行路线：${routeNames[0]}`
@@ -110,20 +136,44 @@ export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onEx
         title,
         summary: routeNames.join('、') || undefined,
         proposalId: next.id,
-        routeIds: selected,
+        routeIds: routesToRun,
       };
       onExecution();
-      if (onExecuteAction) onExecuteAction({ type: 'execute-routes', proposalId: next.id, routeIds: selected }, meta);
+      if (onExecuteAction) onExecuteAction({ type: 'execute-routes', proposalId: next.id, routeIds: routesToRun }, meta);
       else {
         const prompt = experimentRoutePrompt(next, updated.plans || []);
         if (onExecute) onExecute(prompt); else onDraft(prompt);
       }
     } finally { submittingRef.current = false; setSubmitting(false); }
   };
+  const startRef = useRef(start);
+  startRef.current = start;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+        if (!selected.length || locked) return;
+        event.preventDefault();
+        void startRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selected.length, locked]);
   const explore = () => onDraft(`请基于这次目标继续探索路线（proposalId：${proposal.id}）。\n原始要求：${proposal.brief.originalPrompt}\n读取当前空间的实验设置，从目标与约束出发，补充与现有方案有实质差异的方法。优先复用当前空间 Skill 与成功案例，存在缺口再检索相关 GitHub Skill 或开源项目，记录真实来源、素材和环境条件。使用 propose-routes 保存完整的新提案，等待我选择，不提交生成。`);
+  const primaryLabel = allSelectedCompleted
+    ? '查看已完成成品'
+    : onExecute || onExecuteAction
+      ? (pendingSelected.length < selected.length ? '执行新增路线' : '执行所选路线')
+      : '将所选路线填入对话';
+  const primaryHint = !submitting && selected.length > 0
+    ? (allSelectedCompleted ? '⌘↵' : `${pendingSelected.length} 条 · ⌘↵`)
+    : '';
   const proposals = graph.proposals || [];
-  return <div className="lab-routes-board">
-    {proposals.length > 1 && (
+  const longOriginalPrompt = embedded && proposal.brief.originalPrompt.length > 90;
+  return <div ref={boardRef} className={`lab-routes-board${embedded ? ' is-embedded' : ''}`}>
+    {!embedded && proposals.length > 1 && (
       <nav className="lab-proposal-history" aria-label="历史路线提案回溯">
         <span className="lab-proposal-history-label"><History size={13} aria-hidden="true" />提案历史（{proposals.length}）</span>
         <div className="lab-proposal-history-list">
@@ -148,14 +198,45 @@ export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onEx
         </div>
       </nav>
     )}
-    <header className="lab-routes-brief"><div><h2>{proposal.brief.goal}</h2><p>原始灵感：{proposal.brief.originalPrompt}</p></div><button type="button" disabled={locked} onClick={explore}><GitBranch size={13} />继续探索</button>
+    <header className="lab-routes-brief">
+      <div>
+        <h2>{proposal.brief.goal}</h2>
+        <p className={`lab-routes-original-prompt${longOriginalPrompt && !promptExpanded ? ' is-clamped' : ''}`}>原始灵感：{proposal.brief.originalPrompt}</p>
+        {longOriginalPrompt && (
+          <button type="button" className="lab-routes-prompt-toggle" onClick={() => setPromptExpanded(v => !v)}>
+            {promptExpanded ? '收起灵感' : '展开全部灵感'}
+          </button>
+        )}
+      </div>
+      <div className="lab-routes-brief-actions">
+        <button type="button" disabled={locked} onClick={explore}><GitBranch size={13} />继续探索</button>
+        {!embedded && selected.length > 0 && <button type="button" className="lab-primary" disabled={locked} onClick={() => void start()} title={`${primaryLabel}（⌘↵）`}>{submitting ? <LoaderCircle size={14} className="lab-spin" /> : allSelectedCompleted ? <ArrowRight size={14} /> : <Play size={14} />}<span>{primaryLabel}</span>{primaryHint && <span className="lab-btn-hint" aria-hidden="true">{primaryHint}</span>}</button>}
+      </div>
       {(proposal.brief.assumptions.length > 0 || proposal.brief.constraints.length > 0) && <details><summary>当前理解与创作约束<ChevronDown size={12} /></summary>{proposal.brief.assumptions.length > 0 && <div><strong>当前理解</strong><ul>{proposal.brief.assumptions.map((value, index) => <li key={index}>{value}</li>)}</ul></div>}{proposal.brief.constraints.length > 0 && <div><strong>创作约束</strong><ul>{proposal.brief.constraints.map((value, index) => <li key={index}>{value}</li>)}</ul></div>}<button type="button" disabled={locked} onClick={() => onDraft(`我想调整这次路线提案的目标或约束（proposalId：${proposal.id}）。\n原始要求：${proposal.brief.originalPrompt}\n调整为：`)}>调整理解</button></details>}
     </header>
     <div className="lab-route-families">{proposal.families.map(family => {
       const routes = proposal.routes.filter(route => route.familyId === family.id);
       if (!routes.length) return null;
-      return <section className="lab-route-family" key={family.id}><header><GitBranch size={16} /><div><h3>{family.title}</h3>{family.description && <p>{family.description}</p>}</div><span>{routes.length} 条路线</span></header><div className="lab-route-options">{routes.map(route => <RouteCard key={route.id} route={route} proposal={proposal} graph={graph} selected={selected.includes(route.id)} busy={locked} limitReached={proposal.policy.maxRoutes > 1 && selected.length >= proposal.policy.maxRoutes} onToggle={() => setSelected(current => current.includes(route.id) ? current.filter(value => value !== route.id) : proposal.policy.maxRoutes === 1 ? [route.id] : current.length < proposal.policy.maxRoutes ? [...current, route.id] : current)} onDraft={onDraft} />)}</div></section>;
+      return <section className="lab-route-family" key={family.id}><header><GitBranch size={16} /><div><h3>{family.title}</h3>{family.description && <p>{family.description}</p>}</div><span>{routes.length} 条路线</span></header><div className="lab-route-options">{routes.map(route => <RouteCard key={route.id} route={route} proposal={proposal} graph={graph} selected={selected.includes(route.id)} focused={focusRouteId === route.id} busy={locked} limitReached={proposal.policy.maxRoutes > 1 && selected.length >= proposal.policy.maxRoutes} onToggle={() => setSelected(current => current.includes(route.id) ? current.filter(value => value !== route.id) : proposal.policy.maxRoutes === 1 ? [route.id] : current.length < proposal.policy.maxRoutes ? [...current, route.id] : current)} onDraft={onDraft} onExecution={onExecution} />)}</div></section>;
     })}</div>
-    <div className="lab-route-selection"><div><strong>{selected.length ? `已选 ${selected.length} 条路线` : '选择你想尝试的路线'}</strong><span>{proposal.policy.decision === 'auto' && proposal.policy.maxRoutes === 1 ? 'Native 档已默认选定一条路线；点选其他方案可切换并在画布追加对照' : `本次最多 ${proposal.policy.maxRoutes} 条 · 各自保留独立结果`}{changed && proposal.selectedRouteIds.length > 0 ? ' · 选择尚未保存' : ''}</span></div><div>{proposal.selectedRouteIds.length > 0 && <button type="button" onClick={onExecution}>查看执行画布<ArrowRight size={13} /></button>}<button type="button" className="lab-primary" disabled={locked || !selected.length} onClick={() => void start()}>{submitting ? <LoaderCircle size={14} className="lab-spin" /> : <Play size={14} />}{onExecute || onExecuteAction ? '执行所选路线' : '将所选路线填入对话'}</button></div></div>
+    <div className="lab-route-selection-dock">
+      <div className="lab-route-selection" role="region" aria-label="当前已选路线操作栏">
+        <div className="lab-route-selection-info">
+          <span className="lab-route-selection-dot" aria-hidden="true" />
+          <div className="lab-route-selection-copy">
+            <strong>{selected.length ? `已选 ${selected.length} 条路线` : '勾选上方路线开始实验'}</strong>
+            <span>{allSelectedCompleted ? '所选路线均已完成，可直接查看成品，或勾选其他未执行路线继续对比' : proposal.policy.decision === 'auto' && proposal.policy.maxRoutes === 1 ? 'Native 档已默认选定一条路线；点选其他方案可切换并在画布追加对照' : `本次最多 ${proposal.policy.maxRoutes} 条 · 各自保留独立结果`}{!allSelectedCompleted && changed && proposal.selectedRouteIds.length > 0 ? ' · 选择尚未保存' : ''}</span>
+          </div>
+        </div>
+        <div className="lab-route-selection-actions">
+          {!embedded && proposal.selectedRouteIds.length > 0 && !allSelectedCompleted && <button type="button" onClick={onExecution}>查看执行画布<ArrowRight size={13} /></button>}
+          <button type="button" className="lab-primary" disabled={locked || !selected.length} onClick={() => void start()} title={`${primaryLabel}（⌘↵）`}>
+            {submitting ? <LoaderCircle size={14} className="lab-spin" /> : allSelectedCompleted ? <ArrowRight size={14} /> : <Play size={14} />}
+            <span>{primaryLabel}</span>
+            {primaryHint && <span className="lab-btn-hint" aria-hidden="true">{primaryHint}</span>}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>;
 }

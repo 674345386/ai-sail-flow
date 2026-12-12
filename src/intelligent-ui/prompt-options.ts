@@ -63,11 +63,11 @@ chart = Chart("area", rows, "year", ["Saved", "Balance"], "currency")
 controls = Grid([Slider($monthly, 100, 3000, 100, "Monthly", "$"), Slider($years, 5, 40, 1, "Years", " yrs"), Slider($rate, 0, 12, 0.5, "Annual return", "%")], 3, 180, 4)`;
 
 const rules = [
-  "Compose the answer like an editorial page, not a generic dashboard: lead with a quiet Caption kicker (origin, season, or key context joined by \" · \"), a Title, and a short muted Text lead, then a mix of visual blocks. Use SearchImage for every place, dish, product or thing that has a look (the app finds the photo, so never say you cannot show photos). Avoid piling colored Badge pills under the title or repeating category Badges on every item—use plain Caption metadata joined by \" · \" by default, and reserve colored Badges strictly for genuine statuses (success, warning, danger). Use Card only to group forms, interactive controls, KPI summaries, or focused detail panels—not to wrap every photo.",
+  "Compose the answer like an editorial page, not a generic dashboard: lead with a quiet Caption kicker (origin, season, or key context joined by \" · \"), a Title, and a short muted Text lead, then a mix of visual blocks. Use SearchImage only for real-world documentary photos from Wikipedia/Wikimedia Commons (real places, dishes, landmarks, products)—never for anime, illustrations, fictional scenes, or ungenerated AI prompt previews. Avoid piling colored Badge pills under the title or repeating category Badges on every item—use plain Caption metadata joined by \" · \" by default, and reserve colored Badges strictly for genuine statuses (success, warning, danger). Use Card only to group forms, interactive controls, KPI summaries, or focused detail panels—not to wrap every photo.",
   "Spacing is a system with three tiers that always nest: inner (gap 1-2, 4-8px) for a title with its subtitle, metadata or line; group (gap 3-4, 12-16px) between blocks inside a Card or grid cell; section (24px) between the blocks of the page. Leave gap unset on the page's root Col and on card contents: the app applies these tiers. Set a gap only on a Row or Grid. Avoid redundant filler subheadings right below a category filter bar (put item counts cleanly beside the filter).",
   "A photo beside text is a media row: Row([Box([SearchImage(query, 1.33)]), Col([Title(..., \"md\"), Caption(\"45 min · Main\"), Text(..., \"sm\", \"muted\")], 2)], 4, \"start\"). The app sizes the photo to a third of the row (at most 200px) and top-aligns the text. Never use Buttons or loud boxed pills for static facts.",
-  "Every SearchImage query names the exact subject the user will recognise (\"flat-pack bookshelf assembly\", \"Sonoma Plaza\"), never a generic scene. If no photo would show the subject, use no image.",
-  "For photo + text collections (recipes, places, guides, lookbooks, catalogs) in a Grid, use borderless editorial tiles (Col or clickable Pressable starting with SearchImage at a consistent 1.33 aspect ratio, followed by a Row with Title \"md\" + Spacer + quiet Caption category/time, and a concise 1-2 line Text \"sm\" in \"muted\" with maxLines: 2)—never wrap every photo tile in a bordered Card with colored Badges. Example tile: tile = Col([SearchImage(item.photo, 1.33), Row([Title(item.name, \"md\"), Spacer(), Caption(item.time + \" · \" + item.category)], 2), Text(item.tip, \"sm\", \"muted\", null, false, false, false, 2)], 1). When tiles have deeper details (full recipe steps, ingredients, timer, specs), wrap each tile in Pressable(@Set($selected, item.id), $selected == item.id) and render the full interactive detail Card below or beside the grid. For non-photo Cards (KPIs, calculators, forms), keep Title \"md\" and Text \"sm\" compact and scannable.",
+  "Every SearchImage query names an exact real-world subject in Wikipedia/Wikimedia Commons (\"flat-pack bookshelf assembly\", \"Sonoma Plaza\"), never a generic scene. For prompt libraries, anime/art concepts, or text collections, omit SearchImage and use Card/Code with @CopyToClipboard, or use Image only with real generated /media/ URLs.",
+  "For real-world photo + text collections (recipes, places, travel guides, products), use borderless editorial tiles in a Grid (Col or clickable Pressable starting with SearchImage at 1.33 aspect ratio, followed by a Row with Title \"md\" + Spacer + quiet Caption category/time, and a 1-2 line Text \"sm\" in \"muted\" with maxLines: 2)—never wrap every photo tile in a bordered Card with colored Badges. Example tile: tile = Col([SearchImage(item.photo, 1.33), Row([Title(item.name, \"md\"), Spacer(), Caption(item.time + \" · \" + item.category)], 2), Text(item.tip, \"sm\", \"muted\", null, false, false, false, 2)], 1). When tiles have deeper details, wrap each tile in Pressable(@Set($selected, item.id), $selected == item.id) and render the full detail Card below or beside the grid. For non-photo Cards (prompt collections, KPIs, calculators, forms), omit SearchImage and keep Title \"md\", Text \"sm\", and copyable Code blocks compact.",
   "Answer with a working tool whenever the request involves numbers, choices, lists, steps, a game or something to explore: keep inputs and lists in $variables, compute everything shown from them with expressions and @functions, and change them with @Set. The page must work on its own, without another message.",
   "Use @ToAssistant only for what the page cannot compute: a Form's submit Button, or a new request (\"Plan another day\"). Its message is short and first person, like the user typing it (\"Help me choose a bike\"); the form values travel with it, so never repeat them in the message.",
   "$variable defaults are literals (numbers, strings, lists, objects), never expressions or @calls. Edit lists with @Append, @Remove, @RemoveAt and @Update; track selections with @Toggle and @Includes.",
@@ -83,6 +83,7 @@ const rules = [
   "To change a page from an earlier answer, keep its $variable names and start them from that answer's \"context and form values\", so what the user typed, added or ticked carries over.",
   "Read a number input for a count or amount through @Default and @Clamp with a sensible minimum, e.g. @Clamp(@Default($people, 1), 1, 50), so 0, empty or negative cannot divide by zero or zero out the page.",
   "Answer a plain knowledge or safety question with Markdown text, adding a SearchImage or a Quote only where it helps.",
+  "Always match all UI labels, control titles, placeholders, and button labels to the user's language (never leave stray English labels like \"Scene\" in a Chinese UI). Give every Select, Input, Slider, and SegmentedControl a concise, descriptive label (e.g., SegmentedControl($light, [...], false, \"光线\")) so stacked controls are immediately clear. In Button(label, action, variant, color, size, icon, disabled, block), disabled is argument 7 and block is argument 8—pass false for disabled when you want an active full-width button.",
 ];
 
 /** The chat prompt: no tools, $variables and functions. */
@@ -94,6 +95,17 @@ export const promptOptions: PromptOptions = {
     `Example 2: A composed trip answer: photos, facts, interactive route Map, linked day rows and a short form:\n\n${exampleTrip}`,
     `Example 3: Step-by-step instructions with a drawing for each step, driven by $step:\n\n${exampleSteps}`,
     `Example 4: An interactive calculator with Sliders, KPI cards and a live Chart:\n\n${exampleSimulator}`,
+  ],
+};
+
+/** Lightweight rules for compact creative OpenUI summaries (image/coding/video auto mode). */
+export const compactCreativePromptOptions: PromptOptions = {
+  bindings: false,
+  examples: [],
+  additionalRules: [
+    "Compose clean editorial summaries: lead with a quiet Caption kicker, Title, and short muted Text, then Grid/Row blocks with 1–2 inner gap, 3–4 group gap, and Card only for focused panels or tables.",
+    "Only use Image/Video with real generated /media/ URLs from this creative; never invent URLs or embed unrelated external stock photos.",
+    "Match all UI labels, titles, and button labels to the user's language.",
   ],
 };
 

@@ -1,6 +1,8 @@
 import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
-import { Activity, ArrowRight, Check, ChevronDown, ChevronRight, Code2, CornerUpRight, Film, FlaskConical, FolderOpen, GitBranch, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
+import { Activity, ArrowRight, Check, ChevronDown, ChevronRight, Code2, CornerUpRight, Film, FlaskConical, FolderOpen, GitBranch, History, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, MessagesSquare, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
+import type { SideChatSession, SideChatTarget } from '../shared/side-chat';
+import AgentSideChatPane from './AgentSideChatPane';
 import { BloubAvatar } from './bloub/BloubAvatar';
 import { BloubCustomizer } from './bloub/BloubCustomizer';
 import { DEFAULT_BLOUB_CONFIG, readStoredBloubConfig, resolveAgentBloubState, writeStoredBloubConfig, type BloubAvatarConfig } from './bloub/bloubConfig';
@@ -45,7 +47,8 @@ import { AgentSeasonalSnow, useSeasonalSnow } from './intelligent-ui/AgentSeason
 import { LaunchpadColorPlayground } from './intelligent-ui/LaunchpadColorPlayground';
 import { SandboxedHtml } from './intelligent-ui/components/html-view';
 import { AgentArtifacts, AgentArtifactIcon, AgentArtifactPreview, AgentTaskAssets, collectAgentArtifacts, type AgentArtifact } from './intelligent-ui/AgentArtifacts';
-import { useAgentWorkspaceSplit } from './intelligent-ui/useAgentWorkspaceSplit';
+import { useAgentWorkspaceSplit, type WorkspaceLayoutMode } from './intelligent-ui/useAgentWorkspaceSplit';
+import { WorkspaceLayoutMenu, readStoredWorkspaceLayout, writeStoredWorkspaceLayout } from './intelligent-ui/WorkspaceLayoutMenu';
 import { hasAgentMediaTask } from './intelligent-ui/media-task';
 import { recreateVideoDraft } from './intelligent-ui/video-artifact';
 import 'katex/dist/katex.min.css';
@@ -134,7 +137,7 @@ const EXECUTION_MODES: { id: 'turbo' | 'balanced' | 'guided' | 'native'; label: 
 
 
 
-export default function IntelligentUIAgentWorkspace({ theme, workspaceBackgroundAvailable = false, project, disabled, steerDisabled = disabled, onProjectUpdate, onActivity, liveAgent, cachedAgent, canvasStatus, connected, historyError, taskAssetsOpen: taskAssetsRequested, onOpenTaskAssets, onCloseTaskAssets, onTaskAssetCountChange, entryDraft, onEntryDraftConsumed, bloubConfig, onBloubChange, onOpenLangfuseDev, onOpenAssetLibrary, onFirstMessageSent, onLaunchpadChange }: {
+export default function IntelligentUIAgentWorkspace({ theme, workspaceBackgroundAvailable = false, project, disabled, steerDisabled = disabled, onProjectUpdate, onActivity, liveAgent, cachedAgent, canvasStatus, connected, historyError, taskAssetsOpen: taskAssetsRequested, onOpenTaskAssets, onCloseTaskAssets, onTaskAssetCountChange, entryDraft, onEntryDraftConsumed, bloubConfig, onBloubChange, onOpenLangfuseDev, onOpenAssetLibrary, onFirstMessageSent, onLaunchpadChange, onRightWorkbenchChange }: {
   theme: AgentThemeController;
   workspaceBackgroundAvailable?: boolean;
   project: Project; disabled: boolean; steerDisabled?: boolean;
@@ -150,6 +153,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   onOpenAssetLibrary?: () => void;
   onFirstMessageSent?: (projectId: string, prompt: string) => void;
   onLaunchpadChange?: (active: boolean) => void;
+  onRightWorkbenchChange?: (active: boolean) => void;
 }) {
   const [agent, setAgent] = useState<AgentState>(() => liveAgent || cachedAgent || { status: 'idle', messages: [] });
   const [historyLoaded, setHistoryLoaded] = useState(!!(liveAgent || cachedAgent));
@@ -269,6 +273,12 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const [bloubOpen, setBloubOpen] = useState(false);
   const bloubToggle = useRef<HTMLButtonElement>(null);
   const bloubPanel = useRef<HTMLDivElement>(null);
+  const workspaceLayout: WorkspaceLayoutMode = 'chat-left';
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const layoutToggle = useRef<HTMLButtonElement>(null);
+  const layoutPanel = useRef<HTMLDivElement>(null);
+  const [leftWingTab, setLeftWingTab] = useState<'preview' | 'artifacts' | 'results'>('preview');
+  const [leftWingArtifactId, setLeftWingArtifactId] = useState<string | null>(null);
   const preferenceSavingRef = useRef(false);
   const [models, setModels] = useState<AgentModelOption[]>(() => cachedAgentModels || []);
   const [selectedTab, setSelectedTab] = useState('lab');
@@ -285,7 +295,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     : fallbackCoreView;
   const [tabMenu, setTabMenu] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const split = useAgentWorkspaceSplit();
+  const split = useAgentWorkspaceSplit(workspaceLayout);
   const summaryToggle = useRef<HTMLButtonElement>(null);
   const tabMenuContainer = useRef<HTMLDivElement>(null);
   const panelHistory = useRef<{ loaded: boolean; id?: string }>({ loaded: false });
@@ -344,14 +354,22 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     try { localStorage.setItem(`sail-agent-session-mode:${project.id}`, mode); } catch { /* ignore */ }
   }, [project.id]);
   const [rightPaneOpen, setRightPaneOpen] = useState<boolean>(() => sessionMode === 'task');
+  const turnTouchedWorkbenchRef = useRef(false);
+  const initialPaneSyncedRef = useRef(false);
+  const prevRunningRef = useRef(running);
   const isLaunchpad = historyLoaded && !historyError && messages.length === 0 && !running;
-  const isSingleColumn = isLaunchpad || (sessionMode === 'chat' && !rightPaneOpen && !taskAssetsOpen);
+  const isSingleColumn = isLaunchpad || (!rightPaneOpen && !taskAssetsOpen);
   const [launchpadBaseColor, setLaunchpadBaseColor] = useState('#070708');
   const launchpadIsLight = agentContrastColor(launchpadBaseColor) === '#000000';
   useEffect(() => {
     onLaunchpadChange?.(isLaunchpad && !launchpadIsLight);
     return () => { onLaunchpadChange?.(false); };
   }, [isLaunchpad, launchpadIsLight, onLaunchpadChange]);
+  const rightWorkbenchVisible = !isSingleColumn;
+  useEffect(() => {
+    onRightWorkbenchChange?.(rightWorkbenchVisible);
+    return () => { onRightWorkbenchChange?.(false); };
+  }, [rightWorkbenchVisible, onRightWorkbenchChange]);
   useEffect(() => {
     if (!isLaunchpad) {
       document.documentElement.style.removeProperty('--launchpad-base');
@@ -539,16 +557,17 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   }, [stripMentionToken, mediaDisabled, media.attachments, project.id, onProjectUpdate]);
   const { deliverablesByMessage, imageUrlsByMessage } = useMemo(() => groupAgentDeliverables(messages, project.agentImages || [], project.generatedVideos, project.composedVideos || [], agent.experiment), [messages, project.agentImages, project.generatedVideos, project.composedVideos, agent.experiment]);
   const workHistory = useMemo(() => agentWorkHistory(messages, running), [messages, running]);
-  const artifacts = useMemo(() => collectAgentArtifacts(project, agent.messages, agent.intelligentPanel, agent.experiment), [project.assets, project.agentImages, project.generatedVideos, project.composedVideos, project.referenceSceneTable, project.productionStoryboards, project.videoProductionPlan, agent.messages, agent.intelligentPanel, agent.experiment]);
+  const artifacts = useMemo(() => collectAgentArtifacts(project, agent.messages, agent.intelligentPanel, agent.experiment, agent.orca), [project.assets, project.agentImages, project.generatedVideos, project.composedVideos, project.referenceSceneTable, project.productionStoryboards, project.videoProductionPlan, agent.messages, agent.intelligentPanel, agent.experiment, agent.orca]);
   const sceneTableArtifact = artifacts.find(artifact => artifact.kind === 'scene-table');
   const productionPlanArtifact = artifacts.find(artifact => artifact.kind === 'video-production');
-  const taskAssetCount = mediaTask ? artifacts.filter(artifact => artifact.kind !== 'ui').length : null;
+  const taskAssetCount = mediaTask ? artifacts.filter(artifact => artifact.kind !== 'ui' || artifact.format === 'html').length : null;
   useEffect(() => { onTaskAssetCountChange(project.id, taskAssetCount); }, [project.id, taskAssetCount, onTaskAssetCountChange]);
   const activeArtifact = artifacts.find(artifact => artifact.id === rightView);
   const activate = (tab: string, options?: boolean | { automatic?: boolean; pin?: boolean }) => {
     const automatic = typeof options === 'boolean' ? options : !!options?.automatic;
     const pin = typeof options === 'object' ? !!options.pin : false;
     if ((automatic && taskAssetsOpen) || (!mediaTask && isMediaTab(tab))) return;
+    if (automatic) turnTouchedWorkbenchRef.current = true;
     setRightPaneOpen(true);
     closeTaskAssets.current();
     if (isWorkspaceTab(tab)) {
@@ -638,6 +657,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
         }
       }
       if (event.key !== 'Escape') return;
+      if (layoutMenuOpen) { setLayoutMenuOpen(false); layoutToggle.current?.focus(); return; }
       if (bloubOpen) { setBloubOpen(false); bloubToggle.current?.focus(); return; }
       if (turboMenuOpen) { setTurboMenuOpen(false); turboToggleRef.current?.focus(); return; }
       if (contextMenuOpen) { setContextMenuOpen(false); contextToggleRef.current?.focus(); return; }
@@ -651,6 +671,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       if (summaryOpen) { setSummaryOpen(false); summaryToggle.current?.focus(); }
     };
     const onOutsideInteraction = (event: PointerEvent | FocusEvent) => {
+      if (layoutMenuOpen && event.target instanceof Node && !layoutPanel.current?.contains(event.target) && !layoutToggle.current?.contains(event.target)) setLayoutMenuOpen(false);
       if (bloubOpen && event.target instanceof Node && !bloubPanel.current?.contains(event.target) && !bloubToggle.current?.contains(event.target)) setBloubOpen(false);
       if (turboMenuOpen && event.target instanceof Node && !turboPickerRef.current?.contains(event.target)) setTurboMenuOpen(false);
       if (contextMenuOpen && event.target instanceof Node && !contextPickerRef.current?.contains(event.target)) setContextMenuOpen(false);
@@ -663,7 +684,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     window.addEventListener('pointerdown', onOutsideInteraction);
     window.addEventListener('focusin', onOutsideInteraction);
     return () => { window.removeEventListener('keydown', onKeyDown); window.removeEventListener('pointerdown', onOutsideInteraction); window.removeEventListener('focusin', onOutsideInteraction); };
-  }, [summaryOpen, preferencesOpen, taskAssetsOpen, modelMenu, turboMenuOpen, contextMenuOpen, bloubOpen, tabMenu, mentionOpen, slashOpen, coreTabs, rightView, openArtifactTabs, previewTabId]);
+  }, [summaryOpen, preferencesOpen, taskAssetsOpen, modelMenu, turboMenuOpen, contextMenuOpen, bloubOpen, layoutMenuOpen, tabMenu, mentionOpen, slashOpen, coreTabs, rightView, openArtifactTabs, previewTabId]);
   useEffect(() => {
     if (preferencesOpen) preferencesPanel.current?.querySelector<HTMLElement>('select:not(:disabled), button')?.focus();
   }, [preferencesOpen]);
@@ -677,7 +698,14 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     return () => { alive = false; };
   }, [project.id, modelMenu]);
   useEffect(() => {
-    if (scroll.current && nearBottom.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+    if (!nearBottom.current) return;
+    const raf = window.requestAnimationFrame(() => {
+      const el = scroll.current;
+      if (!el || !nearBottom.current) return;
+      const targetTop = Math.max(0, el.scrollHeight - el.clientHeight);
+      if (targetTop - el.scrollTop > 1) el.scrollTop = targetTop;
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [messages, agent.activity, sending]);
 
   const updateQueue = async (suffix: string, method: 'POST' | 'PATCH' | 'DELETE', body?: { prompt?: string; expectedTurnId?: string }) => {
@@ -711,7 +739,8 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const attachmentOrder = attachments.map(asset => asset.id);
     setMentionOpen(false);
     setMentionRange(null);
-    if (sessionMode === 'task') setRightPaneOpen(true);
+    if (!steering) turnTouchedWorkbenchRef.current = skillsToMount.length > 0;
+    if (skillsToMount.length > 0) setRightPaneOpen(true);
     sendingRef.current = true; setSending(true); setError(''); nearBottom.current = true;
     const createdAt = new Date().toISOString();
     setPendingUser({ id: `pending:${crypto.randomUUID()}`, role: 'user', text: prompt, createdAt, images, videos, audios, attachmentOrder, attachmentsSent: false, work: createAgentWork(createdAt), afterCount: agent.messages.length });
@@ -758,7 +787,8 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const displayText = meta.title;
     setMentionOpen(false);
     setMentionRange(null);
-    if (sessionMode === 'task') setRightPaneOpen(true);
+    turnTouchedWorkbenchRef.current = true;
+    setRightPaneOpen(true);
     sendingRef.current = true; setSending(true); setError(''); nearBottom.current = true;
     const createdAt = new Date().toISOString();
     setPendingUser({ id: `pending:${crypto.randomUUID()}`, role: 'user', text: displayText, action: meta, createdAt, attachmentsSent: false, work: createAgentWork(createdAt), afterCount: agent.messages.length });
@@ -867,6 +897,61 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     if (sceneTableArtifact && previousSceneTable.current !== sceneTableArtifact.createdAt) activate(sceneTableArtifact.id, true);
     previousSceneTable.current = sceneTableArtifact?.createdAt;
   }, [sceneTableArtifact?.id, sceneTableArtifact?.createdAt]);
+  const latestTurnHasWorkbench = useMemo(() => {
+    if (!latestUser) return false;
+    if (latestUser.action) return true;
+    if (currentPanels.length > 0 || !!published) return true;
+    const turnStart = latestUser.createdAt;
+    const exp = agent.experiment;
+    const hasExpContent = !!exp && (exp.revision > 0 || exp.nodes.length > 0 || (exp.proposals?.length ?? 0) > 0);
+    if (hasExpContent && exp.updatedAt >= turnStart) return true;
+    if (agent.orca?.codingRuns?.some(run => (run.updatedAt || run.createdAt) >= turnStart)) return true;
+    if (sceneTableArtifact?.createdAt && sceneTableArtifact.createdAt >= turnStart) return true;
+    const latestAssistantWithDeliverables = messages.some(message =>
+      message.role === 'assistant' && message.createdAt >= turnStart && (deliverablesByMessage.get(message.id)?.items.length ?? 0) > 0,
+    );
+    if (latestAssistantWithDeliverables) return true;
+    return false;
+  }, [latestUser, currentPanels.length, published, agent.experiment, agent.orca?.codingRuns, sceneTableArtifact?.createdAt, messages, deliverablesByMessage]);
+  const hasAnyHistoricalWorkbench = useMemo(() => {
+    const exp = agent.experiment;
+    return Boolean(
+      (exp && (exp.revision > 0 || exp.nodes.length > 0 || (exp.proposals?.length ?? 0) > 0))
+      || (agent.orca?.codingRuns?.length ?? 0) > 0
+      || programs.length > 0
+      || agent.intelligentPanel
+      || artifacts.length > 0,
+    );
+  }, [agent.experiment, agent.orca?.codingRuns?.length, programs.length, agent.intelligentPanel, artifacts]);
+  const historicalTopicLabel = useMemo(() => {
+    const activeProposal = agent.experiment?.proposals?.find(p => p.id === agent.experiment?.activeProposalId) || agent.experiment?.proposals?.at(-1);
+    const earlierUser = messages.filter(m => m.role === 'user' && m.id !== latestUser?.id && m.text.trim()).at(-1);
+    const raw = (rightView === 'code' ? agent.orca?.codingRuns?.at(-1)?.title : undefined)
+      || activeArtifact?.title
+      || activeProposal?.brief.originalPrompt
+      || activeProposal?.brief.goal
+      || (agent.experiment?.title && agent.experiment.title !== '创作实验台' ? agent.experiment.title : undefined)
+      || agent.orca?.codingRuns?.at(-1)?.title
+      || earlierUser?.text
+      || '';
+    const cleaned = raw.replace(/\s+/g, ' ').trim();
+    return cleaned.length > 26 ? `${cleaned.slice(0, 26)}…` : cleaned;
+  }, [agent.experiment, agent.orca?.codingRuns, rightView, activeArtifact?.title, messages, latestUser?.id]);
+  useEffect(() => {
+    if (!historyLoaded || initialPaneSyncedRef.current) return;
+    initialPaneSyncedRef.current = true;
+    if (messages.length > 0 && !running) {
+      setRightPaneOpen(latestTurnHasWorkbench);
+    }
+  }, [historyLoaded, messages.length, running, latestTurnHasWorkbench]);
+  useEffect(() => {
+    const wasRunning = prevRunningRef.current;
+    prevRunningRef.current = running;
+    if (wasRunning && !running && !sending && !turnTouchedWorkbenchRef.current && !latestTurnHasWorkbench) {
+      setRightPaneOpen(false);
+    }
+  }, [running, sending, latestTurnHasWorkbench]);
+  const showHistoricalBanner = !isLaunchpad && !isSingleColumn && !running && !sending && !!latestUser && !latestTurnHasWorkbench && hasAnyHistoricalWorkbench && rightView !== 'langfuse';
   const changeModel = async (model: string, effort?: string, keepMenuOpen = false) => {
     if (disabled || running || preferenceSavingRef.current) return;
     preferenceSavingRef.current = true; setModelSaving(true);
@@ -1016,8 +1101,274 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     };
   }, [messages, draft, media.attachments.length, mountedSkills.length, currentModel]);
   const conversationError = error || agent.error || '';
+  const sideChats = agent.sideChats || [];
+  const sideChatsRef = useRef<SideChatSession[]>(sideChats);
+  sideChatsRef.current = sideChats;
+  const [sideChatOpen, setSideChatOpen] = useState(false);
+  const [activeSideChatId, setActiveSideChatId] = useState('');
+  const [sideChatCreating, setSideChatCreating] = useState(false);
+  const [sideChatWidth, setSideChatWidth] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem('sail-side-chat-width'));
+      return Number.isFinite(raw) && raw >= 300 && raw <= 760 ? raw : 420;
+    } catch {
+      return 420;
+    }
+  });
+  const [sideChatResizing, setSideChatResizing] = useState(false);
+  useEffect(() => {
+    setActiveSideChatId(prev => {
+      if (prev && sideChats.some(item => item.id === prev)) return prev;
+      return sideChats[0]?.id || '';
+    });
+  }, [project.id, sideChats]);
+  const sideChatTargets = useMemo<SideChatTarget[]>(() => {
+    const seen = new Set<string>();
+    const list: SideChatTarget[] = [];
+    const pushTarget = (key: string, target: SideChatTarget) => {
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      list.push(target);
+    };
+    for (const node of agent.experiment?.nodes || []) {
+      if (node.status === 'failed') continue;
+      if (node.mediaType === 'image' && node.url) {
+        pushTarget(node.url, { sourceId: node.sourceId, nodeId: node.id, title: node.title || '画布图片', url: node.url, thumbnail: node.url, mediaType: 'image', sourceLabel: '画布图片' });
+      } else if (node.mediaType === 'video' && node.url) {
+        pushTarget(node.url, { sourceId: node.sourceId, nodeId: node.id, title: node.title || '画布视频', url: node.url, mediaType: 'video', sourceLabel: '画布视频' });
+      }
+    }
+    for (const item of artifacts) {
+      if (item.status === 'failed') continue;
+      if (item.kind === 'image' && item.url) {
+        pushTarget(item.url, { sourceId: item.sourceId, title: item.title || '产物图片', url: item.url, thumbnail: item.thumbnail || item.url, mediaType: 'image', sourceLabel: item.origin === 'input' ? '上传素材' : '生成图片' });
+      } else if (item.kind === 'video' && item.url) {
+        pushTarget(item.url, { sourceId: item.sourceId, title: item.title || '视频产物', url: item.url, thumbnail: item.thumbnail, mediaType: 'video', sourceLabel: item.origin === 'input' ? '上传视频' : '视频产物' });
+      }
+    }
+    for (const asset of project.assets || []) {
+      if (!asset.url) continue;
+      if (asset.kind !== 'product' && asset.kind !== 'video') continue;
+      const isVideo = asset.kind === 'video';
+      pushTarget(asset.url, { sourceId: asset.id, title: asset.name || (isVideo ? '项目视频素材' : '项目参考图'), url: asset.url, thumbnail: isVideo ? undefined : asset.url, mediaType: isVideo ? 'video' : 'image', sourceLabel: '上传素材' });
+    }
+    return list;
+  }, [agent.experiment?.nodes, artifacts, project.assets]);
+  const createSideChatSession = async (target?: SideChatTarget): Promise<SideChatSession | null> => {
+    if (sideChatCreating) return null;
+    setSideChatCreating(true);
+    setError('');
+    try {
+      const created = await api<SideChatSession>(`/api/projects/${project.id}/agent/side-chats`, {
+        method: 'POST',
+        body: JSON.stringify(target ? { target } : {}),
+      });
+      setAgent(current => ({
+        ...current,
+        sideChats: [...(current.sideChats || []).filter(item => item.id !== created.id), created],
+      }));
+      setActiveSideChatId(created.id);
+      setSideChatOpen(true);
+      return created;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '创建 Side Chat 失败，请重试。');
+      return null;
+    } finally {
+      setSideChatCreating(false);
+    }
+  };
+  const updateSideChatSession = async (chatId: string, patch: { title?: string; target?: SideChatTarget | null }) => {
+    try {
+      const updated = await api<SideChatSession>(`/api/projects/${project.id}/agent/side-chats/${encodeURIComponent(chatId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      setAgent(current => ({
+        ...current,
+        sideChats: (current.sideChats || []).map(item => item.id === chatId ? updated : item),
+      }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '更新 Side Chat 失败。');
+    }
+  };
+  const deleteSideChatSession = async (chatId: string) => {
+    try {
+      const result = await api<{ sideChats: SideChatSession[] }>(`/api/projects/${project.id}/agent/side-chats/${encodeURIComponent(chatId)}`, {
+        method: 'DELETE',
+      });
+      setAgent(current => ({ ...current, sideChats: result.sideChats }));
+      if (activeSideChatId === chatId) setActiveSideChatId(result.sideChats[0]?.id || '');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '删除 Side Chat 失败。');
+    }
+  };
+  const sendSideChatMsg = async (chatId: string, prompt: string, attachments?: { url: string; title?: string }[]) => {
+    const optimisticNow = new Date().toISOString();
+    const optimisticImages = attachments?.length
+      ? attachments.map((att, idx) => ({ id: `pending-att:${idx}`, url: att.url, prompt: att.title || '附带图片', createdAt: optimisticNow }))
+      : undefined;
+    setAgent(current => ({
+      ...current,
+      sideChats: (current.sideChats || []).map(item => item.id === chatId ? {
+        ...item,
+        status: 'running',
+        error: undefined,
+        messages: [...item.messages, { id: `pending:${crypto.randomUUID()}`, role: 'user', text: prompt || '（附带图片）', ...(optimisticImages ? { images: optimisticImages } : {}), createdAt: optimisticNow }],
+        updatedAt: optimisticNow,
+      } : item),
+    }));
+    const updated = await api<SideChatSession>(`/api/projects/${project.id}/agent/side-chats/${encodeURIComponent(chatId)}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ prompt, ...(attachments?.length ? { attachments } : {}) }),
+    });
+    setAgent(current => ({
+      ...current,
+      sideChats: (current.sideChats || []).map(item => item.id === chatId ? updated : item),
+    }));
+  };
+  const interruptSideChatMsg = async (chatId: string) => {
+    try {
+      const updated = await api<SideChatSession>(`/api/projects/${project.id}/agent/side-chats/${encodeURIComponent(chatId)}/interrupt`, {
+        method: 'POST',
+      });
+      setAgent(current => ({
+        ...current,
+        sideChats: (current.sideChats || []).map(item => item.id === chatId ? updated : item),
+      }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '停止 Side Chat 生成失败。');
+    }
+  };
+  const openSideChatForTarget = (target: SideChatTarget) => {
+    const existing = sideChatsRef.current.find(chat =>
+      (target.sourceId && chat.target?.sourceId === target.sourceId) || (target.nodeId && chat.target?.nodeId === target.nodeId),
+    );
+    if (existing) {
+      setActiveSideChatId(existing.id);
+      setSideChatOpen(true);
+      return;
+    }
+    void createSideChatSession(target);
+  };
+  const toggleSideChatPane = () => {
+    setSideChatOpen(open => {
+      const next = !open;
+      if (next && sideChatsRef.current.length > 0 && !activeSideChatId) setActiveSideChatId(sideChatsRef.current[0].id);
+      return next;
+    });
+  };
+  const startSideChatResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sideChatWidth;
+    let latestWidth = startWidth;
+    const dir = workspaceLayout === 'chat-right' ? -1 : 1;
+    setSideChatResizing(true);
+    const onMove = (moveEvent: PointerEvent) => {
+      latestWidth = Math.max(320, Math.min(760, Math.round(startWidth + (moveEvent.clientX - startX) * dir)));
+      setSideChatWidth(latestWidth);
+    };
+    const onUp = () => {
+      setSideChatResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      try { localStorage.setItem('sail-side-chat-width', String(latestWidth)); } catch { /* ignore */ }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+  const sideChatVisible = sideChatOpen && !isLaunchpad;
+  const nonUiArtifacts = artifacts.filter(artifact => artifact.kind !== 'ui');
+  const leftWingArtifact = (leftWingArtifactId ? nonUiArtifacts.find(item => item.id === leftWingArtifactId) : undefined)
+    || (activeArtifact && activeArtifact.kind !== 'ui' ? activeArtifact : undefined)
+    || nonUiArtifacts[0];
+  const showLeftWing = workspaceLayout === 'chat-center' && !isSingleColumn;
   return <section className="intelligent-agent" aria-label="Open Intelligent UI 创作工作区">
-    <div className={`iua-workspace${split.resizing ? ' is-resizing' : ''}${isLaunchpad ? ' is-launchpad' : ''}${isSingleColumn ? ' is-single-column' : ''}`} data-session-mode={sessionMode} data-chat-width={chatLayout.conversationWidth} data-launchpad-surface={isLaunchpad ? (launchpadIsLight ? 'light' : 'dark') : undefined} ref={split.workspace} style={split.style}>
+    <div className={`iua-workspace${split.resizing || sideChatResizing ? ' is-resizing' : ''}${isLaunchpad ? ' is-launchpad' : ''}${isSingleColumn ? ' is-single-column' : ''}${sideChatVisible ? ' has-side-chat' : ''}`} data-workspace-layout={workspaceLayout} data-session-mode={sessionMode} data-chat-width={chatLayout.conversationWidth} data-launchpad-surface={isLaunchpad ? (launchpadIsLight ? 'light' : 'dark') : undefined} ref={split.workspace} style={split.style}>
+      {showLeftWing && (
+        <aside className="iua-left-wing intelligent-ui-surface" {...outputRegion} aria-label="左侧工作台">
+          <header className="iua-left-wing-toolbar">
+            <div className="iua-left-wing-tabs" role="tablist" aria-label="左侧工作台视图">
+              <button type="button" role="tab" aria-selected={leftWingTab === 'preview'} className={leftWingTab === 'preview' ? 'is-active' : ''} onClick={() => setLeftWingTab('preview')}>产物预览</button>
+              <button type="button" role="tab" aria-selected={leftWingTab === 'artifacts'} className={leftWingTab === 'artifacts' ? 'is-active' : ''} onClick={() => setLeftWingTab('artifacts')}>产物列表{artifacts.length > 0 ? <span className="iua-left-wing-count">{artifacts.length}</span> : null}</button>
+              <button type="button" role="tab" aria-selected={leftWingTab === 'results'} className={leftWingTab === 'results' ? 'is-active' : ''} onClick={() => setLeftWingTab('results')}>生成结果</button>
+            </div>
+            {leftWingTab === 'preview' && leftWingArtifact && (
+              <button type="button" className="iua-left-wing-jump" title="在右侧主工作台打开" onClick={() => openArtifact(leftWingArtifact, true)}>右侧打开</button>
+            )}
+          </header>
+          <div className="iua-left-wing-body">
+            {leftWingTab === 'preview' && (
+              leftWingArtifact ? (
+                <div className="iua-left-wing-preview-wrap">
+                  {nonUiArtifacts.length > 1 && (
+                    <div className="iua-left-wing-strip" role="list" aria-label="快速切换产物">
+                      {nonUiArtifacts.slice(0, 12).map(item => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`iua-left-wing-pill${leftWingArtifact.id === item.id ? ' is-active' : ''}`}
+                          title={item.title}
+                          onClick={() => setLeftWingArtifactId(item.id)}
+                        >
+                          <AgentArtifactIcon kind={item.kind} />
+                          <span>{item.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="iua-left-wing-stage">
+                    <AgentArtifactPreview
+                      key={`left-${leftWingArtifact.id}`}
+                      artifact={leftWingArtifact}
+                      projectId={project.id}
+                      onOpen={activate}
+                      onLoadVideo={loadVideoDetails}
+                      disabled={disabled || running}
+                      onRecreate={video => { setDraft(current => [current.trim(), recreateVideoDraft(video)].filter(Boolean).join('\n\n')); composerText.current?.focus({ preventScroll: true }); }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="iua-left-wing-empty">
+                  <p>当前暂无图片、视频或文档产物</p>
+                  <small>生成产物后会自动在此侧预览，也可切换到「生成结果」实时查看组件界面。</small>
+                  {shownPanels.length > 0 && <button type="button" className="iua-left-wing-empty-btn" onClick={() => setLeftWingTab('results')}>查看生成结果</button>}
+                </div>
+              )
+            )}
+            {leftWingTab === 'artifacts' && (
+              <AgentArtifacts
+                artifacts={artifacts}
+                activeId={leftWingArtifact?.id || rightView}
+                onOpen={(artifact, pin) => {
+                  if (pin || artifact.kind === 'ui') {
+                    openArtifact(artifact, true);
+                  } else {
+                    setLeftWingArtifactId(artifact.id);
+                    setLeftWingTab('preview');
+                  }
+                }}
+                onClose={() => setLeftWingTab('preview')}
+              />
+            )}
+            {leftWingTab === 'results' && (
+              <div className="iua-generated">
+                {shownPanels.length ? shownPanels.map(panel => {
+                  const streaming = agent.status === 'running' && currentPanels.some(current => current.id === panel.id);
+                  const singleHtmlFill = shownPanels.length === 1 && panel.format === 'html';
+                  return <section className="iua-generated-panel" data-format={panel.format} data-fill={singleHtmlFill ? 'true' : undefined} key={`left-${panel.id}`} aria-label={panel.format === 'html' ? htmlPageTitle(panel.source) : '组件界面'}><PanelBoundary>
+                    {panel.format === 'html' ? panel.complete
+                      ? <SandboxedHtml html={panel.source} title={htmlPageTitle(panel.source)} streaming={streaming} fill={singleHtmlFill} />
+                      : <p className="iua-message-note" role="status">{streaming ? '正在生成 HTML 页面…' : 'HTML 页面尚未生成完整，请让 Agent 继续完成。'}</p>
+                      : <Renderer response={quoteOpenUIObjectKeys(panel.source)} library={activeUiKit.library} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
+                  </PanelBoundary></section>;
+                }) : <p className="iua-empty">{running ? '正在准备回答，生成结果会显示在这里。' : '组件界面、HTML 页面和混合结果会显示在这里。'}</p>}
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
       <div className="iua-conversation intelligent-ui-surface" {...(isLaunchpad ? { style: { '--launchpad-base': launchpadBaseColor } as CSSProperties } : chatRegion)} data-composer-background={isLaunchpad ? undefined : composerRegion['data-region-background']} ref={split.conversation} id="iua-conversation">
         <div className="iua-chat-backdrop" aria-hidden="true" />
         {isLaunchpad && <LaunchpadColorPlayground onBaseColorChange={setLaunchpadBaseColor} />}
@@ -1036,21 +1387,36 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               label={`${sessionMode === 'chat' && !mediaTask ? 'AI 助手' : '创作 Agent'}：${bloubStatus.label}`}
             />
             <div className="iua-agent-presence-title">
-              <strong>{sessionMode === 'chat' && !mediaTask ? 'AI 助手' : 'Agent'}</strong>
               <span className={`iua-bloub-pill is-${bloubStatus.tone}`}>{bloubStatus.label}</span>
             </div>
           </div>
           <div className="iua-agent-presence-actions">
             {!isLaunchpad && <button
               type="button"
+              className={`iua-pane-toggle-btn iua-side-chat-header-btn${sideChatVisible ? ' is-active' : ''}`}
+              aria-pressed={sideChatVisible}
+              title={sideChatVisible ? '收起 Side Chat' : '打开 Side Chat（并行探索，不打断主线）'}
+              onClick={() => {
+                if (!sideChatOpen && sideChats.length === 0) {
+                  setSideChatOpen(true);
+                } else {
+                  toggleSideChatPane();
+                }
+              }}
+            >
+              <MessagesSquare size={14} aria-hidden="true" />
+              <span>Side Chat</span>
+              {sideChats.length > 0 && <em className="iua-side-chat-badge">{sideChats.length}</em>}
+            </button>}
+            {!isLaunchpad && <button
+              type="button"
               className="iua-pane-toggle-btn"
               aria-pressed={!isSingleColumn}
-              title={isSingleColumn ? '展开右侧工作台' : '切回单栏专注对话'}
+              title={isSingleColumn ? (hasAnyHistoricalWorkbench && !latestTurnHasWorkbench ? '查看本会话的历史工作台产出' : '展开工作台') : '切回单栏专注对话'}
               onClick={() => {
                 if (isSingleColumn) {
                   setRightPaneOpen(true);
                 } else {
-                  setSessionMode('chat');
                   setRightPaneOpen(false);
                   closeTaskAssets.current();
                 }
@@ -1066,7 +1432,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               aria-expanded={bloubOpen}
               aria-label="自定义 Bloub 头像"
               title="自定义形状、颜色与默认神态"
-              onClick={() => { setBloubOpen(open => !open); setPreferencesOpen(false); setModelMenu(false); }}
+              onClick={() => { setBloubOpen(open => !open); setLayoutMenuOpen(false); setPreferencesOpen(false); setModelMenu(false); }}
             >
               <Sparkles size={14} aria-hidden="true" />
               <span>形象</span>
@@ -1115,8 +1481,10 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             <p className="iua-message-note">更早的创作产物</p>
             {renderDeliverables(deliverablesByMessage.get(UNASSIGNED_MEDIA))}
           </div>}
-          {messages.map(message => {
+          {messages.map((message, index) => {
             const deliverables = deliverablesByMessage.get(message.id);
+            const priorAssistantText = index > 0 && messages[index - 1]?.role === 'assistant' ? messages[index - 1].text.slice(-500) : undefined;
+            const nextAssistantText = messages[index + 1]?.role === 'assistant' ? messages[index + 1].text : undefined;
             const actionMeta = message.role === 'user' ? (message.action || legacyActionMeta(message.text)) : undefined;
             const actionDetail = actionMeta && message.text.trim() && message.text.trim() !== actionMeta.title ? message.text.trim() : '';
             return <Fragment key={message.id}><article className={`iua-message iua-message-${message.role}`}>
@@ -1145,7 +1513,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                 {renderDeliverables(deliverables, message)}
                 <AgentMessageAttachments message={message} />
               </>}
-            </article>{message.role === 'user' && <AgentWorkSummary work={workHistory.get(message.id)!} />}</Fragment>;
+            </article>{message.role === 'user' && <AgentWorkSummary work={workHistory.get(message.id)!} userPrompt={message.text} priorContext={priorAssistantText} streamingReplyText={nextAssistantText} />}</Fragment>;
           })}
           {conversationError && <p className="iua-error" role="alert">{conversationError}</p>}
         </div>
@@ -1209,7 +1577,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                 <div className="iua-v2-toolbar">
                   <div className="iua-v2-toolbar-left">
                     <button type="button" className="iua-v2-icon-btn" aria-label={media.working ? '正在处理附件' : '添加视频、图片或音频'} title="添加视频、图片或音频，也可拖入或粘贴" disabled={mediaDisabled} onClick={() => mediaInput.current?.click()}>{media.working ? <LoaderCircle size={17} className="spin" /> : <Plus size={18} strokeWidth={1.75} />}</button>
-                    <div ref={modelPicker} style={{ minWidth: 0, display: 'inline-flex' }}>
+                    <div ref={modelPicker} style={{ minWidth: 0, maxWidth: '100%', display: 'inline-flex' }}>
                       <button
                         type="button"
                         ref={modelToggle}
@@ -1435,7 +1803,50 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             <p className="iua-preferences-description" style={{ marginTop: 10 }}>UI 组件套系：<strong>{activeUiKit.defaultCatalog === 'shadcn' ? 'shadcn/ui' : activeUiKit.defaultCatalog === 'native' ? '原生 OpenUI' : 'Open Intelligent UI'}</strong>{activeUiKit.overrideCount > 0 ? `（含 ${activeUiKit.overrideCount} 项细项覆盖）` : ''} · <a href={routePath({ kind: 'components', creativeId: project.id })} onClick={openComponentLibrary}>打开组件配置中心</a></p>
         </div>}
       </div>
-      <div className="iua-resizer intelligent-ui-surface" data-theme={chatRegion['data-theme']} data-region-background={chatRegion['data-region-background']} style={chatRegion.style} role="separator" aria-label="调整对话与工作区宽度" aria-orientation="vertical" aria-controls="iua-conversation" aria-valuemin={split.bounds.minimum} aria-valuemax={split.bounds.maximum} aria-valuenow={split.bounds.width} aria-valuetext={`对话区宽度 ${split.bounds.width} 像素`} title="左右拖拽调整宽度，双击恢复默认" tabIndex={0} {...split.separator} />
+      <div className="iua-resizer intelligent-ui-surface" data-theme={chatRegion['data-theme']} data-region-background={chatRegion['data-region-background']} style={chatRegion.style} role="separator" aria-label="调整主对话与右侧宽度" aria-orientation="vertical" aria-controls="iua-conversation" aria-valuemin={split.bounds.minimum} aria-valuemax={split.bounds.maximum} aria-valuenow={split.bounds.width} aria-valuetext={`对话区宽度 ${split.bounds.width} 像素`} title="左右拖拽调整宽度，双击恢复默认" tabIndex={0} {...split.separator} />
+      {sideChatVisible && (
+        <>
+          <AgentSideChatPane
+            projectId={project.id}
+            sideChats={sideChats}
+            activeId={activeSideChatId}
+            creating={sideChatCreating}
+            disabled={disabled || !historyLoaded}
+            targetCandidates={sideChatTargets}
+            chatRegion={chatRegion}
+            composerRegion={composerRegion}
+            currentModel={currentModel}
+            currentModelLabel={currentModelLabel}
+            currentEffort={currentEffort}
+            orchestratorEnabled={orchestratorEnabled}
+            widthStyle={isSingleColumn ? undefined : { '--iua-side-chat-width': `${sideChatWidth}px` } as CSSProperties}
+            onProjectUpdate={onProjectUpdate}
+            onOpenAssetLibrary={onOpenAssetLibrary}
+            onSelect={setActiveSideChatId}
+            onCreate={createSideChatSession}
+            onUpdate={(id, patch) => { void updateSideChatSession(id, patch); }}
+            onDelete={id => { void deleteSideChatSession(id); }}
+            onSend={sendSideChatMsg}
+            onInterrupt={id => { void interruptSideChatMsg(id); }}
+            onClose={() => setSideChatOpen(false)}
+          />
+          {!isSingleColumn && (
+            <div
+              className="iua-side-chat-resizer intelligent-ui-surface"
+              data-theme={chatRegion['data-theme']}
+              role="separator"
+              aria-label="调整 Side Chat 宽度"
+              aria-orientation="vertical"
+              title="左右拖拽调整 Side Chat 宽度，双击恢复默认"
+              onPointerDown={startSideChatResize}
+              onDoubleClick={() => {
+                setSideChatWidth(420);
+                try { localStorage.setItem('sail-side-chat-width', '420'); } catch { /* ignore */ }
+              }}
+            />
+          )}
+        </>
+      )}
       <div className="iua-output intelligent-ui-surface" {...outputRegion} ref={output}>
         <header className="iua-output-toolbar"><button type="button" className="iua-icon-button iua-summary-toggle" ref={summaryToggle} title="产物列表" aria-label={summaryOpen ? '收起产物' : '展开产物'} aria-expanded={!taskAssetsOpen && summaryOpen} aria-controls="iua-artifact-summary" onClick={() => { closeTaskAssets.current(); setSummaryOpen(open => !open); }}><ListFilter size={16} aria-hidden="true" /></button>
           <div className="iua-workspace-views" role="group" aria-label="核心工作区视图">{coreTabs.map((tab, index) => {
@@ -1449,7 +1860,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             const title = artifact?.title || '产物';
             const isPreview = previewTabId === tab;
             const active = !taskAssetsOpen && rightView === tab;
-            return <div className={`${active ? 'active' : ''}${isPreview ? ' is-preview' : ''}`} key={tab}><button type="button" className="iua-tab-title" aria-pressed={active} title={isPreview ? `${title}（预览标签 · 双击或点图钉固定）` : title} onClick={() => activate(tab)} onDoubleClick={() => pinTab(tab)}>{artifact && <AgentArtifactIcon kind={artifact.kind} />}<span>{title}</span></button>{isPreview && <button type="button" className="iua-tab-pin" aria-label={`固定${title}`} title="固定标签（不再被下次预览替换）" onClick={() => pinTab(tab)}><Pin size={12} aria-hidden="true" /></button>}<button type="button" className="iua-tab-close" aria-label={`关闭${title}`} title="关闭标签 (Alt+W)" onClick={() => closeTab(tab)}><X size={14} /></button></div>;
+            return <div className={`${active ? 'active' : ''}${isPreview ? ' is-preview' : ''}`} key={tab}><button type="button" className="iua-tab-title" aria-pressed={active} title={isPreview ? `${title}（预览标签 · 双击或点图钉固定）` : title} onClick={() => activate(tab)} onDoubleClick={() => pinTab(tab)}>{artifact && <AgentArtifactIcon kind={artifact.kind} format={artifact.format} />}<span>{title}</span></button>{isPreview && <button type="button" className="iua-tab-pin" aria-label={`固定${title}`} title="固定标签（不再被下次预览替换）" onClick={() => pinTab(tab)}><Pin size={12} aria-hidden="true" /></button>}<button type="button" className="iua-tab-close" aria-label={`关闭${title}`} title="关闭标签 (Alt+W)" onClick={() => closeTab(tab)}><X size={14} /></button></div>;
           })}</nav>
           <div className="iua-tab-actions" ref={tabMenuContainer}>
             {openArtifactTabs.length > 0 && <button type="button" className="iua-icon-button iua-tabs-clear" aria-label="关闭所有产物标签" title={`关闭所有产物标签 (${openArtifactTabs.length})`} onClick={closeAllArtifactTabs}><ListX size={15} aria-hidden="true" /></button>}
@@ -1466,12 +1877,21 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             </div>
           </div>
         </header>
+        {showHistoricalBanner && (
+          <div className="iua-historical-banner" role="status">
+            <span className="iua-historical-banner-copy">
+              <History size={13} aria-hidden="true" />
+              <span>当前展示的是更早轮次的产出{historicalTopicLabel ? `（${historicalTopicLabel}）` : ''}，与本轮对话无关</span>
+            </span>
+            <button type="button" className="iua-historical-banner-btn" onClick={() => { setRightPaneOpen(false); closeTaskAssets.current(); }}>切回单栏</button>
+          </div>
+        )}
         {mediaTask && <div className="iua-task-assets-panel" id="iua-task-assets" ref={taskAssetsPanel} hidden={!taskAssetsOpen} tabIndex={-1} role="region" aria-label="当前任务素材"><AgentTaskAssets artifacts={artifacts} active={taskAssetsOpen} onOpen={openArtifact} onClose={onCloseTaskAssets} /></div>}
         <div className="iua-output-body" hidden={taskAssetsOpen}>
           {summaryOpen && <AgentArtifacts artifacts={artifacts} activeId={rightView} onOpen={openArtifact} onClose={closeSummary} />}
           <div className="iua-panels">
-            <div className="iua-experiment-tab" hidden={rightView !== 'lab'}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onExecuteAction={(action, meta) => { void sendAction(action, meta); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} canvasStatus={canvasStatus} /></div>
-            <div className="iua-code-lab-tab" hidden={rightView !== 'code'}><OrcaCodeLabPanel key={project.id} projectId={project.id} orca={agent.orca} modelOptions={modelOptions} currentModel={currentModel} currentEffort={currentEffort} disabled={disabled || running || !historyLoaded} active={rightView === 'code' && !taskAssetsOpen} onOrcaChange={orca => setAgent(current => ({ ...current, orca }))} onDraft={text => { setDraft(text); composerText.current?.focus({ preventScroll: true }); }} onSendPrompt={text => { void send(text, false); }} /></div>
+            <div className="iua-experiment-tab" hidden={rightView !== 'lab'}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onExecuteAction={(action, meta) => { void sendAction(action, meta); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} canvasStatus={canvasStatus} sideChats={sideChats} sideChatOpen={sideChatVisible} sideChatCreating={sideChatCreating} onToggleSideChat={toggleSideChatPane} onCreateSideChat={target => { void createSideChatSession(target); }} onOpenSideChatForTarget={openSideChatForTarget} /></div>
+            <div className="iua-code-lab-tab" hidden={rightView !== 'code'}><OrcaCodeLabPanel key={project.id} projectId={project.id} defaultTitle={project.title} defaultPrompt={[...agent.messages].reverse().find(m => m.role === 'user' && m.text.trim())?.text || ''} orca={agent.orca} modelOptions={modelOptions} currentModel={currentModel} currentEffort={currentEffort} disabled={disabled || running || !historyLoaded} active={rightView === 'code' && !taskAssetsOpen} onOrcaChange={orca => setAgent(current => ({ ...current, orca }))} onDraft={text => { setDraft(text); composerText.current?.focus({ preventScroll: true }); }} onSendPrompt={text => { void send(text, false); }} /></div>
             {mediaTask && <div className="iua-skill-assets-tab" hidden={rightView !== 'assets'}><SkillAssetCenter key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onContinue={() => { activate('lab'); composerText.current?.focus({ preventScroll: true }); }} disabled={disabled || running || !historyLoaded} active={rightView === 'assets' && !taskAssetsOpen} /></div>}
             {rightView === 'langfuse' && <div className="iua-langfuse-tab"><LangfuseUserPanel key={project.id} projectId={project.id} agentRunning={running} onOpenDevConsole={() => onOpenLangfuseDev?.()} inline /></div>}
             <div className="iua-generated" hidden={rightView !== 'ui' && activeArtifact?.kind !== 'ui'} onClick={event => {

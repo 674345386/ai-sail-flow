@@ -171,16 +171,19 @@ export function applyExperimentPlanning(graph: ExperimentGraph, operation: Plann
 export function assertExperimentRouteExecution(graph: ExperimentGraph, stepId?: string, tool?: string, requireProposal = false) {
   const policy = normalizeExperimentPolicy(graph.policy);
   if (!policy.enabled) return;
-  const proposal = activeExperimentProposal(graph);
-  if (!proposal) {
+  const activeProposal = activeExperimentProposal(graph);
+  if (!activeProposal) {
     if (policy.decision === 'choose') throw new ExperimentPlanningError('当前处于科学探索模式，请先让 Agent 提出路线并在实验台选择后再执行（或关闭科学探索以快速直出）。');
     if (requireProposal) throw new ExperimentPlanningError('请先使用 update_experiment（op: "propose-routes"）提出 2–3 条差异化候选路线（轻度探索会自动选定推荐路线并生成执行步骤），再携带返回的 stepId 执行生成。');
     return;
   }
   const step = graph.nodes.find(node => node.id === stepId && node.kind === 'step');
-  const plan = graph.plans?.find(item => item.id === step?.planId && item.proposalId === proposal.id);
+  const plan = graph.plans?.find(item => item.id === step?.planId);
+  // Allow user-authored manual canvas DAG nodes (no proposalId) to execute directly with their wired inputs.
+  if (step && (!plan || !plan.proposalId)) return;
+  const proposal = (plan?.proposalId ? graph.proposals?.find(item => item.id === plan.proposalId) : undefined) || activeProposal;
   const route = proposal.routes.find(item => item.id === plan?.routeId);
-  if (!step || !plan || !route || !proposal.selectedRouteIds.includes(route.id)) throw new ExperimentPlanningError('这一步不在当前选定路线中，请先在实验台选择路线。');
+  if (!step || !plan || !route || !proposal.selectedRouteIds.includes(route.id)) throw new ExperimentPlanningError('这一步不在已选定路线中，请先在实验台选择路线。');
   if (route.readiness !== 'ready') throw new ExperimentPlanningError('这条路线的执行条件尚未补齐。');
   if (tool) {
     const expected = step.routeStepIndex === undefined ? undefined : route.steps[step.routeStepIndex]?.tool;
@@ -193,6 +196,11 @@ export const agentTurnActionSchema = z.discriminatedUnion('type', [
     type: z.literal('execute-routes'),
     proposalId: id,
     routeIds: z.array(id).min(1).max(6),
+  }),
+  z.object({
+    type: z.literal('execute-step'),
+    stepId: id,
+    retry: z.boolean().optional(),
   }),
 ]);
 export type AgentTurnAction = z.infer<typeof agentTurnActionSchema>;
@@ -226,6 +234,45 @@ export function resolveExecuteRoutesAction(graph: ExperimentGraph | undefined, p
     },
     displayText: title,
     modelDelta: `[STATE_EVENT: execute-routes]\nproposalId: ${proposal.id}\ngoal: ${proposal.brief.goal}\nselectedRoutes:\n${routeLines.join('\n')}`,
+  };
+}
+
+export function resolveExecuteStepAction(graph: ExperimentGraph | undefined, stepId: string, retry = false) {
+  const step = graph?.nodes.find(node => node.id === stepId && node.kind === 'step');
+  if (!step) throw new ExperimentPlanningError('找不到对应的执行步骤，请刷新实验台后重试。');
+  const plan = graph?.plans?.find(item => item.id === step.planId);
+  const proposal = plan?.proposalId ? graph?.proposals?.find(item => item.id === plan.proposalId) : activeExperimentProposal(graph);
+  const route = proposal?.routes.find(item => item.id === plan?.routeId);
+  const method = step.methods?.find(item => item.id === step.activeMethodId) || step.methods?.[0];
+  const title = `${retry ? '仅重试节点' : '仅执行节点'}：${step.title}`;
+  const summary = method?.model || step.method || route?.title || step.id;
+  const lines = [
+    `[STATE_EVENT: execute-step]`,
+    `mode: ${retry ? 'retry-single-node' : 'execute-single-node'}`,
+    `stepId: ${step.id}`,
+    `stepTitle: ${step.title}`,
+    ...(plan ? [`planId: ${plan.id}`] : []),
+    ...(proposal ? [`proposalId: ${proposal.id}`] : []),
+    ...(route ? [`routeId: ${route.id} (${route.title})`] : []),
+    ...(method ? [`methodId: ${method.id}`, `model: ${method.model}`] : []),
+    ...(typeof method?.parameters?.firstFrameId === 'string' && method.parameters.firstFrameId ? [`firstFrameId: ${method.parameters.firstFrameId}`] : []),
+    ...(typeof method?.parameters?.lastFrameId === 'string' && method.parameters.lastFrameId ? [`lastFrameId: ${method.parameters.lastFrameId}`] : []),
+    ...(method?.referenceIds.length ? [`referenceIds: ${method.referenceIds.join(', ')}`] : []),
+    ...(method?.parameters ? [`parameters: ${JSON.stringify(method.parameters)}`] : []),
+    ...(method?.prompt || step.prompt ? [`prompt: ${method?.prompt || step.prompt}`] : []),
+    `constraint: Execute ONLY this single stepId using its saved method, wired firstFrameId/lastFrameId/referenceIds, and parameters. Do NOT call propose-routes, do NOT create a new proposal round, and do NOT re-execute sibling routes or already-completed steps.`,
+  ];
+  return {
+    action: {
+      kind: 'execute-step' as const,
+      title,
+      summary,
+      proposalId: proposal?.id,
+      routeIds: route ? [route.id] : undefined,
+      stepId: step.id,
+    },
+    displayText: title,
+    modelDelta: lines.join('\n'),
   };
 }
 

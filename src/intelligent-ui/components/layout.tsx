@@ -104,12 +104,15 @@ export const Grid = defineComponent({
     const columns = Math.min(12, Math.max(1, Math.round(props.columns ?? 2)));
     const gap = space(props.gap) ?? "12px";
     // At most `columns` columns, each at least minChildWidth wide.
-    const min = props.minChildWidth ? `max(${Math.max(0, props.minChildWidth)}px, (100% - ${columns - 1} * ${gap}) / ${columns})` : null;
+    // Reference --iui-grid-col-gap so CSS overrides (e.g. editorial image grids) stay synchronized with track sizing.
+    const min = props.minChildWidth
+      ? `max(${Math.max(0, props.minChildWidth)}px, calc((100% - ${columns - 1} * var(--iui-grid-col-gap, ${gap}) - 1px) / ${columns}))`
+      : null;
     return (
       <div
         className="iui-grid"
         style={{
-          gap,
+          ["--iui-grid-base-gap" as string]: gap,
           gridTemplateColumns: min ? `repeat(auto-fill, minmax(min(100%, ${min}), 1fr))` : `repeat(${columns}, minmax(0, 1fr))`,
         }}
       >

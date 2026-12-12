@@ -9,7 +9,8 @@ import { promptMediaKind, validatePromptMedia } from '../shared/prompt-media';
 export { promptMediaAccept } from '../shared/prompt-media';
 export { AgentMessageAttachments } from './AgentMessageAttachments';
 
-type PendingMedia = { id: string; name: string; kind: Asset['kind']; url: string; thumbnail?: string };
+export type PromptMediaItem = { id: string; name: string; kind: Asset['kind']; url: string; thumbnail?: string };
+type PendingMedia = PromptMediaItem;
 
 function fileKind(file: File): Asset['kind'] | null {
   const kind = promptMediaKind(file);
@@ -93,7 +94,7 @@ export function useAgentPromptMedia({ project, messages, disabled, onProjectUpda
 }
 
 export function AgentPromptMedia({ assets, pending, disabled, onRemove }: {
-  assets: Asset[]; pending: PendingMedia[]; disabled: boolean; onRemove: (id: string) => void;
+  assets: PromptMediaItem[]; pending: PendingMedia[]; disabled: boolean; onRemove: (id: string) => void;
 }) {
   const [preview, setPreview] = useState<{ id: string; position: CSSProperties; imageStyle: CSSProperties } | null>(null);
   const items = [...assets, ...pending];

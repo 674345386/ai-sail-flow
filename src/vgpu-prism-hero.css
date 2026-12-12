@@ -81,3 +81,5 @@
   .vgpu-prism-poster { top: 48%; left: -60%; right: -6%; }
 }
 @media (prefers-reduced-motion: reduce) { .vgpu-prism-poster { transition: none; } }
+.lp-prism-hero .lp-cta-row { justify-content: flex-start; margin-top: 6px; margin-left: -6px; }
+.lp-prism-hero .lp-start-btn:disabled > [data-uic-layer] { visibility: hidden; }

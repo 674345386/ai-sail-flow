@@ -4,7 +4,7 @@ import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis,
 import type { ProjectSummary, WorkspaceProject } from '../shared/domain';
 import { agentActivityTime, type AgentActivities, type AgentActivity } from '../shared/agent-activity';
 
-const RECENT_LIMIT = 3;
+const RECENT_LIMIT = 8;
 const MORE_LIST_LIMIT = 20;
 const pinsKey = (projectId: string) => `sop-creative-pins:${projectId}`;
 

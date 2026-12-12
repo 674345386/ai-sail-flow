@@ -81,6 +81,23 @@ export const componentOnlyLibrary = createLibrary({
   componentGroups: baseComponentGroups.map(group => ({ ...group, components: group.components.filter(name => name !== 'HtmlView') })),
 });
 
+const COMPACT_CREATIVE_COMPONENT_NAMES = new Set([
+  "Col", "Row", "Box", "Grid", "Card", "Divider", "Spacer",
+  "Title", "Text", "Caption", "Label", "Badge", "Link", "List", "ListItem", "Markdown", "Quote", "Code",
+  "Button", "Image", "Video", "Icon", "Table",
+]);
+
+// Lightweight subset for creative modal auto-presentations (image/coding/video) when full interactive widgets aren't needed.
+export const compactCreativeLibrary = createLibrary({
+  root: "Col",
+  components: baseComponents.filter(component => COMPACT_CREATIVE_COMPONENT_NAMES.has(component.name)),
+  functions: [],
+  actions,
+  componentGroups: baseComponentGroups
+    .map(group => ({ ...group, components: group.components.filter(name => COMPACT_CREATIVE_COMPONENT_NAMES.has(name)) }))
+    .filter(group => group.components.length > 0),
+});
+
 // The OpenUI lexer accepts localized object keys as strings, but drops their
 // non-ASCII characters in bare identifiers. Keep strings and comments intact,
 // including unfinished strings in a streaming response.

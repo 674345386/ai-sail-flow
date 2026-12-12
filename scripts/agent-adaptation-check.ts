@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_ADAPTATIONS, normalizeAgentAdaptation } from '../shared/agent-adaptation';
+import { AGENT_ADAPTATIONS, DEFAULT_AGENT_ADAPTATION, normalizeAgentAdaptation } from '../shared/agent-adaptation';
 import { agentInstructionsFor } from '../server/creative-agent-instructions';
 import { AGENT_PRESENTATIONS, normalizeAgentPresentation } from '../shared/agent-presentation';
 
@@ -39,12 +39,12 @@ try {
   const id = 'adaptation-check';
   const otherId = 'other-creative';
   const state = getAgentState(id);
-  assert.equal(state.adaptation, 0);
+  assert.equal(state.adaptation, DEFAULT_AGENT_ADAPTATION);
   assert.equal(state.presentation, 'auto');
   assert.equal(normalizeAgentPresentation('invalid'), 'auto');
   assert.throws(() => setAgentPresentation(id, 'invalid' as never));
-  assert.equal(normalizeAgentAdaptation('3'), 0);
-  assert.equal(normalizeAgentAdaptation(7), 0);
+  assert.equal(normalizeAgentAdaptation('3'), DEFAULT_AGENT_ADAPTATION);
+  assert.equal(normalizeAgentAdaptation(7), DEFAULT_AGENT_ADAPTATION);
   assert.throws(() => setAgentAdaptation(id, 4 as never));
   const versions = new Set<string>();
   let previousThread: string | undefined;
@@ -61,7 +61,7 @@ try {
     setAgentAdaptation(id, option.value);
     setAgentPresentation(id, presentation.value);
     assert.equal(state.adaptation, option.value, 'presentation must not change adaptation');
-    assert.equal(getAgentState(otherId).adaptation, 0, 'creative preferences must remain isolated');
+    assert.equal(getAgentState(otherId).adaptation, DEFAULT_AGENT_ADAPTATION, 'creative preferences must remain isolated');
     assert.equal(getAgentState(otherId).presentation, 'auto');
     const saved = JSON.parse(await readFile(path.join(temp, 'agent-sessions', `${id}.json`), 'utf8'));
     assert.equal(saved.adaptation, option.value);

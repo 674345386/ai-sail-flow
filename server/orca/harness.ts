@@ -1,4 +1,5 @@
 import { AGENT_HARNESS_LABELS, type AgentHarnessId, type OrcaHarnessDescriptor } from '../../shared/orca';
+import type { OrcaPlatformMcpConfig } from './mcp-config';
 
 export type OrcaHarnessEvent =
   | { type: 'turn.started'; turnId: string }
@@ -16,6 +17,9 @@ export interface OrcaHarnessTurnRequest {
   effort?: string;
   prompt: string;
   systemInstructions?: string;
+  mountMcp?: boolean;
+  mcpServer?: OrcaPlatformMcpConfig;
+  timeoutMs?: number;
   onEvent?: (event: OrcaHarnessEvent) => void;
 }
 
@@ -24,6 +28,7 @@ export interface OrcaHarnessTurnResult {
   text: string;
   error?: string;
   durationMs: number;
+  mcpMounted?: boolean;
 }
 
 export interface AgentHarnessAdapter {
@@ -59,11 +64,11 @@ registry.set(
 );
 registry.set(
   'antigravity-sdk',
-  createPlannedStubAdapter('antigravity-sdk', '横向扩展槽：接入 Antigravity Agent SDK，支持多模态与工程闭环。'),
+  createPlannedStubAdapter('antigravity-sdk', '横向扩展槽：接入 Antigravity Agent SDK（Python sidecar），共享同一套 platform_tools MCP。'),
 );
 registry.set(
   'deepseek-harness',
-  createPlannedStubAdapter('deepseek-harness', '横向扩展槽：接入独立 DeepSeek 原生 Agent Harness。'),
+  createPlannedStubAdapter('deepseek-harness', '横向扩展槽：接入独立 DeepSeek 原生 Agent Harness，共享同一套 platform_tools MCP。'),
 );
 
 export function registerHarnessAdapter(adapter: AgentHarnessAdapter): void {

@@ -2,6 +2,7 @@ import type { Project } from '../shared/domain';
 import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
 import { activeExperimentProposal, routeReadinessLabels, type ExperimentProposal } from '../shared/experiment-planning';
 import type { WorkbenchSource } from './ExperimentPlans';
+import { pruneSupersededFailedArtifacts, pruneSupersededFailedRuns } from './experiment-status';
 
 export type BracketStage = 'prompt' | 'proposal' | 'execution' | 'output';
 
@@ -70,6 +71,7 @@ export type BracketNodeData = {
   onSelect?: () => void;
   onPreview?: () => void;
   onPreviewMedia?: (media: BracketPreviewMedia) => void;
+  onRetry?: () => void;
 };
 
 export type BracketLayoutNode = {
@@ -99,6 +101,7 @@ export type BracketRoundZone = {
   title: string;
   progressText: string;
   hasRunning: boolean;
+  hasFailed: boolean;
   allCompleted: boolean;
   position: { x: number; y: number };
   width: number;
@@ -325,17 +328,6 @@ function resolveAvatars(ids: string[], sources: WorkbenchSource[], nodes: Experi
   return list;
 }
 
-function mergeAvatars(primary: BracketAvatar[], secondary: BracketAvatar[], limit = 3): BracketAvatar[] {
-  const seen = new Set<string>();
-  const out: BracketAvatar[] = [];
-  for (const item of [...primary, ...secondary]) {
-    if (!item.url || seen.has(item.url)) continue;
-    seen.add(item.url);
-    out.push(item);
-    if (out.length >= limit) break;
-  }
-  return out;
-}
 
 function makeRoundBadge(roundIndex: number, roundCount: number, isCurrentRound: boolean): string | undefined {
   if (roundCount <= 1) return undefined;
@@ -355,8 +347,10 @@ function buildStepTree(
   artifactRegistry: Map<string, TreeItem>,
 ): TreeItem {
   const method = activeExperimentMethod(step);
-  const runs = (graph.runs || []).filter(run => run.stepId === step.id);
-  const artifacts = graph.nodes.filter(node => node.kind === 'artifact' && node.inputs.includes(step.id));
+  const rawRuns = (graph.runs || []).filter(run => run.stepId === step.id);
+  const runs = pruneSupersededFailedRuns(rawRuns);
+  const rawArtifacts = graph.nodes.filter(node => node.kind === 'artifact' && node.inputs.includes(step.id));
+  const artifacts = pruneSupersededFailedArtifacts(rawArtifacts, rawRuns);
   const craft = classifyStepCraft({
     tool: typeof method?.parameters?.tool === 'string' ? method.parameters.tool : undefined,
     model: method?.model,
@@ -365,18 +359,9 @@ function buildStepTree(
     method: method?.title || step.method,
     hasVideoContext,
   });
-  const inputAvatars = resolveAvatars(
-    [...(method?.referenceIds || []), ...step.inputs],
-    sources,
-    graph.nodes,
-  );
-  const artifactAvatars: BracketAvatar[] = artifacts
-    .filter(art => !!art.url && (art.mediaType === 'image' || art.mediaType === 'video'))
-    .map(art => ({ url: art.url, title: art.title, mediaType: art.mediaType }));
-  const stepAvatars = mergeAvatars(artifactAvatars, inputAvatars, 3);
   const stepRunning = step.status === 'running' || runs.some(run => run.status === 'running');
   const stepCompleted = step.status === 'completed' || artifacts.some(art => art.status === 'completed' && (art.url || art.content.trim()));
-  const stepFailed = !stepRunning && step.status === 'failed';
+  const stepFailed = !stepRunning && !stepCompleted && step.status === 'failed';
   const modelLabel = method?.model || step.method || '待定模型';
   const runSummary = runs.length ? `${runs.length} 次执行` : experimentStatusLabels[step.status];
   const stepDetail = shortText(method?.prompt || step.prompt || step.description, 220);
@@ -489,15 +474,13 @@ function buildStepTree(
       modelLabel,
       statusLabel: stepRunning ? '执行中' : experimentStatusLabels[step.status],
       palette: stepCompleted || stepRunning ? craft.style.solid : craft.style.pending,
-      avatars: stepAvatars,
-      placeholderCircles: stepAvatars.length ? 0 : 1,
+      avatars: [],
+      placeholderCircles: 1,
       tbd: !stepCompleted && !stepRunning && !stepFailed,
       running: stepRunning,
       failed: stepFailed,
       canonicalNodeId: step.id,
       stepId: step.id,
-      previewUrl: stepAvatars[0]?.url,
-      previewMediaType: stepAvatars[0]?.mediaType,
       roundIndex: roundMeta.roundIndex,
       roundCount: roundMeta.roundCount,
       isCurrentRound: roundMeta.isCurrentRound,
@@ -581,7 +564,6 @@ function buildProposalSubtree(
         )
       : route.steps.map((rStep, sIdx) => {
           const craft = classifyStepCraft({ tool: rStep.tool, model: rStep.model, title: rStep.title, hasVideoContext });
-          const refAvatars = resolveAvatars(rStep.referenceIds, sources, graph.nodes);
           return {
             id: `bracket:route-step:${proposal.id}:${route.id}:${sIdx}`,
             edgeDashed: true,
@@ -600,13 +582,11 @@ function buildProposalSubtree(
               modelLabel: rStep.model || rStep.tool,
               statusLabel: '待执行',
               palette: craft.style.pending,
-              avatars: refAvatars,
-              placeholderCircles: refAvatars.length ? 0 : 1,
+              avatars: [],
+              placeholderCircles: 1,
               tbd: true,
               proposalId: proposal.id,
               routeId: route.id,
-              previewUrl: refAvatars[0]?.url,
-              previewMediaType: refAvatars[0]?.mediaType,
               roundIndex: roundMeta.roundIndex,
               roundCount: roundMeta.roundCount,
               isCurrentRound: roundMeta.isCurrentRound,
@@ -641,9 +621,6 @@ function buildProposalSubtree(
           };
         });
 
-    const routeOutputAvatars = stepItems
-      .flatMap(stepItem => stepItem.children.flatMap(out => out.data.avatars))
-      .slice(0, 3);
     const hasRunning = stepItems.some(item => item.data.running);
     const routeLetter = String.fromCharCode(65 + idx);
     const roundPrefix = roundMeta.roundCount > 1 ? `#${roundMeta.roundIndex} ` : '';
@@ -667,16 +644,14 @@ function buildProposalSubtree(
         detailText: shortText(route.description || route.expectedOutcome, 200),
         statusLabel: isSelected ? (hasRunning ? '执行中' : isAdopted ? '已采用' : '已选定') : routeReadinessLabels[route.readiness],
         palette: isSelected ? branchPalette : tbdPalette,
-        avatars: routeOutputAvatars,
-        placeholderCircles: routeOutputAvatars.length ? 0 : 2,
+        avatars: [],
+        placeholderCircles: 2,
         tbd: !isSelected,
         adopted: isAdopted,
         recommended: route.recommended,
         running: hasRunning,
         proposalId: proposal.id,
         routeId: route.id,
-        previewUrl: routeOutputAvatars[0]?.url,
-        previewMediaType: routeOutputAvatars[0]?.mediaType,
         roundIndex: roundMeta.roundIndex,
         roundCount: roundMeta.roundCount,
         isCurrentRound: roundMeta.isCurrentRound,
@@ -731,7 +706,11 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
   const plans = graph.plans || [];
   const allSteps = graph.nodes.filter(node => node.kind === 'step');
   const briefAsset = graph.nodes.find(node => node.kind === 'asset' && node.mediaType === 'text');
-  const initialImages = sources.filter(item => item.mediaType === 'image' && item.url).slice(0, 3);
+  // Only treat actual user-uploaded project image assets as initial prompt thumbnails—never generated outputs.
+  const initialImages: WorkbenchSource[] = project.assets
+    .filter(asset => asset.mime.startsWith('image/') && !!asset.url)
+    .slice(0, 3)
+    .map(asset => ({ id: asset.id, title: asset.name, url: asset.url, mediaType: 'image' as const }));
 
   const roots: TreeItem[] = [];
   const claimedStepIds = new Set<string>();
@@ -809,7 +788,6 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
         const stepItems = planSteps.map((step, sIdx) =>
           buildStepTree(step, sIdx, graph, sources, plan.adopted ? plan.selectedArtifactId : undefined, hasVideoContext, fallbackRoundMeta, artifactRegistry),
         );
-        const avatars = stepItems.flatMap(s => s.children.flatMap(o => o.data.avatars)).slice(0, 3);
         const hasRunning = stepItems.some(s => s.data.running);
         roots.push({
           id: `bracket:hist-plan:${plan.id}`,
@@ -823,14 +801,12 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
             detailText: shortText(plan.goal, 200),
             statusLabel: plan.adopted ? '已采用' : '历史方案',
             palette: PREV_BRANCH_PALETTE,
-            avatars,
-            placeholderCircles: avatars.length ? 0 : 2,
+            avatars: [],
+            placeholderCircles: 2,
             adopted: plan.adopted,
             running: hasRunning,
             proposalId: plan.proposalId,
             routeId: plan.routeId,
-            previewUrl: avatars[0]?.url,
-            previewMediaType: avatars[0]?.mediaType,
             roundIndex: 1,
             roundCount: Math.max(roundCount, 2),
             isCurrentRound: false,
@@ -855,7 +831,6 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
       const stepItems = planSteps.map((step, sIdx) =>
         buildStepTree(step, sIdx, graph, sources, plan.adopted ? plan.selectedArtifactId : undefined, hasVideoContext, singleRoundMeta, artifactRegistry),
       );
-      const avatars = stepItems.flatMap(s => s.children.flatMap(o => o.data.avatars)).slice(0, 3);
       const hasRunning = stepItems.some(s => s.data.running);
 
       routeBranches.push({
@@ -874,12 +849,10 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
           detailText: shortText(plan.goal, 200),
           statusLabel: plan.adopted ? '已采用' : hasRunning ? '执行中' : '进行中',
           palette: branchPalette,
-          avatars,
-          placeholderCircles: avatars.length ? 0 : 2,
+          avatars: [],
+          placeholderCircles: 2,
           adopted: plan.adopted,
           running: hasRunning,
-          previewUrl: avatars[0]?.url,
-          previewMediaType: avatars[0]?.mediaType,
           roundIndex: 1,
           roundCount: 1,
           isCurrentRound: true,
@@ -894,7 +867,6 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
       const stepItems = orphanSteps.map((step, sIdx) =>
         buildStepTree(step, sIdx, graph, sources, undefined, hasVideoContext, singleRoundMeta, artifactRegistry),
       );
-      const avatars = stepItems.flatMap(s => s.children.flatMap(o => o.data.avatars)).slice(0, 3);
       routeBranches.push({
         id: 'bracket:plan:direct',
         edgeActive: true,
@@ -909,10 +881,8 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
           subtitle: `${orphanSteps.length} 个步骤`,
           statusLabel: '直接执行',
           palette: branchPalette,
-          avatars,
-          placeholderCircles: avatars.length ? 0 : 2,
-          previewUrl: avatars[0]?.url,
-          previewMediaType: avatars[0]?.mediaType,
+          avatars: [],
+          placeholderCircles: 2,
           roundIndex: 1,
           roundCount: 1,
           isCurrentRound: true,
@@ -953,7 +923,6 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
     const stepItems = remainingOrphans.map((step, sIdx) =>
       buildStepTree(step, sIdx, graph, sources, undefined, hasVideoContext, orphanMeta, artifactRegistry),
     );
-    const avatars = stepItems.flatMap(s => s.children.flatMap(o => o.data.avatars)).slice(0, 3);
     roots.push({
       id: 'bracket:plan:direct',
       children: stepItems,
@@ -965,10 +934,8 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
         subtitle: `${remainingOrphans.length} 个步骤`,
         statusLabel: '直接执行',
         palette: branchPalette,
-        avatars,
-        placeholderCircles: avatars.length ? 0 : 2,
-        previewUrl: avatars[0]?.url,
-        previewMediaType: avatars[0]?.mediaType,
+        avatars: [],
+        placeholderCircles: 2,
         roundIndex: activeRoundIndex,
         roundCount,
         isCurrentRound: true,
@@ -1094,26 +1061,32 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
       const maxY = Math.max(...groupNodes.map(n => n.position.y + CARD_HEIGHT));
       const isCurrent = groupNodes.some(n => n.data.isCurrentRound);
       const hasRunning = groupNodes.some(n => n.data.stage !== 'prompt' && n.data.execState === 'running');
+      const hasFailed = groupNodes.some(n => n.data.stage !== 'prompt' && n.data.execState === 'failed');
       const outputNodes = groupNodes.filter(n => n.data.stage === 'output');
       const doneOutputs = outputNodes.filter(n => n.data.execState === 'completed').length;
+      const failedOutputs = outputNodes.filter(n => n.data.execState === 'failed').length;
       const allCompleted = outputNodes.length > 0 && doneOutputs === outputNodes.length;
       const hasSelectedProposal = groupNodes.some(n => n.data.stage === 'proposal' && !n.data.tbd);
       const progressText = hasRunning
         ? '运行中'
         : allCompleted
           ? `已完成 ${doneOutputs} 项产出`
-          : doneOutputs > 0
-            ? `已完成 ${doneOutputs}/${outputNodes.length}`
-            : !hasSelectedProposal && groupNodes.some(n => n.data.stage === 'proposal')
-              ? '待选择路线'
-              : '待执行';
+          : doneOutputs > 0 && hasFailed
+            ? `已完成 ${doneOutputs}/${outputNodes.length} · 有失败`
+            : hasFailed
+              ? (failedOutputs > 0 ? `执行失败 (${failedOutputs})` : '执行失败')
+              : doneOutputs > 0
+                ? `已完成 ${doneOutputs}/${outputNodes.length}`
+                : !hasSelectedProposal && groupNodes.some(n => n.data.stage === 'proposal')
+                  ? '待选择路线'
+                  : '待执行';
       const roundTag = roundCount <= 1
         ? '当前轮次'
         : isCurrent
-          ? `第 ${rIdx} 轮 · 当前轮`
-          : rIdx === roundCount - 1
-            ? `第 ${rIdx} 轮 · 上一轮`
-            : `第 ${rIdx} 轮 · 历史轮次`;
+          ? `第 ${rIdx} 轮 · 当前`
+          : rIdx === roundCount
+            ? `第 ${rIdx} 轮 · 最新`
+            : `第 ${rIdx} 轮`;
       const padX = 24;
       const padTop = 48;
       const padBottom = 24;
@@ -1125,6 +1098,7 @@ export function buildBracketCanvas(graph: ExperimentGraph, project: Project, sou
         title: roundTag,
         progressText,
         hasRunning,
+        hasFailed,
         allCompleted,
         position: { x: minX - padX, y: minY - padTop },
         width: (maxX - minX) + padX * 2,

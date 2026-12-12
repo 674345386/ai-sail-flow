@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import './landing-sections.css';
 import { useDict } from './i18n';
 import { LANDING } from './landing-i18n';
+import { EvalCompareLayer, EvalReelCard, EvalStepStage, type EvalReelKind, type EvalStepKey } from './LandingEvalVisuals';
 
 const V2 = '/assets/landing/v2';
 
@@ -53,12 +54,12 @@ function Eyebrow({ children }: { children: ReactNode }) { return <p className="l
 const delay = (index: number) => ({ '--ls-delay': `${index * 80}ms` }) as CSSProperties;
 
 /* ---------- 1 · Statement + result reel ---------- */
-const reels = [
-  { name: 'shots', width: 496, height: 826 },
-  { name: 'camera', width: 396, height: 680 },
-  { name: 'insights', width: 396, height: 660 },
-  { name: 'grid', width: 396, height: 650 },
-  { name: 'subjects', width: 396, height: 660 },
+const reels: { name: EvalReelKind }[] = [
+  { name: 'providers' },
+  { name: 'harnesses' },
+  { name: 'routes' },
+  { name: 'arena' },
+  { name: 'judge' },
 ];
 
 function StatementSection({ onEnter }: { onEnter: () => void }) {
@@ -78,8 +79,8 @@ function StatementSection({ onEnter }: { onEnter: () => void }) {
         </div>
       </div>
       <div className="ls-reel" role="list">
-        {reels.map(({ name, width, height }, index) => { const reel = t.reels[index]; const image = `/assets/landing/video-analysis-real/${name}.jpg`; return <figure className="ls-reel-item" role="listitem" key={name} data-reveal style={delay(index)}>
-          <a className="ls-media ls-analysis-visual" href={image} target="_blank" rel="noopener noreferrer"><img src={image} alt={t.reelAlt(reel.market, reel.category)} width={width} height={height} loading="lazy" decoding="async" /></a>
+        {reels.map(({ name }, index) => { const reel = t.reels[index]; return <figure className="ls-reel-item" role="listitem" key={name} data-reveal style={delay(index)}>
+          <div className="ls-media ls-eval-visual" aria-label={t.reelAlt(reel.market, reel.category)}><EvalReelCard kind={name} /></div>
           <figcaption><span>{reel.market} · {reel.category}</span><small>{reel.note}</small></figcaption>
         </figure>; })}
       </div>
@@ -93,7 +94,7 @@ function StatementSection({ onEnter }: { onEnter: () => void }) {
 }
 
 /* ---------- 2 · Step story with sticky media ---------- */
-const stepKeys = ['source', 'breakdown', 'rewrite', 'keyframes', 'export'];
+const stepKeys: EvalStepKey[] = ['brief', 'matrix', 'fanout', 'evaluate', 'promote'];
 
 function StepStorySection({ onEnter }: { onEnter: () => void }) {
   const ref = useReveal<HTMLElement>();
@@ -118,8 +119,8 @@ function StepStorySection({ onEnter }: { onEnter: () => void }) {
       </header>
       <div className="ls-steps-grid">
         <div className="ls-steps-media" aria-hidden="true">
-          <div className="ls-media ls-steps-frame">
-            {steps.map((step, index) => <img key={step.key} src={`${V2}/step-${step.key}.webp`} alt="" loading="lazy" decoding="async" className={index === active ? 'is-active' : ''} />)}
+          <div className="ls-media ls-steps-frame ls-steps-frame-eval">
+            {steps.map((step, index) => <EvalStepStage key={step.key} stepKey={step.key} active={index === active} />)}
             <div className="ls-steps-hud"><span>{steps[active].index} / 05</span><span>{steps[active].meta}</span></div>
           </div>
         </div>
@@ -129,7 +130,7 @@ function StepStorySection({ onEnter }: { onEnter: () => void }) {
             <div>
               <h3>{step.title}</h3>
               <p>{step.body}</p>
-              <img className="ls-step-inline" src={`${V2}/step-${step.key}.webp`} alt="" loading="lazy" decoding="async" />
+              <div className="ls-step-inline ls-step-inline-eval"><EvalStepStage stepKey={step.key} active /></div>
             </div>
           </li>)}
         </ol>
@@ -142,20 +143,31 @@ function StepStorySection({ onEnter }: { onEnter: () => void }) {
   </section>;
 }
 
-/* ---------- 3 · Source vs recreation wipe ---------- */
+/* ---------- 3 · Multi-variant workspace showcase / wipe ---------- */
+const compareShots = [
+  { id: 'routes', file: '/assets/landing/eval/routes.png', zh: '01 · 路线提案与变量取舍', en: '01 · Route proposals & trade-offs' },
+  { id: 'tree', file: '/assets/landing/eval/tree.png', zh: '02 · 树控轮次并行拓扑', en: '02 · Parallel experiment tree' },
+  { id: 'canvas', file: '/assets/landing/eval/canvas.png', zh: '03 · 执行画布与自动质检', en: '03 · Execution canvas & QC' },
+] as const;
+
 function CompareSection() {
   const ref = useReveal<HTMLElement>();
   const t = useDict(LANDING).compare;
   const reduced = usePrefersReducedMotion();
   const [split, setSplit] = useState(50);
   const [touched, setTouched] = useState(false);
+  const [activeShot, setActiveShot] = useState(0);
+  const [missingShots, setMissingShots] = useState<Record<string, boolean>>({});
+  const currentShot = compareShots[activeShot];
+  const hasRealShot = !missingShots[currentShot.id];
+  const isZh = t.left.includes('方案');
   useEffect(() => {
-    if (touched || reduced) return;
+    if (touched || reduced || hasRealShot) return;
     let frame = 0; const start = performance.now();
     const tick = (now: number) => { setSplit(50 + Math.sin((now - start) / 1600) * 18); frame = requestAnimationFrame(tick); };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [touched, reduced]);
+  }, [touched, reduced, hasRealShot]);
   return <section ref={ref} className="ls-section ls-dark ls-compare" id="compare" aria-labelledby="ls-compare-title">
     <div className="ls-wrap">
       <header className="ls-compare-head" data-reveal>
@@ -163,13 +175,39 @@ function CompareSection() {
         <h2 id="ls-compare-title">{t.title[0]}<br />{t.title[1]}</h2>
         <p>{t.body}</p>
       </header>
-      <div className="ls-compare-stage ls-media" data-reveal style={{ '--split': `${split}%` } as CSSProperties}>
-        <img src={`${V2}/cmp-remake.webp`} alt={t.remakeAlt} loading="lazy" decoding="async" />
-        <div className="ls-compare-top"><img src={`${V2}/cmp-source.webp`} alt={t.sourceAlt} loading="lazy" decoding="async" /></div>
-        <span className="ls-compare-tag left">{t.left}</span><span className="ls-compare-tag right">{t.right}</span>
-        <span className="ls-compare-handle" aria-hidden="true" />
-        <input type="range" min={0} max={100} value={Math.round(split)} aria-label={t.slider} onChange={event => { setTouched(true); setSplit(Number(event.target.value)); }} />
+      <div className="ls-compare-tabs" role="tablist" aria-label={t.slider} data-reveal>
+        {compareShots.map((shot, index) => (
+          <button
+            key={shot.id}
+            type="button"
+            role="tab"
+            aria-selected={index === activeShot}
+            className={index === activeShot ? 'is-active' : ''}
+            onClick={() => setActiveShot(index)}
+          >
+            {isZh ? shot.zh : shot.en}
+          </button>
+        ))}
       </div>
+      {hasRealShot ? (
+        <div className="ls-compare-stage ls-media ls-compare-shot-stage" data-reveal>
+          <img
+            key={currentShot.file}
+            src={currentShot.file}
+            alt={isZh ? currentShot.zh : currentShot.en}
+            className="ls-compare-shot-img"
+            onError={() => setMissingShots(prev => ({ ...prev, [currentShot.id]: true }))}
+          />
+        </div>
+      ) : (
+        <div className="ls-compare-stage ls-media ls-compare-stage-eval" data-reveal style={{ '--split': `${split}%` } as CSSProperties} role="img" aria-label={`${t.sourceAlt} / ${t.remakeAlt}`}>
+          <EvalCompareLayer side="right" />
+          <div className="ls-compare-top"><EvalCompareLayer side="left" /></div>
+          <span className="ls-compare-tag left">{t.left}</span><span className="ls-compare-tag right">{t.right}</span>
+          <span className="ls-compare-handle" aria-hidden="true" />
+          <input type="range" min={0} max={100} value={Math.round(split)} aria-label={t.slider} onChange={event => { setTouched(true); setSplit(Number(event.target.value)); }} />
+        </div>
+      )}
       <div className="ls-compare-specs">
         {t.specs.map((spec, index) => <div key={spec.title} data-reveal style={index ? delay(index) : undefined}><h3>{spec.title}</h3><ul>{spec.items.map(item => <li key={item}>{item}</li>)}</ul></div>)}
       </div>
@@ -179,11 +217,11 @@ function CompareSection() {
 
 /* ---------- 4 · Tools: two centred headlines, each over a 3-column grid ---------- */
 type ToolAction = 'enter' | 'made' | 'models' | 'creator' | 'pricing';
-type ToolColumn = { image: string; video?: boolean; position?: string; actions: ToolAction[] };
+type ToolColumn = { image: string; src?: string; video?: boolean; position?: string; actions: ToolAction[] };
 const toolColumns: ToolColumn[] = [
   { image: 'tool-create', video: true, actions: ['enter', 'models'] },
-  { image: 'tool-export', video: true, actions: ['enter', 'models'] },
-  { image: 'tool-trend', video: true, actions: ['enter', 'made'] },
+  { image: 'stippling-lab-preview', src: '/assets/landing/stipple-lab-preview.jpg', actions: ['enter', 'models'] },
+  { image: 'image-concept-crystal', src: '/assets/landing/image-concept-crystal.jpg', actions: ['enter', 'made'] },
 ];
 
 /* Model provider marks: Simple Icons (CC0) for OpenAI / Claude / Gemini, Lobe Icons (MIT) for Grok. */
@@ -228,7 +266,7 @@ function FeatureSection({ onEnter }: { onEnter: () => void }) {
         <div className="ls-tools-grid">
           {toolColumns.map((col, index) => { const copy = t.columns[index]; return <article className="ls-tool-col" key={col.image} aria-labelledby={`${blockId}-${index}`} data-reveal style={delay(index)}>
             <p className="ls-tool-label">{copy.label}</p>
-            <div className="ls-media ls-tool-media">{col.video ? <LoopVideo name={col.image} label={copy.alt} /> : <img src={`${V2}/${col.image}.webp`} alt={copy.alt} loading="lazy" decoding="async" style={col.position ? { objectPosition: col.position } : undefined} />}</div>
+            <div className="ls-media ls-tool-media">{col.video ? <LoopVideo name={col.image} label={copy.alt} /> : <img src={col.src ?? `${V2}/${col.image}.webp`} alt={copy.alt} loading="lazy" decoding="async" style={col.position ? { objectPosition: col.position } : undefined} />}</div>
             <h3 id={`${blockId}-${index}`}>{copy.title}</h3>
             <p className="ls-tool-body">{copy.body}</p>
             <div className="ls-tool-actions">{col.actions.map((to, i) => <button key={i} className={i === 0 ? 'is-primary' : ''} onClick={() => run(to)}>{copy.actions[i]}</button>)}</div>
@@ -241,14 +279,19 @@ function FeatureSection({ onEnter }: { onEnter: () => void }) {
 }
 
 /* ---------- 5 · AI Creative Lab 创作营 (teams + markets) ---------- */
-const teamImages = ['use-beauty', 'use-toys', 'use-fashion', 'use-home'];
+const teamImages: { src: string; position?: string }[] = [
+  { src: '/assets/landing/workflow-merchant-daylight.webp', position: '35% center' },
+  { src: `${V2}/use-toys.webp` },
+  { src: `${V2}/use-fashion.webp` },
+  { src: `${V2}/use-home.webp` },
+];
 const marketPlatforms = ['TikTok Shop · Reels', 'TikTok · Snapchat', 'TikTok Shop · Shopee Video', 'Reels · Shorts'];
 
 function CreatorSection({ onEnter }: { onEnter: () => void }) {
   const ref = useReveal<HTMLElement>();
   const t = useDict(LANDING).creator;
   const [active, setActive] = useState(0);
-  const team = { ...t.teams[active], image: teamImages[active] };
+  const team = { ...t.teams[active], ...teamImages[active] };
   return <section ref={ref} className="ls-section ls-creator" id="creator" aria-labelledby="ls-creator-title">
     <div className="ls-wrap">
       <header className="ls-section-head ls-head-split" data-reveal>
@@ -262,7 +305,7 @@ function CreatorSection({ onEnter }: { onEnter: () => void }) {
           </button>)}
         </div>
         <div className="ls-team-panel" role="tabpanel" id="ls-team-panel" aria-labelledby={`ls-team-tab-${active}`} data-landing-state={active}>
-          <div className="ls-media"><img key={team.image} src={`${V2}/${team.image}.webp`} alt={t.sceneAlt(team.name)} loading="lazy" decoding="async" /></div>
+          <div className="ls-media"><img key={team.src} src={team.src} alt={t.sceneAlt(team.name)} loading="lazy" decoding="async" style={team.position ? { objectPosition: team.position } : undefined} /></div>
           <div className="ls-team-copy"><h3>{team.line}</h3><p>{team.body}</p><button className="ls-link" onClick={onEnter}>{t.enter} <ArrowUpRight size={16} /></button></div>
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
-import { Check, Film, LoaderCircle, Maximize2, Play, Sparkles } from 'lucide-react';
+import { Check, Film, LoaderCircle, Maximize2, Play, RotateCcw, Sparkles } from 'lucide-react';
 import type { BracketAvatar, BracketExecState, BracketNodeData, BracketPreviewMedia, BracketRoundZone } from './experiment-bracket';
 
 export type ExperimentBracketFlowNode = Node<BracketNodeData, 'bracket'>;
@@ -18,7 +18,7 @@ const EXEC_STATE_LABELS: Record<BracketExecState, string> = {
 export function ExperimentBracketZoneNode({ data }: NodeProps<ExperimentBracketZoneFlowNode>) {
   return (
     <div
-      className={`brk-round-zone${data.isCurrentRound ? ' is-current' : ' is-prev'}${data.hasRunning ? ' is-running' : ''}${data.allCompleted ? ' is-completed' : ''}`}
+      className={`brk-round-zone${data.isCurrentRound ? ' is-current' : ' is-prev'}${data.hasRunning ? ' is-running' : data.hasFailed ? ' is-failed' : ''}${data.allCompleted ? ' is-completed' : ''}`}
       style={{ width: data.width, height: data.height }}
       aria-label={`${data.title}：${data.progressText}`}
     >
@@ -27,7 +27,7 @@ export function ExperimentBracketZoneNode({ data }: NodeProps<ExperimentBracketZ
           <span className="brk-round-zone-dot" aria-hidden="true" />
           {data.title}
         </span>
-        <span className={`brk-round-zone-status${data.hasRunning ? ' is-running' : data.allCompleted ? ' is-completed' : ''}`}>
+        <span className={`brk-round-zone-status${data.hasRunning ? ' is-running' : data.allCompleted ? ' is-completed' : data.hasFailed ? ' is-failed' : ''}`}>
           {data.hasRunning && <span className="brk-live-dot" aria-hidden="true" />}
           {data.progressText}
         </span>
@@ -336,6 +336,19 @@ export function ExperimentBracketNode({ data, selected }: NodeProps<ExperimentBr
             </span>
             {data.adopted ? (
               <span className="brk-chip is-adopted"><Check size={10} strokeWidth={2.5} />已采用</span>
+            ) : execState === 'failed' && data.onRetry ? (
+              <button
+                type="button"
+                className="brk-retry-btn nodrag"
+                title="仅重试当前失败节点（不重跑整条提案）"
+                aria-label={`仅重试节点 ${data.title}`}
+                onClick={event => {
+                  event.stopPropagation();
+                  data.onRetry?.();
+                }}
+              >
+                <RotateCcw size={10} strokeWidth={2.4} />重试
+              </button>
             ) : data.stage !== 'prompt' ? (
               <span className={`brk-state-badge is-${execState}`}>
                 {execState === 'completed' && <Check size={10} strokeWidth={2.5} />}
@@ -459,7 +472,20 @@ export function ExperimentBracketNode({ data, selected }: NodeProps<ExperimentBr
           </div>
 
           <div className="brk-hover-foot">
-            <span>{hasMedia ? '点击缩略图或大图全屏审片 · 点击节点切换工作台' : '点击节点在右侧打开工作台详情'}</span>
+            <span>{hasMedia ? '点击缩略图或大图全屏审片 · 点击节点切换工作台' : execState === 'failed' ? '点击右侧按钮仅重试此节点，或点卡片查看报错' : '点击节点在右侧打开工作台详情'}</span>
+            {execState === 'failed' && data.onRetry && (
+              <button
+                type="button"
+                className="brk-hover-retry-btn"
+                onClick={event => {
+                  event.stopPropagation();
+                  setHoverOpen(false);
+                  data.onRetry?.();
+                }}
+              >
+                <RotateCcw size={11} />仅重试此节点
+              </button>
+            )}
           </div>
         </div>,
         document.body,

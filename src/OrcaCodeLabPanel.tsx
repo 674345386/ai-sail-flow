@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Code2,
   Columns2,
   Copy,
+  Cpu,
   Eye,
   GitCompare,
   LoaderCircle,
   Play,
   Plus,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -17,13 +20,14 @@ import {
   X,
 } from 'lucide-react';
 import {
-  AGENT_HARNESS_IDS,
   AGENT_HARNESS_LABELS,
   type AgentHarnessId,
   type OrcaAgentState,
+  type OrcaBudgetSnapshot,
   type OrcaCodingArtifact,
   type OrcaCodingTier,
   type OrcaHarnessDescriptor,
+  type OrcaRouteProposal,
 } from '../shared/orca';
 import { AGENT_MODELS } from '../shared/agent-models';
 import { api } from './api';
@@ -35,6 +39,8 @@ interface OrcaOverviewResponse {
   codingRuns: OrcaCodingArtifact[];
   activeCompareRunIds: string[];
   lastBakeoffId?: string;
+  lastPipelineId?: string;
+  budget?: OrcaBudgetSnapshot;
 }
 
 interface ModelOption {
@@ -44,13 +50,28 @@ interface ModelOption {
   supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[];
 }
 
-interface BakeoffContenderDraft {
+type CompareDimensionMode = 'approach' | 'model' | 'matrix';
+
+interface ApproachDraft {
   id: string;
+  title: string;
+  summary: string;
+  approach: string;
+  selected: boolean;
+  recommended?: boolean;
+}
+
+interface GeneratedChannel {
+  key: string;
   harness: AgentHarnessId;
   model: string;
+  modelLabel: string;
   effort: string;
   approach: string;
+  title: string;
 }
+
+const MAX_COMPARE_CHANNELS = 6;
 
 const DEFAULT_CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh; style-src 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src data: blob: https:; font-src data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; connect-src https:;">`;
 
@@ -128,6 +149,8 @@ function OrcaLiveFrame({ artifact, reloadKey }: { artifact: OrcaCodingArtifact; 
 
 export default function OrcaCodeLabPanel({
   projectId,
+  defaultTitle,
+  defaultPrompt,
   orca,
   modelOptions,
   currentModel,
@@ -139,6 +162,8 @@ export default function OrcaCodeLabPanel({
   onSendPrompt,
 }: {
   projectId: string;
+  defaultTitle?: string;
+  defaultPrompt?: string;
   orca?: OrcaAgentState;
   modelOptions: ModelOption[];
   currentModel: string;
@@ -150,7 +175,11 @@ export default function OrcaCodeLabPanel({
   onSendPrompt: (text: string) => void;
 }) {
   const [viewMode, setViewMode] = useState<'single' | 'compare' | 'bakeoff'>('single');
-  const [stageMode, setStageMode] = useState<'preview' | 'split' | 'code'>('split');
+  const [stageMode, setStageMode] = useState<'preview' | 'split' | 'code'>('preview');
+  const [runMenuOpen, setRunMenuOpen] = useState(false);
+  const [judgeOpen, setJudgeOpen] = useState(false);
+  const runMenuRef = useRef<HTMLDivElement | null>(null);
+  const judgeMenuRef = useRef<HTMLDivElement | null>(null);
   const [harnesses, setHarnesses] = useState<OrcaHarnessDescriptor[]>([
     {
       id: 'codex',
@@ -185,6 +214,7 @@ export default function OrcaCodeLabPanel({
       description: '预留横向扩展槽位',
     },
   ]);
+  const [budget, setBudget] = useState<OrcaBudgetSnapshot | undefined>(undefined);
   const [localRuns, setLocalRuns] = useState<OrcaCodingArtifact[]>(() => orca?.codingRuns || []);
   const [selectedRunId, setSelectedRunId] = useState<string>('');
   const [selectedFilePath, setSelectedFilePath] = useState<string>('');
@@ -195,12 +225,38 @@ export default function OrcaCodeLabPanel({
   const [bannerInfo, setBannerInfo] = useState('');
   const [copied, setCopied] = useState(false);
 
+  // Dismiss floating popovers on outside click or Escape
+  useEffect(() => {
+    if (!runMenuOpen && !judgeOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (runMenuOpen && runMenuRef.current && target && !runMenuRef.current.contains(target)) {
+        setRunMenuOpen(false);
+      }
+      if (judgeOpen && judgeMenuRef.current && target && !judgeMenuRef.current.contains(target)) {
+        setJudgeOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setRunMenuOpen(false);
+        setJudgeOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [runMenuOpen, judgeOpen]);
+
   // Sync from live SSE agent.orca state
   useEffect(() => {
     if (!orca) return;
     setLocalRuns(orca.codingRuns || []);
     if (orca.activeCompareRunIds?.length) {
-      setCompareIds(current => current.length ? current : orca.activeCompareRunIds!.slice(0, 3));
+      setCompareIds(current => current.length ? current : orca.activeCompareRunIds!.slice(0, 4));
     }
   }, [orca]);
 
@@ -211,12 +267,14 @@ export default function OrcaCodeLabPanel({
     try {
       const overview = await api<OrcaOverviewResponse>(`/api/projects/${projectId}/agent/orca`);
       setHarnesses(overview.harnesses);
+      setBudget(overview.budget);
       setLocalRuns(overview.codingRuns || []);
       onOrcaChange?.({
         activeHarness: overview.activeHarness,
         codingRuns: overview.codingRuns || [],
         activeCompareRunIds: overview.activeCompareRunIds,
         lastBakeoffId: overview.lastBakeoffId,
+        lastPipelineId: overview.lastPipelineId,
       });
     } catch {
       /* SSE keeps state synchronized even if overview fetch fails transiently. */
@@ -254,11 +312,11 @@ export default function OrcaCodeLabPanel({
     }
   }, [selectedRun, selectedFilePath]);
 
-  // Keep compareIds valid (up to 3)
+  // Keep compareIds valid (up to 4 for 2x2 matrix)
   const effectiveCompareIds = useMemo(() => {
     const valid = compareIds.filter(id => runs.some(run => run.runId === id));
-    if (valid.length >= 2) return valid.slice(0, 3);
-    if (runs.length >= 2) return runs.slice(-2).map(run => run.runId);
+    if (valid.length >= 2) return valid.slice(0, 4);
+    if (runs.length >= 2) return runs.slice(-Math.min(4, runs.length)).map(run => run.runId);
     return runs.map(run => run.runId);
   }, [compareIds, runs]);
 
@@ -276,10 +334,11 @@ export default function OrcaCodeLabPanel({
         codingRuns: next,
         activeCompareRunIds: orca?.activeCompareRunIds,
         lastBakeoffId: orca?.lastBakeoffId,
+        lastPipelineId: orca?.lastPipelineId,
       });
       return next;
     });
-  }, [onOrcaChange, orca?.activeHarness, orca?.activeCompareRunIds, orca?.lastBakeoffId]);
+  }, [onOrcaChange, orca?.activeHarness, orca?.activeCompareRunIds, orca?.lastBakeoffId, orca?.lastPipelineId]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -312,26 +371,170 @@ export default function OrcaCodeLabPanel({
     };
   }, [projectId, runs, upsertRun]);
 
-  // Bake-off form state
+  // Selectable models
   const selectableModels = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const option of modelOptions) map.set(option.model, option.label || option.model);
-    for (const builtin of AGENT_MODELS) {
-      if (!map.has(builtin.id)) map.set(builtin.id, builtin.label);
+    const map = new Map<string, { model: string; label: string; provider?: string }>();
+    for (const option of modelOptions) {
+      map.set(option.model, { model: option.model, label: option.label || option.model, provider: option.provider });
     }
-    return Array.from(map.entries()).map(([model, label]) => ({ model, label }));
+    for (const builtin of AGENT_MODELS) {
+      if (!map.has(builtin.id)) map.set(builtin.id, { model: builtin.id, label: builtin.label });
+    }
+    return Array.from(map.values());
   }, [modelOptions]);
 
-  const [bakeoffPrompt, setBakeoffPrompt] = useState('');
-  const [bakeoffTitle, setBakeoffTitle] = useState('');
+  // Unified Comparison Dimension Configurator state
   const [bakeoffTier, setBakeoffTier] = useState<'auto' | OrcaCodingTier>('auto');
-  const [contenders, setContenders] = useState<BakeoffContenderDraft[]>(() => {
-    const secondModel = AGENT_MODELS.find(m => m.id !== currentModel)?.id || currentModel;
-    return [
-      { id: 'c1', harness: 'codex', model: currentModel, effort: currentEffort, approach: '路线 A：极简高交互原理解构' },
-      { id: 'c2', harness: 'codex', model: secondModel, effort: currentEffort, approach: '路线 B：视觉表现力与动效优先' },
-    ];
+  const [bakeoffMountMcp, setBakeoffMountMcp] = useState(true);
+  const [bakeoffRunLlmReview] = useState(false);
+  const [compareDim, setCompareDim] = useState<CompareDimensionMode>('approach');
+  const [singleModel, setSingleModel] = useState<string>(currentModel);
+  const [selectedModels, setSelectedModels] = useState<string[]>(() => {
+    const second = AGENT_MODELS.find(m => m.id !== currentModel)?.id;
+    return second ? [currentModel, second] : [currentModel];
   });
+  const [compareEffort, setCompareEffort] = useState<string>('low');
+  const [singleApproach, setSingleApproach] = useState<string>('同一路线：高质量交互原型实现');
+  const [approaches, setApproaches] = useState<ApproachDraft[]>([
+    {
+      id: 'route-a',
+      title: '路线 A：极简高交互原理解构',
+      summary: '纯 Canvas 2D / 原生 DOM，优先保证低延迟交互、参数可调与结构清晰。',
+      approach: '极简高交互原理解构：纯 Canvas 2D / 原生 DOM，强调低延迟交互控制面板与清晰视觉层级。',
+      selected: true,
+      recommended: true,
+    },
+    {
+      id: 'route-b',
+      title: '路线 B：视觉表现力与动效优先',
+      summary: '强化光影层次、物理缓动微动效与沉浸式画廊氛围。',
+      approach: '视觉表现力与动效优先：强化光影层次、细腻微动效、景深与沉浸式画廊质感。',
+      selected: true,
+      recommended: true,
+    },
+    {
+      id: 'route-c',
+      title: '路线 C：实验性架构与差异化表达',
+      summary: '采用程序化构图、多视图联动或参数化实验画布做差异化探索。',
+      approach: '实验性架构与差异化表达：尝试程序化视觉、多视图联动或数据驱动参数化构图。',
+      selected: false,
+      recommended: false,
+    },
+  ]);
+  const [routeProposalSource, setRouteProposalSource] = useState<'default' | 'ai' | 'fallback'>('default');
+
+  const resolvedTitle = useMemo(
+    () => defaultTitle?.trim() || defaultPrompt?.trim().slice(0, 24) || '编码对比实验',
+    [defaultTitle, defaultPrompt],
+  );
+  const resolvedPrompt = useMemo(
+    () => defaultPrompt?.trim()
+      || (defaultTitle?.trim()
+        ? `请围绕当前创意「${defaultTitle.trim()}」构建一个可交互、视觉精致且可直接运行的 HTML5 前端原型。`
+        : '请构建一个可交互、视觉精致且可直接运行的 HTML5 前端原型。'),
+    [defaultPrompt, defaultTitle],
+  );
+
+  const modelLabelMap = useMemo(
+    () => new Map(selectableModels.map(item => [item.model, item.label])),
+    [selectableModels],
+  );
+
+  const checkedApproaches = useMemo(
+    () => approaches.filter(item => item.selected),
+    [approaches],
+  );
+
+  // Compute generated channels ONLY from checked routes x selected models
+  const generatedChannels = useMemo<GeneratedChannel[]>(() => {
+    const activeModels = compareDim === 'approach'
+      ? [singleModel]
+      : (selectedModels.length ? selectedModels : [currentModel]);
+    const activeApproaches = compareDim === 'model'
+      ? [{ title: singleApproach.trim() || '默认统一路线', approach: singleApproach.trim() || '默认统一路线' }]
+      : checkedApproaches.map((item, idx) => ({
+          title: item.title.trim() || `路线 ${String.fromCharCode(65 + idx)}`,
+          approach: item.approach.trim() || item.summary.trim() || item.title.trim() || `路线 ${String.fromCharCode(65 + idx)}`,
+        }));
+
+    const baseTitle = resolvedTitle;
+    const channels: GeneratedChannel[] = [];
+    for (const item of activeApproaches) {
+      for (const model of activeModels) {
+        const modelLabel = modelLabelMap.get(model) || model;
+        const title = compareDim === 'approach'
+          ? item.title
+          : compareDim === 'model'
+            ? `${baseTitle} · ${modelLabel}`
+            : `${item.title} × ${modelLabel}`;
+        channels.push({
+          key: `${model}::${item.title}::${channels.length}`,
+          harness: 'codex',
+          model,
+          modelLabel,
+          effort: compareEffort,
+          approach: item.approach,
+          title: title.slice(0, 120),
+        });
+      }
+    }
+    return channels;
+  }, [compareDim, singleModel, selectedModels, currentModel, singleApproach, checkedApproaches, resolvedTitle, modelLabelMap, compareEffort]);
+
+  const channelDimensionSummary = useMemo(() => {
+    if (compareDim === 'approach') return `1 模型 × ${checkedApproaches.length} 路线`;
+    if (compareDim === 'model') return `${Math.max(1, selectedModels.length)} 模型 × 1 路线`;
+    return `${checkedApproaches.length} 路线 × ${Math.max(1, selectedModels.length)} 模型`;
+  }, [compareDim, checkedApproaches.length, selectedModels.length]);
+
+  const handleProposeRoutes = async () => {
+    setBusyAction('propose-routes');
+    setBannerError('');
+    setBannerInfo('');
+    try {
+      const targetModel = (compareDim === 'approach' ? singleModel : selectedModels[0]) || currentModel;
+      const res = await api<{ routes: OrcaRouteProposal[]; model: string; source: 'ai' | 'fallback' }>(
+        `/api/projects/${projectId}/agent/orca/propose-routes`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            prompt: resolvedPrompt,
+            model: targetModel,
+            count: 3,
+          }),
+        },
+      );
+      const recommendedCount = res.routes.filter(r => r.recommended).length;
+      setApproaches(res.routes.map((route, idx) => ({
+        id: route.id || `route-${idx + 1}`,
+        title: route.title,
+        summary: route.summary,
+        approach: route.approach,
+        selected: recommendedCount >= 1 ? Boolean(route.recommended) : idx < 2,
+        recommended: route.recommended,
+      })));
+      setRouteProposalSource(res.source);
+      setBannerInfo(
+        res.source === 'ai'
+          ? `已根据当前需求生成 ${res.routes.length} 条差异化候选路线，请勾选要对比的路线后点击「开始执行」。`
+          : `已生成 ${res.routes.length} 条默认候选路线，可勾选或编辑后点击「开始执行」。`,
+      );
+    } catch (failure) {
+      setBannerError(failure instanceof Error ? failure.message : '生成候选路线失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const toggleSelectedModel = (modelId: string) => {
+    setSelectedModels(prev => {
+      if (prev.includes(modelId)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter(item => item !== modelId);
+      }
+      return [...prev, modelId];
+    });
+  };
 
   const handleRerunJudge = async (run: OrcaCodingArtifact) => {
     setBusyAction(`judge:${run.runId}`);
@@ -349,6 +552,7 @@ export default function OrcaCodeLabPanel({
       setBusyAction('');
     }
   };
+
 
   const handleAdopt = async (run: OrcaCodingArtifact) => {
     setBusyAction(`adopt:${run.runId}`);
@@ -375,7 +579,8 @@ export default function OrcaCodeLabPanel({
       .filter(check => check.status !== 'pass')
       .map(check => `- [${check.status.toUpperCase()}] ${check.name}: ${check.summary}${check.details ? `\n  ${check.details}` : ''}`);
     const runtimeErrs = (run.judge?.runtimeErrors || []).map(err => `- RuntimeError: ${err}`);
-    const diagnostic = [...failedChecks, ...runtimeErrs].join('\n') || '请优化交互细节与视觉质感。';
+    const reviewIssues = (run.llmReview?.suggestions || []).map(s => `- LLM 评审建议: ${s}`);
+    const diagnostic = [...failedChecks, ...runtimeErrs, ...reviewIssues].join('\n') || '请优化交互细节与视觉质感。';
     const prompt = `请修复 Code Lab 运行「${run.title}」(runId: ${run.runId}) 的以下问题，并重新调用 publish_coding_preview 发布更新后的预览：\n${diagnostic}`;
     onSendPrompt(prompt);
   };
@@ -394,7 +599,7 @@ export default function OrcaCodeLabPanel({
   };
 
   const handleLaunchBakeoff = async () => {
-    if (!bakeoffPrompt.trim() || contenders.length < 1) return;
+    if (generatedChannels.length < 1 || generatedChannels.length > MAX_COMPARE_CHANNELS) return;
     setBusyAction('bakeoff');
     setBannerError('');
     setBannerInfo('');
@@ -402,14 +607,18 @@ export default function OrcaCodeLabPanel({
       const response = await api<{ bakeoffId: string; runs: OrcaCodingArtifact[] }>(`/api/projects/${projectId}/agent/orca/bakeoff`, {
         method: 'POST',
         body: JSON.stringify({
-          prompt: bakeoffPrompt.trim(),
-          title: bakeoffTitle.trim() || undefined,
+          prompt: resolvedPrompt,
+          title: resolvedTitle,
           tier: bakeoffTier === 'auto' ? undefined : bakeoffTier,
-          contenders: contenders.map(item => ({
-            harness: item.harness,
-            model: item.model,
-            effort: item.effort || undefined,
-            approach: item.approach.trim() || undefined,
+          mountMcp: bakeoffMountMcp,
+          runLlmReview: bakeoffRunLlmReview,
+          reviewerModel: bakeoffRunLlmReview ? currentModel : undefined,
+          contenders: generatedChannels.map(channel => ({
+            harness: channel.harness,
+            model: channel.model,
+            effort: channel.effort || undefined,
+            approach: channel.approach,
+            title: channel.title,
           })),
         }),
       });
@@ -418,12 +627,13 @@ export default function OrcaCodeLabPanel({
         const existing = new Set(prev.map(item => item.runId));
         return [...prev, ...response.runs.filter(run => !existing.has(run.runId))];
       });
-      setCompareIds(newRunIds.slice(0, 3));
+      setCompareIds(newRunIds.slice(0, 4));
       setViewMode(newRunIds.length >= 2 ? 'compare' : 'single');
       if (newRunIds[0]) setSelectedRunId(newRunIds[0]);
-      setBannerInfo(`已通过 Orca 并行启动 ${response.runs.length} 路隔离编码实验，结果将实时回流。`);
+      void refreshOverview();
+      setBannerInfo(`已通过 RunMatrix 并行启动 ${response.runs.length} 个隔离通道（${channelDimensionSummary}），结果将实时回流。`);
     } catch (failure) {
-      setBannerError(failure instanceof Error ? failure.message : '启动多模型对比实验失败');
+      setBannerError(failure instanceof Error ? failure.message : '启动对比实验失败');
     } finally {
       setBusyAction('');
     }
@@ -432,7 +642,7 @@ export default function OrcaCodeLabPanel({
   const toggleCompareRun = (runId: string) => {
     setCompareIds(prev => {
       if (prev.includes(runId)) return prev.filter(id => id !== runId);
-      if (prev.length >= 3) return [...prev.slice(1), runId];
+      if (prev.length >= 4) return [...prev.slice(1), runId];
       return [...prev, runId];
     });
   };
@@ -456,97 +666,305 @@ export default function OrcaCodeLabPanel({
     return lines.join('\n');
   }, [selectedRun]);
 
+  const tooManyChannels = generatedChannels.length > MAX_COMPARE_CHANNELS;
+  const selectedRunIndex = selectedRun ? runs.findIndex(item => item.runId === selectedRun.runId) : -1;
+  const hasJudgeIssue = Boolean(
+    selectedRun && (
+      (selectedRun.judge && selectedRun.judge.status !== 'pass')
+      || (selectedRun.judge?.runtimeErrors && selectedRun.judge.runtimeErrors.length > 0)
+      || (selectedRun.llmReview && selectedRun.llmReview.status !== 'pass')
+    ),
+  );
+  const activeHarness = harnesses.find(item => item.available) || harnesses[0];
+
   return (
-    <section className="orca-lab" aria-label="Orca Code Lab 编码实验台">
-      <header className="orca-header">
-        <div className="orca-header-left">
-          <span className="orca-brand">
-            <Code2 size={15} aria-hidden="true" />
-            <span>Orca Code Lab</span>
-          </span>
-          <div className="orca-harness-strip" aria-label="执行引擎状态">
-            {harnesses.map(harness => (
-              <span
-                key={harness.id}
-                className={`orca-harness-pill${harness.available ? ' is-active' : ''}`}
-                title={harness.description}
-              >
-                <span className="orca-dot" aria-hidden="true" />
-                <span>{harness.label}</span>
-                {!harness.available && <span>(预留)</span>}
-              </span>
-            ))}
+    <section className="orca-lab" aria-label="Code Lab 编码实验台">
+      <header className="orca-bar">
+        <div className="orca-bar-left">
+          <div className="orca-mode-tabs" role="tablist" aria-label="Code Lab 视图模式">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'single'}
+              className={viewMode === 'single' ? 'is-active' : ''}
+              onClick={() => setViewMode('single')}
+            >
+              <Eye size={13} aria-hidden="true" />
+              <span>预览</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'compare'}
+              className={viewMode === 'compare' ? 'is-active' : ''}
+              onClick={() => setViewMode('compare')}
+            >
+              <GitCompare size={13} aria-hidden="true" />
+              <span>对比{runs.length >= 2 ? ` (${runs.length})` : ''}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'bakeoff'}
+              className={viewMode === 'bakeoff' ? 'is-active' : ''}
+              onClick={() => setViewMode('bakeoff')}
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>实验配置</span>
+            </button>
           </div>
+
+          {viewMode === 'single' && selectedRun && (
+            <div className="orca-popover-anchor" ref={runMenuRef}>
+              <button
+                type="button"
+                className={`orca-run-switcher${runMenuOpen ? ' is-open' : ''}`}
+                aria-haspopup="listbox"
+                aria-expanded={runMenuOpen}
+                title={`${selectedRun.title} (${selectedRun.model})`}
+                onClick={() => {
+                  setJudgeOpen(false);
+                  setRunMenuOpen(open => !open);
+                }}
+              >
+                {selectedRun.status === 'running' && <LoaderCircle size={12} className="spin" />}
+                {runs.length > 1 && <span className="orca-run-index">v{selectedRunIndex + 1}</span>}
+                <span className="orca-run-switcher-title">{selectedRun.title}</span>
+                {runs.length > 1 && <span className="orca-run-count">{runs.length}</span>}
+                <ChevronDown size={13} className="orca-chevron" aria-hidden="true" />
+              </button>
+
+              {runMenuOpen && (
+                <div className="orca-popover orca-run-popover" role="listbox" aria-label="切换运行版本">
+                  <div className="orca-popover-head">
+                    <strong>运行版本 ({runs.length})</strong>
+                    <span>点击切换预览</span>
+                  </div>
+                  <div className="orca-run-popover-list">
+                    {runs.map((run, idx) => {
+                      const activeItem = selectedRun.runId === run.runId;
+                      return (
+                        <button
+                          key={run.runId}
+                          type="button"
+                          role="option"
+                          aria-selected={activeItem}
+                          className={`orca-run-option${activeItem ? ' is-selected' : ''}`}
+                          onClick={() => {
+                            setSelectedRunId(run.runId);
+                            setRunMenuOpen(false);
+                          }}
+                        >
+                          <span className="orca-run-index">v{idx + 1}</span>
+                          <span className="orca-run-option-main">
+                            <strong>{run.title}</strong>
+                            <small>
+                              {run.model}
+                              {run.durationMs ? ` · ${formatDuration(run.durationMs)}` : ''}
+                            </small>
+                          </span>
+                          <span className="orca-run-option-badges">
+                            {run.adopted && <span className="orca-adopted-tag"><Check size={10} /> 已采纳</span>}
+                            {run.judge && <span className={`orca-score-badge is-${run.judge.status}`}>{run.judge.score}</span>}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
-        <div className="orca-mode-tabs" role="tablist" aria-label="Code Lab 视图模式">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'single'}
-            className={viewMode === 'single' ? 'is-active' : ''}
-            onClick={() => setViewMode('single')}
-          >
-            <Eye size={13} aria-hidden="true" />
-            <span>预览与检验{runs.length ? ` (${runs.length})` : ''}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'compare'}
-            className={viewMode === 'compare' ? 'is-active' : ''}
-            onClick={() => setViewMode('compare')}
-          >
-            <GitCompare size={13} aria-hidden="true" />
-            <span>并排对比</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'bakeoff'}
-            className={viewMode === 'bakeoff' ? 'is-active' : ''}
-            onClick={() => setViewMode('bakeoff')}
-          >
-            <Sparkles size={13} aria-hidden="true" />
-            <span>多模型实验</span>
-          </button>
-        </div>
+
+        {viewMode === 'single' && selectedRun && (
+          <div className="orca-bar-right">
+            <div className="orca-stage-tabs" role="tablist" aria-label="预览与源码视图">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stageMode === 'preview'}
+                className={stageMode === 'preview' ? 'is-active' : ''}
+                onClick={() => setStageMode('preview')}
+              >
+                <Eye size={12} aria-hidden="true" />
+                <span>预览</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stageMode === 'split'}
+                className={stageMode === 'split' ? 'is-active' : ''}
+                onClick={() => setStageMode('split')}
+              >
+                <Columns2 size={12} aria-hidden="true" />
+                <span>分栏</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stageMode === 'code'}
+                className={stageMode === 'code' ? 'is-active' : ''}
+                onClick={() => setStageMode('code')}
+              >
+                <Code2 size={12} aria-hidden="true" />
+                <span>源码</span>
+              </button>
+            </div>
+
+            <div className="orca-icon-actions">
+              <button
+                type="button"
+                className="orca-icon-btn"
+                title="重新加载预览"
+                aria-label="重新加载预览"
+                onClick={() => setReloadKey(key => key + 1)}
+              >
+                <RefreshCw size={13} />
+              </button>
+              <button
+                type="button"
+                className="orca-icon-btn"
+                title={copied ? '已复制源码' : '复制当前文件源码'}
+                aria-label="复制当前文件源码"
+                onClick={() => { void handleCopyCode(); }}
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+              </button>
+            </div>
+
+            {selectedRun.judge && (
+              <div className="orca-popover-anchor" ref={judgeMenuRef}>
+                <button
+                  type="button"
+                  className={`orca-judge-trigger is-${selectedRun.judge.status}${judgeOpen ? ' is-open' : ''}`}
+                  aria-expanded={judgeOpen}
+                  aria-haspopup="dialog"
+                  title="查看检验详情与运行信息"
+                  onClick={() => {
+                    setRunMenuOpen(false);
+                    setJudgeOpen(open => !open);
+                  }}
+                >
+                  {selectedRun.judge.status === 'pass' ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                  <span>{selectedRun.judge.score}</span>
+                  <ChevronDown size={11} className="orca-chevron" aria-hidden="true" />
+                </button>
+
+                {judgeOpen && (
+                  <div className="orca-popover orca-judge-popover" role="dialog" aria-label="检验详情与运行信息">
+                    <div className="orca-popover-head">
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span className={`orca-score-badge is-${selectedRun.judge.status}`}>
+                          {selectedRun.judge.score}/100 · {selectedRun.judge.status.toUpperCase()}
+                        </span>
+                        <strong>自动检验</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="orca-text-btn"
+                        disabled={disabled || busyAction === `judge:${selectedRun.runId}`}
+                        onClick={() => { void handleRerunJudge(selectedRun); }}
+                      >
+                        {busyAction === `judge:${selectedRun.runId}` ? <LoaderCircle size={11} className="spin" /> : <RefreshCw size={11} />}
+                        <span>重新校验</span>
+                      </button>
+                    </div>
+
+                    <p className="orca-judge-popover-summary">{selectedRun.judge.summary}</p>
+
+                    <div className="orca-judge-popover-checks">
+                      {selectedRun.judge.checks.map(check => (
+                        <div key={`${check.kind}:${check.name}`} className={`orca-judge-check-row is-${check.status}`}>
+                          <span className="orca-judge-check-dot" aria-hidden="true" />
+                          <div>
+                            <strong>{check.name}</strong>
+                            <span>{check.summary}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {judgeDetailsText && <div className="orca-judge-details">{judgeDetailsText}</div>}
+
+                    {selectedRun.llmReview && (
+                      <div className="orca-judge-popover-section">
+                        <div className="orca-popover-subhead">
+                          <span>LLM 评审</span>
+                          <span className={`orca-score-badge is-${selectedRun.llmReview.status}`}>
+                            {selectedRun.llmReview.score}/100
+                          </span>
+                        </div>
+                        <p className="orca-judge-popover-summary">{selectedRun.llmReview.summary}</p>
+                      </div>
+                    )}
+
+                    <div className="orca-judge-popover-meta">
+                      <span>{selectedRun.harness} / {selectedRun.model}</span>
+                      {selectedRun.mcpMounted && <span>MCP</span>}
+                      {selectedRun.workspaceRelPath && <code>{selectedRun.workspaceRelPath}</code>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hasJudgeIssue && (
+              <button
+                type="button"
+                className="orca-btn is-danger"
+                disabled={disabled}
+                onClick={() => handleSendFixToAgent(selectedRun)}
+              >
+                <Wrench size={12} />
+                <span>发回修复</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`orca-cta-pill${selectedRun.adopted ? ' is-adopted' : ''}`}
+              disabled={disabled || selectedRun.status === 'running' || busyAction === `adopt:${selectedRun.runId}`}
+              onClick={() => { void handleAdopt(selectedRun); }}
+            >
+              {busyAction === `adopt:${selectedRun.runId}` ? <LoaderCircle size={13} className="spin" /> : <Check size={13} />}
+              <span>{selectedRun.adopted ? '已采纳' : '采纳此方案'}</span>
+            </button>
+          </div>
+        )}
       </header>
 
       {bannerError && (
         <div className="orca-banner-error" role="alert">
           <span>{bannerError}</span>
-          <button type="button" className="orca-btn" onClick={() => setBannerError('')}><X size={12} /></button>
+          <button type="button" className="orca-icon-btn" onClick={() => setBannerError('')}><X size={12} /></button>
         </div>
       )}
       {bannerInfo && (
         <div className="orca-banner-info" role="status">
           <span>{bannerInfo}</span>
-          <button type="button" className="orca-btn" onClick={() => setBannerInfo('')}><X size={12} /></button>
+          <button type="button" className="orca-icon-btn" onClick={() => setBannerInfo('')}><X size={12} /></button>
         </div>
       )}
 
       {viewMode === 'bakeoff' ? (
         <div className="orca-bakeoff">
+          <div className="orca-bakeoff-status">
+            <span className="orca-harness-pill is-active" title={activeHarness?.description}>
+              <span className="orca-dot" aria-hidden="true" />
+              <span>{activeHarness?.label || 'Codex App Server'}</span>
+            </span>
+            {budget && (
+              <span
+                className="orca-budget-pill"
+                title={`全局并发 ${budget.activeGlobalRuns}/${budget.maxGlobalConcurrent} · 排队 ${budget.queuedRuns}`}
+              >
+                <Cpu size={11} aria-hidden="true" />
+                <span>并发 {budget.activeProjectRuns}/{budget.maxProjectConcurrent}</span>
+              </span>
+            )}
+          </div>
           <div className="orca-bakeoff-card">
-            <div className="orca-field">
-              <label htmlFor="orca-bakeoff-title">实验标题（可选）</label>
-              <input
-                id="orca-bakeoff-title"
-                type="text"
-                placeholder="例如：交互式太阳系轨道模拟器 / 产品着陆页对比"
-                value={bakeoffTitle}
-                onChange={event => setBakeoffTitle(event.target.value)}
-              />
-            </div>
-            <div className="orca-field">
-              <label htmlFor="orca-bakeoff-prompt">编码实验任务描述</label>
-              <textarea
-                id="orca-bakeoff-prompt"
-                placeholder="描述你想让多个模型 / 方案路线并行实现的交互应用、组件或可视化原型…"
-                value={bakeoffPrompt}
-                onChange={event => setBakeoffPrompt(event.target.value)}
-              />
-            </div>
             <div className="orca-field">
               <label htmlFor="orca-bakeoff-tier">运行层级（Dual-Engine Tier）</label>
               <select
@@ -559,92 +977,277 @@ export default function OrcaCodeLabPanel({
                 <option value="tier2-sandbox">Tier 2 · 隔离工作区代码与脚本执行</option>
               </select>
             </div>
+            <div className="orca-inline-options">
+              <label className="orca-checkbox">
+                <input
+                  type="checkbox"
+                  checked={bakeoffMountMcp}
+                  onChange={event => setBakeoffMountMcp(event.target.checked)}
+                />
+                <span>透传 platform_tools MCP</span>
+              </label>
+              <label className="orca-checkbox" style={{ opacity: 0.5, cursor: 'not-allowed' }} title="已默认关闭，仅保留零耗时的客观裁判校验">
+                <input
+                  type="checkbox"
+                  checked={false}
+                  disabled
+                  readOnly
+                />
+                <span>对跑后自动执行 LLM 评审（已关闭）</span>
+              </label>
+            </div>
           </div>
 
           <div className="orca-bakeoff-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <strong>2D 对照实验矩阵（Approach × Model / Harness）</strong>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <strong>对比维度配置（方法 / 模型 / 方法 × 模型）</strong>
+              <span style={{ fontSize: 11, color: 'var(--iui-muted)' }}>
+                当前引擎：<strong>Codex App Server</strong>（自动按所选模型路由对应 LLM Provider）
+              </span>
+            </div>
+
+            <div className="orca-dim-tabs" role="tablist" aria-label="对比维度选择">
               <button
                 type="button"
-                className="orca-btn"
-                disabled={contenders.length >= 4}
-                onClick={() => setContenders(prev => [
-                  ...prev,
-                  {
-                    id: `c-${Date.now()}`,
-                    harness: 'codex',
-                    model: currentModel,
-                    effort: currentEffort,
-                    approach: `路线 ${String.fromCharCode(65 + prev.length)}：差异化探索方案`,
-                  },
-                ])}
+                role="tab"
+                aria-selected={compareDim === 'approach'}
+                className={`orca-dim-tab${compareDim === 'approach' ? ' is-active' : ''}`}
+                onClick={() => setCompareDim('approach')}
               >
-                <Plus size={13} />
-                <span>添加对照路线 ({contenders.length}/4)</span>
+                <span className="orca-dim-tab-title">方法 / 路线</span>
+                <span className="orca-dim-tab-desc">单模型 · 多路线对比</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={compareDim === 'model'}
+                className={`orca-dim-tab${compareDim === 'model' ? ' is-active' : ''}`}
+                onClick={() => setCompareDim('model')}
+              >
+                <span className="orca-dim-tab-title">模型对比</span>
+                <span className="orca-dim-tab-desc">同一路线 · 多模型对跑</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={compareDim === 'matrix'}
+                className={`orca-dim-tab${compareDim === 'matrix' ? ' is-active' : ''}`}
+                onClick={() => setCompareDim('matrix')}
+              >
+                <span className="orca-dim-tab-title">方法 × 模型</span>
+                <span className="orca-dim-tab-desc">交叉矩阵 · 如 2×2=4 通道</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                disabled
+                aria-disabled="true"
+                className="orca-dim-tab"
+                title="跨引擎对比（如 Codex 对比 Claude SDK）将在后续版本开放"
+              >
+                <span className="orca-dim-tab-title">引擎对比（以后）</span>
+                <span className="orca-dim-tab-desc">Codex 对比 Claude SDK</span>
               </button>
             </div>
-            {contenders.map((contender, index) => (
-              <div key={contender.id} className="orca-contender-row">
+
+            {/* 模型配置区 */}
+            <div className="orca-dim-section">
+              <div className="orca-dim-section-head">
+                <span>
+                  {compareDim === 'approach' ? '1. 选择模型（单模型）' : `1. 勾选参与对比的模型（已选 ${selectedModels.length} 个）`}
+                </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--iui-muted)' }}>推理强度</span>
+                  <select
+                    aria-label="推理强度"
+                    style={{ width: 'auto', padding: '3px 8px', fontSize: 11 }}
+                    value={compareEffort}
+                    onChange={event => setCompareEffort(event.target.value)}
+                  >
+                    <option value="low">low</option>
+                    <option value="medium">medium</option>
+                    <option value="high">high</option>
+                  </select>
+                </div>
+              </div>
+
+              {compareDim === 'approach' ? (
                 <select
-                  aria-label={`路线 ${index + 1} Harness`}
-                  value={contender.harness}
-                  onChange={event => {
-                    const nextHarness = event.target.value as AgentHarnessId;
-                    setContenders(prev => prev.map(item => item.id === contender.id ? { ...item, harness: nextHarness } : item));
-                  }}
-                >
-                  {AGENT_HARNESS_IDS.map(harnessId => {
-                    const descriptor = harnesses.find(h => h.id === harnessId);
-                    const available = descriptor ? descriptor.available : harnessId === 'codex';
-                    return (
-                      <option key={harnessId} value={harnessId} disabled={!available}>
-                        {AGENT_HARNESS_LABELS[harnessId]}{available ? '' : ' (预留)'}
-                      </option>
-                    );
-                  })}
-                </select>
-                <select
-                  aria-label={`路线 ${index + 1} 模型`}
-                  value={contender.model}
-                  onChange={event => {
-                    const nextModel = event.target.value;
-                    setContenders(prev => prev.map(item => item.id === contender.id ? { ...item, model: nextModel } : item));
-                  }}
+                  aria-label="执行模型"
+                  value={singleModel}
+                  onChange={event => setSingleModel(event.target.value)}
                 >
                   {selectableModels.map(option => (
-                    <option key={option.model} value={option.model}>{option.label}</option>
+                    <option key={option.model} value={option.model}>
+                      {option.label}{option.provider ? ` (${option.provider})` : ''}
+                    </option>
                   ))}
                 </select>
+              ) : (
+                <div className="orca-model-chip-grid" role="group" aria-label="参与对比的模型">
+                  {selectableModels.map(option => {
+                    const checked = selectedModels.includes(option.model);
+                    return (
+                      <button
+                        key={option.model}
+                        type="button"
+                        className={`orca-model-chip${checked ? ' is-selected' : ''}`}
+                        onClick={() => toggleSelectedModel(option.model)}
+                      >
+                        {checked && <Check size={12} />}
+                        <span>{option.label}</span>
+                        {option.provider && <span className="orca-meta-chip">{option.provider}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* 方法 / 路线提案与勾选区 */}
+            <div className="orca-dim-section">
+              <div className="orca-dim-section-head">
+                <span>
+                  {compareDim === 'model'
+                    ? '2. 统一方法 / 路线约束（所有模型共用）'
+                    : `2. 选择候选路线 / 方法（已勾选 ${checkedApproaches.length}/${approaches.length} 条${routeProposalSource === 'ai' ? ' · AI 已结合当前需求生成' : ''}）`}
+                </span>
+                {compareDim !== 'model' && (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="orca-btn"
+                      disabled={disabled || busyAction === 'propose-routes'}
+                      onClick={() => { void handleProposeRoutes(); }}
+                    >
+                      {busyAction === 'propose-routes' ? <LoaderCircle size={12} className="spin" /> : <Sparkles size={12} />}
+                      <span>AI 生成候选路线</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="orca-btn"
+                      disabled={approaches.length >= 4}
+                      onClick={() => setApproaches(prev => [
+                        ...prev,
+                        {
+                          id: `r-${Date.now()}`,
+                          title: `路线 ${String.fromCharCode(65 + prev.length)}：自定义探索方案`,
+                          summary: '自定义实现约束与差异化方向。',
+                          approach: `路线 ${String.fromCharCode(65 + prev.length)}：自定义探索方案`,
+                          selected: true,
+                        },
+                      ])}
+                    >
+                      <Plus size={12} />
+                      <span>添加路线</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {compareDim === 'model' ? (
                 <input
                   type="text"
-                  aria-label={`路线 ${index + 1} 风格或实现思路`}
-                  placeholder="方案思路标签（如：极简瑞士风 / 动效优先）"
-                  value={contender.approach}
-                  onChange={event => {
-                    const nextApproach = event.target.value;
-                    setContenders(prev => prev.map(item => item.id === contender.id ? { ...item, approach: nextApproach } : item));
-                  }}
+                  aria-label="统一方法或路线要求"
+                  placeholder="可选：限定所有模型走同一方法/路线，例如“纯 Canvas 2D 物理模拟，极简瑞士风”"
+                  value={singleApproach}
+                  onChange={event => setSingleApproach(event.target.value)}
                 />
-                <button
-                  type="button"
-                  className="orca-btn"
-                  aria-label="移除该对照路线"
-                  disabled={contenders.length <= 1}
-                  onClick={() => setContenders(prev => prev.filter(item => item.id !== contender.id))}
-                >
-                  <Trash2 size={13} />
-                </button>
+              ) : (
+                <div className="orca-route-card-list" role="group" aria-label="勾选要执行的候选路线">
+                  {approaches.map((route, index) => (
+                    <div
+                      key={route.id}
+                      className={`orca-route-card${route.selected ? ' is-selected' : ''}`}
+                    >
+                      <label className="orca-route-card-check" aria-label={`勾选 ${route.title}`}>
+                        <input
+                          type="checkbox"
+                          checked={route.selected}
+                          onChange={event => {
+                            const checked = event.target.checked;
+                            setApproaches(prev => prev.map(item => item.id === route.id ? { ...item, selected: checked } : item));
+                          }}
+                        />
+                      </label>
+                      <div className="orca-route-card-body">
+                        <div className="orca-route-card-top">
+                          <input
+                            type="text"
+                            className="orca-route-title-input"
+                            aria-label={`路线 ${index + 1} 标题`}
+                            placeholder="路线名称（如：纯 Canvas 2D 物理模拟）"
+                            value={route.title}
+                            onChange={event => {
+                              const value = event.target.value;
+                              setApproaches(prev => prev.map(item => item.id === route.id ? { ...item, title: value } : item));
+                            }}
+                          />
+                          {route.recommended && <span className="orca-meta-chip is-mcp">推荐</span>}
+                        </div>
+                        <input
+                          type="text"
+                          className="orca-route-summary-input"
+                          aria-label={`路线 ${index + 1} 实现策略`}
+                          placeholder="描述该路线的技术选型、视觉风格或交互策略"
+                          value={route.approach}
+                          onChange={event => {
+                            const value = event.target.value;
+                            setApproaches(prev => prev.map(item => item.id === route.id ? { ...item, approach: value, summary: value } : item));
+                          }}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="orca-btn"
+                        aria-label="移除该路线"
+                        disabled={approaches.length <= 1}
+                        onClick={() => setApproaches(prev => prev.filter(item => item.id !== route.id))}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 已选通道预览 */}
+            <div className="orca-dim-section">
+              <div className="orca-dim-section-head">
+                <span>3. 待执行实验通道（{channelDimensionSummary} = {generatedChannels.length} 个通道）</span>
+                {tooManyChannels && (
+                  <span style={{ fontSize: 11, color: 'var(--iui-danger)' }}>
+                    单次最多 {MAX_COMPARE_CHANNELS} 个通道，请取消部分路线或模型勾选
+                  </span>
+                )}
+                {!tooManyChannels && generatedChannels.length === 0 && (
+                  <span style={{ fontSize: 11, color: 'var(--iui-danger)' }}>
+                    请至少勾选 1 条候选路线
+                  </span>
+                )}
               </div>
-            ))}
+              <div className="orca-channel-preview">
+                {generatedChannels.map((channel, idx) => (
+                  <span key={channel.key} className="orca-channel-pill">
+                    <span className="orca-channel-index">#{idx + 1}</span>
+                    <span>{channel.modelLabel}</span>
+                    <span style={{ color: 'var(--iui-muted)' }}>×</span>
+                    <span>{channel.title}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
               <button
                 type="button"
                 className="orca-btn is-primary"
-                disabled={disabled || busyAction === 'bakeoff' || !bakeoffPrompt.trim()}
+                disabled={disabled || busyAction === 'bakeoff' || busyAction === 'propose-routes' || generatedChannels.length < 1 || tooManyChannels}
                 onClick={() => { void handleLaunchBakeoff(); }}
               >
                 {busyAction === 'bakeoff' ? <LoaderCircle size={14} className="spin" /> : <Play size={14} />}
-                <span>启动 {contenders.length} 路隔离并行编码实验</span>
+                <span>开始执行（已选 {generatedChannels.length} 个通道 · {channelDimensionSummary}）</span>
               </button>
             </div>
           </div>
@@ -654,12 +1257,12 @@ export default function OrcaCodeLabPanel({
           <Code2 size={30} strokeWidth={1.6} />
           <h3>让代码灵感，先做一次隔离实验</h3>
           <p>
-            在左侧对话中直接提出编码或交互原型需求（Agent 会自动通过 Orca 发布到此处并运行客观裁判），或直接发起多模型并排对照实验。
+            在左侧对话中直接提出编码或交互原型需求（Agent 会自动通过 RunMatrix 发布到此处并运行客观裁判），或直接进入对比实验配置发起多路线 / 多模型对跑。
           </p>
           <div className="orca-empty-actions">
             <button type="button" className="orca-btn is-primary" onClick={() => setViewMode('bakeoff')}>
               <Sparkles size={13} />
-              <span>发起多模型对比实验</span>
+              <span>配置对比实验（路线 / 模型）</span>
             </button>
             <button
               type="button"
@@ -673,8 +1276,8 @@ export default function OrcaCodeLabPanel({
         </div>
       ) : viewMode === 'compare' ? (
         <div className="orca-compare-body">
-          <div className="orca-run-strip" aria-label="选择参与并排对比的运行结果（最多 3 个）">
-            <span style={{ fontSize: 12, color: 'var(--iui-muted)', whiteSpace: 'nowrap' }}>选择对比项（2–3 路）：</span>
+          <div className="orca-run-strip" aria-label="选择参与并排对比的运行结果（最多 4 个）">
+            <span style={{ fontSize: 12, color: 'var(--iui-muted)', whiteSpace: 'nowrap' }}>选择对比项（最多 4 路）：</span>
             {runs.map(run => {
               const checked = effectiveCompareIds.includes(run.runId);
               return (
@@ -688,6 +1291,7 @@ export default function OrcaCodeLabPanel({
                   <span>{run.title}</span>
                   <span className="orca-run-pill-model">{run.model}</span>
                   {run.judge && <span className={`orca-score-badge is-${run.judge.status}`}>{run.judge.score}</span>}
+                  {run.llmReview && <span className={`orca-score-badge is-${run.llmReview.status}`}>LLM {run.llmReview.score}</span>}
                 </button>
               );
             })}
@@ -708,12 +1312,16 @@ export default function OrcaCodeLabPanel({
                         ) : run.judge ? (
                           <span className={`orca-score-badge is-${run.judge.status}`}>{run.judge.score}/100</span>
                         ) : null}
+                        {run.llmReview && (
+                          <span className={`orca-score-badge is-${run.llmReview.status}`}>LLM {run.llmReview.score}</span>
+                        )}
                       </div>
                     </div>
                     <div className="orca-compare-meta">
                       <span>{run.harness}</span>
                       <span>·</span>
                       <code>{run.model}</code>
+                      {run.mcpMounted && <span className="orca-meta-chip is-mcp">MCP</span>}
                       {run.approach && <><span>·</span><span>{run.approach}</span></>}
                       {run.durationMs ? <><span>·</span><span>{formatDuration(run.durationMs)}</span></> : null}
                     </div>
@@ -723,7 +1331,7 @@ export default function OrcaCodeLabPanel({
                   </div>
                   <footer className="orca-compare-card-foot">
                     <span style={{ fontSize: 11, color: 'var(--iui-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {run.judge?.summary || (run.status === 'running' ? '正在执行并等待客观裁判…' : '等待裁判校验')}
+                      {run.llmReview?.summary || run.judge?.summary || (run.status === 'running' ? '正在执行并等待客观裁判…' : '等待裁判校验')}
                     </span>
                     <div style={{ display: 'inline-flex', gap: 6, flexShrink: 0 }}>
                       <button
@@ -750,132 +1358,26 @@ export default function OrcaCodeLabPanel({
         </div>
       ) : (
         <div className="orca-single-body">
-          <div className="orca-run-strip" role="tablist" aria-label="编码实验运行列表">
-            {runs.map(run => (
-              <button
-                key={run.runId}
-                type="button"
-                role="tab"
-                aria-selected={selectedRun?.runId === run.runId}
-                className={`orca-run-pill${selectedRun?.runId === run.runId ? ' is-selected' : ''}`}
-                onClick={() => setSelectedRunId(run.runId)}
-              >
-                {run.status === 'running' && <LoaderCircle size={12} className="spin" />}
-                <span>{run.title}</span>
-                <span className="orca-run-pill-model">{run.model}</span>
-                {run.judge && <span className={`orca-score-badge is-${run.judge.status}`}>{run.judge.score}</span>}
-                {run.adopted && <span className="orca-adopted-tag"><Check size={10} /> 采纳</span>}
-              </button>
-            ))}
-          </div>
-
           {selectedRun && (
             <>
-              <div className="orca-toolbar">
-                <div className="orca-toolbar-group">
-                  <button
-                    type="button"
-                    className={`orca-btn${stageMode === 'preview' ? ' is-active' : ''}`}
-                    onClick={() => setStageMode('preview')}
-                  >
-                    <Eye size={13} />
-                    <span>预览</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`orca-btn${stageMode === 'split' ? ' is-active' : ''}`}
-                    onClick={() => setStageMode('split')}
-                  >
-                    <Columns2 size={13} />
-                    <span>分栏</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`orca-btn${stageMode === 'code' ? ' is-active' : ''}`}
-                    onClick={() => setStageMode('code')}
-                  >
-                    <Code2 size={13} />
-                    <span>源码 ({selectedRun.files.length || 1})</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="orca-btn"
-                    title="重新加载预览沙箱"
-                    onClick={() => setReloadKey(key => key + 1)}
-                  >
-                    <RefreshCw size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="orca-btn"
-                    title="复制当前文件源码"
-                    onClick={() => { void handleCopyCode(); }}
-                  >
-                    {copied ? <Check size={13} /> : <Copy size={13} />}
-                    <span>{copied ? '已复制' : '复制'}</span>
-                  </button>
-                </div>
-
-                <div className="orca-toolbar-group">
-                  <button
-                    type="button"
-                    className="orca-btn"
-                    disabled={disabled || busyAction === `judge:${selectedRun.runId}`}
-                    onClick={() => { void handleRerunJudge(selectedRun); }}
-                  >
-                    {busyAction === `judge:${selectedRun.runId}` ? <LoaderCircle size={13} className="spin" /> : <ShieldCheck size={13} />}
-                    <span>重跑裁判</span>
-                  </button>
-                  {selectedRun.judge && selectedRun.judge.status !== 'pass' && (
+              {hasJudgeIssue && (
+                <div className="orca-issue-strip" role="status">
+                  <div className="orca-issue-strip-text">
+                    <ShieldAlert size={13} aria-hidden="true" />
+                    <span>{selectedRun.judge?.summary || selectedRun.llmReview?.summary || '检测到运行或校验问题'}</span>
+                  </div>
+                  <div className="orca-issue-strip-actions">
+                    <button type="button" className="orca-text-btn" onClick={() => setJudgeOpen(true)}>查看详情</button>
                     <button
                       type="button"
                       className="orca-btn is-danger"
                       disabled={disabled}
                       onClick={() => handleSendFixToAgent(selectedRun)}
                     >
-                      <Wrench size={13} />
+                      <Wrench size={12} />
                       <span>发回 Agent 修复</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="orca-btn is-primary"
-                    disabled={disabled || selectedRun.status === 'running' || busyAction === `adopt:${selectedRun.runId}`}
-                    onClick={() => { void handleAdopt(selectedRun); }}
-                  >
-                    {busyAction === `adopt:${selectedRun.runId}` ? <LoaderCircle size={13} className="spin" /> : <Check size={13} />}
-                    <span>{selectedRun.adopted ? '已采纳为主方案' : '采纳此方案'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {selectedRun.judge && (
-                <div className="orca-judge-bar" aria-label="Objective Judge 客观裁判报告">
-                  <div className="orca-judge-summary-row">
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <span className={`orca-score-badge is-${selectedRun.judge.status}`}>
-                        Objective Judge · {selectedRun.judge.score}/100 ({selectedRun.judge.status.toUpperCase()})
-                      </span>
-                      <span style={{ fontSize: 12, color: 'var(--iui-muted)' }}>{selectedRun.judge.summary}</span>
-                    </div>
-                    <span style={{ fontSize: 11, color: 'var(--iui-muted)', fontFamily: 'var(--iui-mono)' }}>
-                      {selectedRun.harness} / {selectedRun.model}
-                      {selectedRun.workspaceRelPath ? ` · ${selectedRun.workspaceRelPath}` : ''}
-                    </span>
                   </div>
-                  <div className="orca-judge-checks">
-                    {selectedRun.judge.checks.map(check => (
-                      <span
-                        key={`${check.kind}:${check.name}`}
-                        className={`orca-judge-check is-${check.status}`}
-                        title={check.details || check.summary}
-                      >
-                        <strong>{check.name}</strong>
-                        <span>· {check.summary}</span>
-                      </span>
-                    ))}
-                  </div>
-                  {judgeDetailsText && <div className="orca-judge-details">{judgeDetailsText}</div>}
                 </div>
               )}
 

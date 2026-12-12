@@ -195,7 +195,9 @@ export function groupAgentDeliverables(
         adopted: info?.adopted,
       };
     }),
-  ].sort((a, b) => a.at.localeCompare(b.at));
+  ]
+    .filter(item => item.status !== 'failed')
+    .sort((a, b) => a.at.localeCompare(b.at));
 
   const buckets = new Map<string, RawItem[]>();
   for (const item of raw) {

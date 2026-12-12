@@ -200,50 +200,67 @@
   box-shadow: none;
 }
 
-/* Buttons */
-[data-ui-kit="shadcn"] > .iui-button {
+/* Buttons (unlayered so legacy styles.css `button { color: inherit }` cannot erase contrast) */
+[data-ui-kit="shadcn"] > .iui-button,
+[data-ui-kit="shadcn"] [data-slot="button"] {
   border-radius: var(--sh-radius-sm);
   font-weight: 500;
   letter-spacing: -0.01em;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
-[data-ui-kit="shadcn"] > .iui-button-solid {
+[data-ui-kit="shadcn"] > .iui-button-solid,
+[data-ui-kit="shadcn"] [data-slot="button"][data-variant="default"] {
   background: var(--sh-primary);
   color: var(--sh-primary-fg);
   border: 1px solid transparent;
   box-shadow: var(--sh-shadow-xs);
 }
 
-[data-ui-kit="shadcn"] > .iui-button-solid:hover:not(:disabled) {
+[data-ui-kit="shadcn"] > .iui-button-solid:hover:not(:disabled),
+[data-ui-kit="shadcn"] [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
   background: var(--sh-primary-hover);
+  color: var(--sh-primary-fg);
 }
 
-[data-ui-kit="shadcn"] > .iui-button-outline {
+[data-ui-kit="shadcn"] > .iui-button-outline,
+[data-ui-kit="shadcn"] [data-slot="button"][data-variant="outline"] {
   background: var(--sh-bg);
   color: var(--sh-fg);
   border: 1px solid var(--sh-input);
   box-shadow: var(--sh-shadow-xs);
 }
 
-[data-ui-kit="shadcn"] > .iui-button-outline:hover:not(:disabled) {
+[data-ui-kit="shadcn"] > .iui-button-outline:hover:not(:disabled),
+[data-ui-kit="shadcn"] [data-slot="button"][data-variant="outline"]:hover:not(:disabled) {
   background: var(--sh-accent);
   border-color: var(--sh-border-strong);
+  color: var(--sh-fg);
 }
 
-[data-ui-kit="shadcn"] > .iui-button-soft {
+[data-ui-kit="shadcn"] > .iui-button-soft,
+[data-ui-kit="shadcn"] [data-slot="button"][data-variant="secondary"] {
   background: var(--sh-secondary);
   color: var(--sh-secondary-fg);
   border: 1px solid transparent;
 }
 
-[data-ui-kit="shadcn"] > .iui-button-ghost {
+[data-ui-kit="shadcn"] > .iui-button-ghost,
+[data-ui-kit="shadcn"] [data-slot="button"][data-variant="ghost"] {
   background: transparent;
   color: var(--sh-fg);
 }
 
-[data-ui-kit="shadcn"] > .iui-button-ghost:hover:not(:disabled) {
+[data-ui-kit="shadcn"] > .iui-button-ghost:hover:not(:disabled),
+[data-ui-kit="shadcn"] [data-slot="button"][data-variant="ghost"]:hover:not(:disabled) {
   background: var(--sh-accent);
+  color: var(--sh-fg);
+}
+
+[data-ui-kit="shadcn"] [data-slot="button"][data-variant="destructive"] {
+  background: var(--sh-destructive);
+  color: var(--sh-destructive-fg);
+  border: 1px solid transparent;
 }
 
 [data-ui-kit="shadcn"] > .iui-button:focus-visible,
@@ -301,6 +318,11 @@
   box-shadow: 0 0 0 1px var(--sh-ring);
 }
 
+/* Card control rhythm */
+[data-ui-kit="shadcn"] [data-slot="card-content"] {
+  gap: 14px;
+}
+
 /* SegmentedControl (shadcn TabsList style) */
 [data-ui-kit="shadcn"] > .iui-segmented,
 [data-ui-kit="shadcn"] [data-slot="tabs-list"] {
@@ -308,7 +330,7 @@
   border: 1px solid var(--sh-border);
   border-radius: var(--sh-radius-md);
   padding: 3px;
-  gap: 2px;
+  gap: 3px;
   color: var(--sh-muted-fg);
 }
 
@@ -316,6 +338,7 @@
 [data-ui-kit="shadcn"] [data-slot="tabs-trigger"] {
   border-radius: calc(var(--sh-radius-md) - 2px);
   background: transparent;
+  padding: 5px 11px;
   font-weight: 500;
   color: var(--sh-muted-fg);
 }
@@ -330,6 +353,7 @@
 [data-ui-kit="shadcn"] [data-slot="tabs-trigger"][aria-selected="true"] {
   background: var(--sh-bg);
   color: var(--sh-fg);
+  border: 1px solid var(--sh-border);
   box-shadow: var(--sh-shadow-xs);
 }
 

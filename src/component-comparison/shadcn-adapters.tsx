@@ -81,7 +81,7 @@ export const ShadcnButtonComponent = defineComponent({
         variant={variant}
         size={size}
         disabled={!!props.disabled || streaming}
-        className={isFullWidth(props.block) ? 'w-full' : undefined}
+        className={isFullWidth(props.block) ? 'w-full' : 'self-start'}
         onClick={() => run(label, props.action, true)}
       >
         {props.icon ? <Glyph name={props.icon} size={props.size === 'sm' ? 14 : 16} /> : null}
@@ -413,12 +413,12 @@ export const ShadcnSegmentedControlComponent = defineComponent({
   props: BaseSegmentedControl.props,
   description: BaseSegmentedControl.description,
   component: function ShadcnSegmentedControlView({ props, statementId }) {
-    const field = useStateField(useFieldName(undefined, statementId), props.value);
+    const field = useStateField(useFieldName(props.label, statementId), props.value);
     const value = field.value == null ? '' : String(field.value);
     const choices = optionList(props.options);
-    return (
+    const tabs = (
       <ShadcnTabs value={value} onValueChange={next => { if (next != null) field.setValue(String(next)); }}>
-        <ShadcnTabsList className={isFullWidth(props.block) ? 'w-full' : undefined}>
+        <ShadcnTabsList className={isFullWidth(props.block) ? 'w-full flex-wrap h-auto' : 'flex-wrap h-auto'}>
           {choices.map((o, i) => (
             <ShadcnTabsTrigger key={`${o.value}-${i}`} value={o.value}>
               {o.label}
@@ -426,6 +426,13 @@ export const ShadcnSegmentedControlComponent = defineComponent({
           ))}
         </ShadcnTabsList>
       </ShadcnTabs>
+    );
+    if (!props.label) return tabs;
+    return (
+      <div className="grid gap-1.5">
+        <ShadcnLabel>{props.label}</ShadcnLabel>
+        {tabs}
+      </div>
     );
   },
 });

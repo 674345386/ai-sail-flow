@@ -141,7 +141,25 @@ export function LiveWaveSparkleIcon({ size = 18, className, ...props }: SVGProps
   );
 }
 
+function MiniSnowflake({ cx, cy, r, rotate = 0, opacity = 0.45 }: { cx: number; cy: number; r: number; rotate?: number; opacity?: number }) {
+  const arms = [0, 60, 120, 180, 240, 300];
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotate})`} stroke="#84b8ee" strokeLinecap="round" opacity={opacity}>
+      {arms.map(deg => (
+        <g key={deg} transform={`rotate(${deg})`}>
+          <line x1="0" y1="0" x2="0" y2={-r} strokeWidth={Math.max(0.65, r * 0.085)} />
+          <line x1="0" y1={-r * 0.58} x2={-r * 0.28} y2={-r * 0.82} strokeWidth={Math.max(0.55, r * 0.07)} />
+          <line x1="0" y1={-r * 0.58} x2={r * 0.28} y2={-r * 0.82} strokeWidth={Math.max(0.55, r * 0.07)} />
+        </g>
+      ))}
+      <circle cx="0" cy="0" r={Math.max(0.7, r * 0.13)} fill="#b8d9fa" stroke="none" />
+    </g>
+  );
+}
+
 export function FrostCornerFiligree({ position }: { position: 'top-right' | 'bottom-left' }) {
+  const uid = useId();
+  const mistId = `${uid}-mist`;
   return (
     <svg
       className={`iua-frost-filigree is-${position}`}
@@ -149,21 +167,29 @@ export function FrostCornerFiligree({ position }: { position: 'top-right' | 'bot
       fill="none"
       aria-hidden="true"
     >
-      <g stroke="#7eb4e8" strokeLinecap="round" opacity="0.46">
-        <path d="M180 6L138 36M162 2L144 30M176 22L148 38M154 24L134 16M146 32L122 30" strokeWidth="1.15" />
-        <path d="M178 40L132 62M164 48L150 68M174 58L142 74M148 54L126 52" strokeWidth="0.95" />
-        <path d="M136 2L116 26M126 14L108 14M122 20L106 30" strokeWidth="0.85" />
-        <path d="M108 4L96 18M98 12L86 12" strokeWidth="0.7" opacity="0.7" />
-        <path d="M174 72L152 88M166 80L154 94" strokeWidth="0.8" opacity="0.65" />
-      </g>
-      <g fill="#a6cef4" opacity="0.55">
-        <circle cx="152" cy="14" r="1.4" />
-        <circle cx="168" cy="30" r="1.6" />
-        <circle cx="136" cy="42" r="1.2" />
-        <circle cx="158" cy="56" r="1.3" />
-        <circle cx="120" cy="20" r="1.1" />
-        <circle cx="142" cy="68" r="1.1" />
-        <circle cx="102" cy="10" r="0.9" />
+      <defs>
+        <radialGradient id={mistId} cx="168" cy="12" r="115" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#a7cff7" stopOpacity="0.34" />
+          <stop offset="48%" stopColor="#cce3fb" stopOpacity="0.14" />
+          <stop offset="100%" stopColor="#e8f3fe" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect x="0" y="0" width="180" height="96" fill={`url(#${mistId})`} />
+      <MiniSnowflake cx={162} cy={18} r={11.5} rotate={14} opacity={0.44} />
+      <MiniSnowflake cx={136} cy={14} r={7.2} rotate={32} opacity={0.34} />
+      <MiniSnowflake cx={165} cy={46} r={8.4} rotate={8} opacity={0.36} />
+      <MiniSnowflake cx={143} cy={38} r={5.4} rotate={24} opacity={0.28} />
+      <MiniSnowflake cx={114} cy={11} r={4.6} rotate={18} opacity={0.24} />
+      <MiniSnowflake cx={154} cy={68} r={5.8} rotate={40} opacity={0.26} />
+      <g fill="#9ec9f5">
+        <circle cx={150} cy={27} r="1.4" opacity="0.46" />
+        <circle cx={173} cy={31} r="1.7" opacity="0.42" />
+        <circle cx={126} cy={26} r="1.2" opacity="0.34" />
+        <circle cx={159} cy={56} r="1.2" opacity="0.36" />
+        <circle cx={132} cy={52} r="1.0" opacity="0.26" />
+        <circle cx={102} cy={16} r="0.95" opacity="0.24" />
+        <circle cx={171} cy={62} r="1.1" opacity="0.28" />
+        <circle cx={146} cy={8} r="1.15" opacity="0.35" />
       </g>
     </svg>
   );

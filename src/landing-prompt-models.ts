@@ -22,8 +22,8 @@ export const landingPromptModels = [
     "icon": "gemini"
   },
   {
-    "id": "gpt-6.1-sol",
-    "label": "GPT-6.1 Sol",
+    "id": "gpt-6.2",
+    "label": "GPT-6.2",
     "icon": "openai"
   },
   {

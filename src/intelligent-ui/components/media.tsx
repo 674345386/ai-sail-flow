@@ -92,7 +92,7 @@ function Photo(props: PhotoProps) {
   return (
     <div
       className={cx("iui-image", props.fit === "contain" && "is-contain", loaded === current && "is-loaded")}
-      style={{ aspectRatio: ratio, borderRadius: radius(props.radius ?? "lg") }}
+      style={{ aspectRatio: ratio, ['--iui-image-ratio' as string]: ratio, borderRadius: radius(props.radius ?? "lg") }}
       role={current ? undefined : "img"}
       aria-label={current ? undefined : alt}
     >
@@ -121,7 +121,7 @@ export const SearchImage = defineComponent({
   name: "SearchImage",
   props: z.object({ query: z.string(), aspectRatio: z.number().optional(), radius: radiusSchema.optional(), fit }),
   description:
-    'A real photo the app finds for query; it needs no URL and no tool. Name the exact thing in 2 to 4 words: "Belém Tower Lisbon", "iPhone 17", "pastel de nata". Use one for every place, dish, product or thing with a look.',
+    'A real-world documentary photograph the app fetches from Wikipedia and Wikimedia Commons for a concrete real subject in 2 to 4 words: "Belém Tower Lisbon", "iPhone 17", "pastel de nata". NEVER use SearchImage for AI image/video prompt previews, anime, manga, illustrations, concept art, or fictional/stylized scenes.',
   component: ({ props }) => <Photo {...props} search />,
 });
 

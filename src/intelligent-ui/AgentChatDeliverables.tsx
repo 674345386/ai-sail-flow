@@ -87,8 +87,11 @@ export function AgentChatDeliverables({
   onOpenArtifact: (artifactId: string) => void;
   onRunAlternativeRoute?: (proposal: ExperimentProposal, route: ExperimentRoute) => void;
 }) {
-  const stagePool = [...group.primary, ...group.milestones];
-  const fallbackItem = stagePool[0] || group.supporting[0];
+  const visiblePrimary = group.primary.filter(item => item.status !== 'failed');
+  const visibleMilestones = group.milestones.filter(item => item.status !== 'failed');
+  const visibleSupporting = group.supporting.filter(item => item.status !== 'failed');
+  const stagePool = [...visiblePrimary, ...visibleMilestones];
+  const fallbackItem = stagePool[0] || visibleSupporting[0];
   const [activeId, setActiveId] = useState<string>(fallbackItem?.id || '');
   const [lightboxItem, setLightboxItem] = useState<AgentDeliverable | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -109,9 +112,9 @@ export function AgentChatDeliverables({
     };
   }, [lightboxItem]);
 
-  if (!group.items.length) return null;
+  if (!stagePool.length && !visibleSupporting.length) return null;
   const active = stagePool.find(item => item.id === activeId) || fallbackItem;
-  const showParallel = group.layout === 'parallel' && group.primary.length > 1;
+  const showParallel = group.layout === 'parallel' && visiblePrimary.length > 1;
   const showStrip = !showParallel && stagePool.length > 1;
 
   const proposal = findMatchingProposal(group, experiment, isLatestDeliverable);
@@ -136,10 +139,10 @@ export function AgentChatDeliverables({
     {showParallel ? (
       <>
         <div className="iua-deliv-inline-bar">
-          <span className="iua-deliv-inline-meta">共 {group.primary.length} 条平行方案产物</span>
+          <span className="iua-deliv-inline-meta">共 {visiblePrimary.length} 条平行方案产物</span>
         </div>
         <div className="iua-deliv-parallel">
-          {group.primary.map(item => (
+          {visiblePrimary.map(item => (
             <figure className="iua-deliv-parallel-card" key={item.id}>
               <div className={`iua-deliv-stage is-${item.kind}`}>
                 <DeliverableMedia item={item} onExpand={item.url ? () => setLightboxItem(item) : undefined} />
@@ -165,7 +168,7 @@ export function AgentChatDeliverables({
     {showStrip && (
       <div className="iua-deliv-strip-wrap">
         <div className="iua-deliv-strip-label">
-          <span>{group.primary.length ? `主产物 + ${group.milestones.length} 个阶段产物` : `${stagePool.length} 个产物`}</span>
+          <span>{visiblePrimary.length ? `主产物 + ${visibleMilestones.length} 个阶段产物` : `${stagePool.length} 个产物`}</span>
           <small>点击就地切换 · 右角查看详情</small>
         </div>
         <div className="iua-deliv-strip" role="group" aria-label="产物切换轨">
@@ -183,11 +186,11 @@ export function AgentChatDeliverables({
       </div>
     )}
 
-    {group.supporting.length > 0 && (
+    {visibleSupporting.length > 0 && (
       <div className="iua-deliv-supporting" aria-label="副产物与过程素材">
-        <span className="iua-deliv-supporting-label">过程素材 ({group.supporting.length})</span>
+        <span className="iua-deliv-supporting-label">过程素材 ({visibleSupporting.length})</span>
         <div className="iua-deliv-chips">
-          {group.supporting.map(item => (
+          {visibleSupporting.map(item => (
             <button
               type="button"
               key={item.id}

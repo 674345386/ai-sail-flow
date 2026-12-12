@@ -3,7 +3,7 @@ import path from 'node:path';
 import { experimentWorkspace } from '../experiment-runtime';
 import type { OrcaCodeFile } from '../../shared/orca';
 
-const IGNORED_DIRS = new Set(['runs', 'node_modules', '.git', '.next', 'dist', 'build', '.cache', '__pycache__']);
+const IGNORED_DIRS = new Set(['runs', 'node_modules', '.git', '.next', 'dist', 'build', '.cache', '__pycache__', '.codex-home']);
 const TEXT_EXT_TO_LANG: Record<string, string> = {
   '.html': 'html',
   '.htm': 'html',

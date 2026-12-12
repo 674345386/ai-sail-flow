@@ -51,12 +51,47 @@ export function canvasReference(graph: ExperimentGraph, nodeId: string, sources:
   const source = sources.find(item => item.id === node.sourceId && item.mediaType === 'image' && item.referenceAvailable !== false);
   return source ? { node, source } : undefined;
 }
-export function addCanvasReference(method: ExperimentMethod, reference: { node?: ExperimentNode; source: WorkbenchSource }) {
+export function addCanvasReference(
+  method: ExperimentMethod,
+  reference: { node?: ExperimentNode; source: WorkbenchSource },
+  slot: 'auto' | 'first_frame' | 'last_frame' = 'auto',
+): { method: ExperimentMethod; assignedSlot: 'first_frame' | 'last_frame' | 'reference' } {
   if (reference.source.mediaType !== 'image' || reference.source.referenceAvailable === false) throw new Error('请选择已完成的参考图片；视频请先提取画面。');
-  if (method.referenceIds.includes(reference.source.id)) return reference.node && !method.inputs.includes(reference.node.id) ? { ...method, inputs: [...method.inputs, reference.node.id] } : method;
+  const nextInputs = reference.node ? [...new Set([...method.inputs, reference.node.id])] : method.inputs;
+  const isFramesModel = method.model === 'h3-video-frames' || slot === 'first_frame' || slot === 'last_frame';
+  if (isFramesModel) {
+    const params = { ...(method.parameters || {}) };
+    const currentFirst = typeof params.firstFrameId === 'string' && params.firstFrameId ? params.firstFrameId : undefined;
+    const currentLast = typeof params.lastFrameId === 'string' && params.lastFrameId ? params.lastFrameId : undefined;
+    const targetSlot: 'first_frame' | 'last_frame' = slot !== 'auto'
+      ? slot
+      : !currentFirst || currentFirst === reference.source.id
+        ? 'first_frame'
+        : 'last_frame';
+    if (targetSlot === 'first_frame') {
+      params.firstFrameId = reference.source.id;
+      if (currentLast === reference.source.id) delete params.lastFrameId;
+    } else {
+      params.lastFrameId = reference.source.id;
+      if (currentFirst === reference.source.id) delete params.firstFrameId;
+    }
+    return {
+      method: { ...method, referenceIds: [], inputs: nextInputs, parameters: params },
+      assignedSlot: targetSlot,
+    };
+  }
+  if (method.referenceIds.includes(reference.source.id)) {
+    return {
+      method: reference.node && !method.inputs.includes(reference.node.id) ? { ...method, inputs: nextInputs } : method,
+      assignedSlot: 'reference',
+    };
+  }
   const limit = method.model.startsWith('h3-video') ? 9 : method.model.startsWith('omni_') ? 7 : /image/i.test(method.model) ? 4 : 20;
   if (method.referenceIds.length >= limit) throw new Error(`这个模型最多引用 ${limit} 张图片。`);
-  return { ...method, referenceIds: [...method.referenceIds, reference.source.id], inputs: reference.node ? [...new Set([...method.inputs, reference.node.id])] : method.inputs };
+  return {
+    method: { ...method, referenceIds: [...method.referenceIds, reference.source.id], inputs: nextInputs },
+    assignedSlot: 'reference',
+  };
 }
 export function parseCanvasDuration(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
@@ -77,7 +112,14 @@ export function validateCanvasMethod(method: ExperimentMethod, models: CanvasMod
   } else if (model.tool === 'generate_minimax_video') {
     const duration = p.duration === undefined ? undefined : parseCanvasDuration(p.duration);
     if (p.duration !== undefined && duration === undefined) throw new Error('视频时长需要为有效的整数秒数。');
-    const result = minimaxVideoInput.safeParse({ prompt: method.prompt, model: method.model, referenceIds: method.referenceIds,
+    const firstFrameId = typeof p.firstFrameId === 'string' && p.firstFrameId.trim() ? p.firstFrameId.trim() : undefined;
+    const lastFrameId = typeof p.lastFrameId === 'string' && p.lastFrameId.trim() ? p.lastFrameId.trim() : undefined;
+    const result = minimaxVideoInput.safeParse({
+      prompt: method.prompt,
+      model: method.model,
+      ...(method.model === 'h3-video-frames' ? {} : { referenceIds: method.referenceIds }),
+      ...(firstFrameId ? { firstFrameId } : {}),
+      ...(lastFrameId ? { lastFrameId } : {}),
       ...(p.aspectRatio !== undefined ? { aspectRatio: typeof p.aspectRatio === 'string' ? p.aspectRatio.trim() : p.aspectRatio } : {}),
       ...(duration !== undefined ? { duration } : {}),
       ...(p.resolution !== undefined ? { resolution: typeof p.resolution === 'string' ? p.resolution.trim() : p.resolution } : {}),

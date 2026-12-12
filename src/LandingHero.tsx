@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowRight, ArrowUpRight, Camera, Clapperboard, LoaderCircle, Mic2, Pause, Play, ShieldCheck, ShoppingBag, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Clapperboard, Code2, Image, LoaderCircle, Pause, Play, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 import { useReducedMotion } from './useReducedMotion';
 import { useDecorativeMedia } from './useDecorativeMedia';
 import heroVideo from './assets/landing/commerce-hero-reference.mp4';
@@ -9,11 +9,18 @@ import { LANDING } from './landing-i18n';
 import './landing-showcase.css';
 
 type SceneId = 'commerce' | 'ads' | 'ugc' | 'talking';
-const scenes: { id: SceneId; icon: LucideIcon; image: string; video?: string }[] = [
-  { id: 'commerce', icon: ShoppingBag, image: poster, video: heroVideo },
-  { id: 'ads', icon: Clapperboard, image: '/assets/landing/models-ambient-v2.webp' },
-  { id: 'ugc', icon: Camera, image: '/assets/landing/ugc-luosifen-poster.jpg', video: '/assets/landing/ugc-luosifen.mp4' },
-  { id: 'talking', icon: Mic2, image: '/assets/landing/market-creator-v2.png' },
+const scenes: { id: SceneId; icon: LucideIcon; image: string; images?: string[]; video?: string }[] = [
+  { id: 'commerce', icon: Clapperboard, image: poster, video: heroVideo },
+  {
+    id: 'ads', icon: Image, image: '/assets/landing/image-concept-crystal.jpg',
+    images: [
+      '/assets/landing/image-concept-crystal.jpg',
+      '/assets/landing/image-winter-portrait.jpg',
+      '/assets/landing/image-winter-market.jpg',
+    ],
+  },
+  { id: 'ugc', icon: Code2, image: '/assets/landing/ugc-luosifen-poster.jpg', video: '/assets/landing/ugc-luosifen.mp4' },
+  { id: 'talking', icon: Sparkles, image: '/assets/landing/market-creator-v2.png' },
 ];
 
 export default function LandingHero({ authRequired, onEnter, onStart, busy = false, headingLevel = 1 }: {
@@ -111,7 +118,7 @@ export default function LandingHero({ authRequired, onEnter, onStart, busy = fal
 
     <div className="scenes-stage" id="scene-panel" role="tabpanel" aria-labelledby={`scene-tab-${active}`} tabIndex={0} data-scene={active}>
       <div key={active} className="scenes-media" aria-hidden="true">
-        <img src={selected.image} alt="" loading={headingLevel === 2 ? 'lazy' : undefined} fetchPriority={headingLevel === 2 ? 'auto' : 'high'} />
+        {selected.images ? <div className="scenes-image-grid">{selected.images.map((image, index) => <img key={image} src={image} alt="" loading={headingLevel === 2 ? 'lazy' : undefined} fetchPriority={headingLevel === 2 ? 'auto' : index === 0 ? 'high' : 'auto'} />)}</div> : <img src={selected.image} alt="" loading={headingLevel === 2 ? 'lazy' : undefined} fetchPriority={headingLevel === 2 ? 'auto' : 'high'} />}
         {selected.video && !reducedMotion && !failed && <video
           ref={videoRef}
           src={enabled ? selected.video : undefined}

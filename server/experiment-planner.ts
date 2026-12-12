@@ -6,7 +6,7 @@ import { getCapabilityRegistry } from './capability-registry';
 type ProposalOperation = Extract<ExperimentOperation, { op: 'propose-routes' }>;
 export type PlanningCapabilities = { programmatic: boolean; ffmpegSkill?: boolean; image: boolean; omni: boolean; minimax: boolean; referenceStorage: boolean; videoDurations?: Record<string, number> };
 
-const LOCAL_ROUTE_TOOLS = new Set(['agent', 'build_video_storyboard', 'build_animatic_preview', 'inspect_artifact_quality', 'compose_video', 'ffmpeg_skill']);
+const LOCAL_ROUTE_TOOLS = new Set(['agent', 'publish_coding_preview', 'build_video_storyboard', 'build_animatic_preview', 'inspect_artifact_quality', 'compose_video', 'ffmpeg_skill']);
 const VIDEO_ROUTE_TOOLS = new Set(['generate_video', 'generate_minimax_video', 'generate_first_last_frame_video', 'generate_grid_video']);
 
 function needsOmni(step: ExperimentRouteStep, capabilities: PlanningCapabilities) {

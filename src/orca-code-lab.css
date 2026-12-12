@@ -115,7 +115,7 @@
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.orca-mode-tabs button:hover {
+.orca-mode-tabs button:hover:not(:disabled) {
   color: var(--iui-ink);
 }
 
@@ -123,6 +123,13 @@
   background: var(--iui-segmented-selected);
   color: var(--iui-ink);
   box-shadow: var(--iui-shadow-sm);
+}
+
+.orca-mode-tabs button:disabled,
+.orca-mode-tabs button.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  color: var(--iui-muted);
 }
 
 .orca-banner-error {
@@ -641,13 +648,865 @@
   margin-top: 4px;
 }
 
+/* Step 3.1: Budget, MCP, Pipeline & LLM Review */
+.orca-budget-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-family: var(--iui-mono);
+  border: 1px solid var(--iui-border-strong);
+  background: var(--iui-canvas);
+  color: var(--iui-muted);
+  white-space: nowrap;
+}
+
+.orca-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-family: var(--iui-mono);
+  background: var(--iui-surface-strong);
+  color: var(--iui-muted);
+}
+
+.orca-meta-chip.is-mcp {
+  background: var(--iui-badge-purple-soft);
+  color: var(--iui-badge-purple);
+  font-weight: 600;
+}
+
+.orca-pipeline-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--iui-border);
+  background: var(--iui-surface);
+  flex-shrink: 0;
+}
+
+.orca-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--iui-border);
+  background: var(--iui-canvas);
+  color: var(--iui-muted);
+}
+
+.orca-stage-pill.is-running {
+  border-color: var(--iui-ink);
+  color: var(--iui-ink);
+  font-weight: 500;
+}
+
+.orca-stage-pill.is-completed {
+  border-color: transparent;
+  background: var(--iui-badge-success-soft);
+  color: var(--iui-badge-success);
+}
+
+.orca-stage-pill.is-failed {
+  border-color: transparent;
+  background: var(--iui-badge-danger-soft);
+  color: var(--iui-badge-danger);
+}
+
+.orca-stage-pill.is-skipped {
+  opacity: 0.6;
+}
+
+.orca-llm-review-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--iui-border);
+  background: color-mix(in srgb, var(--iui-badge-purple-soft) 40%, var(--iui-surface));
+  flex-shrink: 0;
+}
+
+.orca-llm-review-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  font-size: 11px;
+}
+
+.orca-llm-review-col {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--iui-canvas);
+  border: 1px solid var(--iui-border);
+}
+
+.orca-llm-review-col strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 11px;
+  color: var(--iui-label-ink);
+}
+
+.orca-llm-review-col ul {
+  margin: 0;
+  padding-left: 14px;
+  line-height: 1.5;
+  color: var(--iui-muted);
+}
+
+.orca-inline-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--iui-ink);
+}
+
+.orca-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.orca-checkbox input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+}
+
+.orca-role-row {
+  display: grid;
+  grid-template-columns: 150px 140px 1fr 110px;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border-radius: var(--iui-radius-md);
+  background: var(--iui-canvas);
+  border: 1px solid var(--iui-border);
+}
+
+.orca-role-row select {
+  padding: 6px 8px;
+  border-radius: var(--iui-radius-sm);
+  border: 1px solid var(--iui-border-strong);
+  background: var(--iui-canvas);
+  color: var(--iui-ink);
+  font-size: 12px;
+}
+
+/* Unified Comparison Dimension Configurator */
+.orca-dim-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.orca-dim-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--iui-radius-md);
+  border: 1px solid var(--iui-border-strong);
+  background: var(--iui-canvas);
+  color: var(--iui-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.orca-dim-tab:hover:not(:disabled) {
+  background: var(--iui-surface-hover);
+}
+
+.orca-dim-tab.is-active {
+  border-color: var(--iui-ink);
+  background: var(--iui-canvas);
+  box-shadow: var(--iui-shadow-sm);
+}
+
+.orca-dim-tab:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  background: var(--iui-surface);
+}
+
+.orca-dim-tab-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.orca-dim-tab-desc {
+  font-size: 11px;
+  color: var(--iui-muted);
+}
+
+.orca-dim-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--iui-radius-md);
+  background: var(--iui-canvas);
+  border: 1px solid var(--iui-border);
+}
+
+.orca-dim-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--iui-label-ink);
+}
+
+.orca-model-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.orca-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--iui-radius-md);
+  border: 1px solid var(--iui-border-strong);
+  background: var(--iui-surface);
+  color: var(--iui-ink);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.orca-model-chip:hover {
+  background: var(--iui-surface-hover);
+}
+
+.orca-model-chip.is-selected {
+  border-color: var(--iui-ink);
+  background: var(--iui-canvas);
+  font-weight: 500;
+  box-shadow: var(--iui-shadow-sm);
+}
+
+.orca-approach-row {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.orca-approach-row input {
+  padding: 6px 9px;
+  border-radius: var(--iui-radius-sm);
+  border: 1px solid var(--iui-border-strong);
+  background: var(--iui-surface);
+  color: var(--iui-ink);
+  font-size: 12px;
+}
+
+.orca-channel-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.orca-channel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--iui-border);
+  background: var(--iui-surface);
+  color: var(--iui-ink);
+}
+
+.orca-channel-index {
+  font-family: var(--iui-mono);
+  font-weight: 600;
+  color: var(--iui-muted);
+}
+
+/* Selectable Route Proposal Cards */
+.orca-route-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.orca-route-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: start;
+  padding: 9px 10px;
+  border-radius: var(--iui-radius-md);
+  border: 1px solid var(--iui-border);
+  background: var(--iui-surface);
+  opacity: 0.72;
+  transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+}
+
+.orca-route-card.is-selected {
+  opacity: 1;
+  border-color: var(--iui-ink);
+  background: var(--iui-canvas);
+  box-shadow: var(--iui-shadow-sm);
+}
+
+.orca-route-card-check {
+  display: inline-flex;
+  align-items: center;
+  padding-top: 5px;
+  cursor: pointer;
+}
+
+.orca-route-card-check input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.orca-route-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.orca-route-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.orca-route-title-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: var(--iui-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--iui-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.orca-route-title-input:hover,
+.orca-route-title-input:focus {
+  border-color: var(--iui-border-strong);
+  background: var(--iui-surface);
+  outline: none;
+}
+
+.orca-route-summary-input {
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--iui-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--iui-muted);
+  font-size: 11px;
+}
+
+.orca-route-summary-input:hover,
+.orca-route-summary-input:focus {
+  border-color: var(--iui-border-strong);
+  background: var(--iui-surface);
+  color: var(--iui-ink);
+  outline: none;
+}
+
+/* Unified 44px Studio Header Bar & Progressive Disclosure Popovers */
+.orca-bar {
+  position: relative;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--iui-border);
+  background: var(--iui-surface);
+  flex-shrink: 0;
+}
+
+.orca-bar-left,
+.orca-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.orca-bar-right {
+  flex-shrink: 0;
+}
+
+.orca-popover-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.orca-run-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--iui-border);
+  background: var(--iui-canvas);
+  color: var(--iui-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.orca-run-switcher:hover,
+.orca-run-switcher.is-open {
+  background: var(--iui-surface-hover);
+  border-color: var(--iui-border-strong);
+}
+
+.orca-run-switcher-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orca-run-index {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--iui-surface-strong);
+  color: var(--iui-muted);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--iui-mono);
+}
+
+.orca-run-count {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--iui-muted);
+  font-family: var(--iui-mono);
+}
+
+.orca-chevron {
+  flex-shrink: 0;
+  color: var(--iui-muted);
+  transition: transform 0.14s ease;
+}
+
+.is-open .orca-chevron {
+  transform: rotate(180deg);
+}
+
+.orca-stage-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--iui-surface-strong);
+  border: 1px solid var(--iui-border);
+}
+
+.orca-stage-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--iui-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.orca-stage-tabs button:hover {
+  color: var(--iui-ink);
+}
+
+.orca-stage-tabs button.is-active {
+  background: var(--iui-segmented-selected);
+  color: var(--iui-ink);
+  box-shadow: var(--iui-shadow-sm);
+}
+
+.orca-icon-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.orca-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--iui-muted);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.orca-icon-btn:hover:not(:disabled) {
+  background: var(--iui-hover);
+  color: var(--iui-ink);
+}
+
+.orca-judge-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: var(--iui-mono);
+  cursor: pointer;
+  transition: filter 0.14s ease, border-color 0.14s ease;
+}
+
+.orca-judge-trigger.is-pass {
+  background: var(--iui-badge-success-soft);
+  color: var(--iui-badge-success);
+}
+
+.orca-judge-trigger.is-warn {
+  background: var(--iui-badge-warning-soft);
+  color: var(--iui-badge-warning);
+}
+
+.orca-judge-trigger.is-fail {
+  background: var(--iui-badge-danger-soft);
+  color: var(--iui-badge-danger);
+}
+
+.orca-judge-trigger:hover,
+.orca-judge-trigger.is-open {
+  filter: brightness(0.96);
+  border-color: currentColor;
+}
+
+.orca-cta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #2F6FD6;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 1px 2px rgb(23 64 140 / 20%), inset 0 1px 0 rgb(255 255 255 / 16%);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.orca-cta-pill:hover:not(:disabled) {
+  background: #265EC0;
+  box-shadow: 0 2px 6px rgb(23 64 140 / 26%), inset 0 1px 0 rgb(255 255 255 / 20%);
+}
+
+.orca-cta-pill.is-adopted {
+  background: var(--iui-badge-success-soft);
+  color: var(--iui-badge-success);
+  box-shadow: none;
+}
+
+.orca-cta-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.orca-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 30;
+  border-radius: 12px;
+  border: 1px solid var(--iui-border-strong);
+  background: var(--iui-canvas);
+  color: var(--iui-ink);
+  box-shadow: var(--iui-shadow, 0 14px 36px rgb(15 23 42 / 14%));
+  overflow: hidden;
+}
+
+.orca-run-popover {
+  left: 0;
+  width: 310px;
+  max-width: min(310px, calc(100vw - 24px));
+}
+
+.orca-judge-popover {
+  right: 0;
+  width: 340px;
+  max-width: min(340px, calc(100vw - 24px));
+  padding-bottom: 8px;
+}
+
+.orca-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--iui-border);
+  background: var(--iui-surface);
+  font-size: 11.5px;
+}
+
+.orca-popover-head > span {
+  color: var(--iui-muted);
+  font-size: 10.5px;
+}
+
+.orca-popover-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--iui-label-ink);
+  margin-bottom: 4px;
+}
+
+.orca-run-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.orca-run-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--iui-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.orca-run-option:hover {
+  background: var(--iui-hover);
+}
+
+.orca-run-option.is-selected {
+  background: var(--iui-surface);
+  border-color: var(--iui-border-strong);
+}
+
+.orca-run-option-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+
+.orca-run-option-main strong {
+  font-size: 12px;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orca-run-option-main small {
+  font-size: 10.5px;
+  color: var(--iui-muted);
+  font-family: var(--iui-mono);
+}
+
+.orca-run-option-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.orca-judge-popover-summary {
+  margin: 0;
+  padding: 8px 12px 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--iui-muted);
+}
+
+.orca-judge-popover-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 12px 8px;
+}
+
+.orca-judge-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.orca-judge-check-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--iui-badge-success);
+}
+
+.orca-judge-check-row.is-warn .orca-judge-check-dot {
+  background: var(--iui-badge-warning);
+}
+
+.orca-judge-check-row.is-fail .orca-judge-check-dot {
+  background: var(--iui-badge-danger);
+}
+
+.orca-judge-check-row strong {
+  display: block;
+  font-weight: 600;
+  color: var(--iui-ink);
+}
+
+.orca-judge-check-row span {
+  color: var(--iui-muted);
+}
+
+.orca-judge-popover-section {
+  padding: 8px 12px 2px;
+  border-top: 1px solid var(--iui-border);
+}
+
+.orca-judge-popover-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 8px 12px 2px;
+  border-top: 1px solid var(--iui-border);
+  font-size: 10.5px;
+  color: var(--iui-muted);
+  font-family: var(--iui-mono);
+}
+
+.orca-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--iui-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.orca-text-btn:hover:not(:disabled) {
+  background: var(--iui-hover);
+  color: var(--iui-ink);
+}
+
+.orca-issue-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--iui-border);
+  background: var(--iui-danger-soft);
+  color: var(--iui-danger);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.orca-issue-strip-text,
+.orca-issue-strip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.orca-issue-strip-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orca-bakeoff-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (max-width: 820px) {
+  .orca-bar {
+    flex-wrap: wrap;
+  }
+
   .orca-stage.is-split {
     grid-template-columns: 1fr;
     grid-template-rows: 1fr 1fr;
   }
 
-  .orca-contender-row {
+  .orca-contender-row,
+  .orca-role-row,
+  .orca-dim-tabs,
+  .orca-approach-row {
     grid-template-columns: 1fr;
   }
 }

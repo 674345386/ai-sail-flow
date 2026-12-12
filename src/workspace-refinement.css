@@ -252,7 +252,7 @@
   .app-shell.workflow-dark .mobile-menu-fab { background: #181a20; border-color: rgba(255,255,255,.14); color: #f4f3ef; }
 }
 .app-shell .topbar-actions .btn, .app-shell .account-chip, .app-shell .topbar-actions .lang-switch button { min-height: 32px; }
-.app-shell .sidebar-brand-row .brand strong { font-size: 16px; }
+.app-shell .sidebar-brand-row .brand strong { font-size: 13.5px; }
 .app-shell .sidebar-search-create { min-height: 34px; height: 34px; margin-bottom: 6px; border-radius: 8px; }
 
 /* Creation flow panel: vertical stage list mirrors the canvas columns. */

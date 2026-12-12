@@ -11,6 +11,24 @@
   --lab-wire: color-mix(in srgb, var(--iui-ink) 55%, var(--iui-canvas));
   --lab-minimap-node: color-mix(in srgb, var(--iui-ink) 34%, var(--iui-canvas));
   --lab-minimap-mask: color-mix(in srgb, var(--iui-ink) 18%, transparent);
+  /* Cobalt Pill button grammar (Proceed ⌘↵ + Hide snow ×) */
+  --lab-cta-bg: #2F6FD6;
+  --lab-cta-hover: #265EC0;
+  --lab-cta-active: #1E4FA8;
+  --lab-cta-ink: #FFFFFF;
+  --lab-cta-hint: rgb(255 255 255 / 72%);
+  --lab-cta-shadow: 0 1px 2px rgb(23 64 140 / 20%), inset 0 1px 0 rgb(255 255 255 / 16%);
+  --lab-cta-shadow-hover: 0 2px 6px rgb(23 64 140 / 26%), inset 0 1px 0 rgb(255 255 255 / 20%);
+  --lab-pill-bg: #FFFFFF;
+  --lab-pill-hover: #F8FAFC;
+  --lab-pill-border: rgb(15 23 42 / 11%);
+  --lab-pill-border-hover: rgb(15 23 42 / 19%);
+  --lab-pill-shadow: 0 1px 3px rgb(15 23 42 / 6%);
+  --lab-pill-shadow-hover: 0 2px 6px rgb(15 23 42 / 9%);
+  --lab-cobalt-soft: rgb(47 111 214 / 10%);
+  --lab-cobalt-soft-hover: rgb(47 111 214 / 16%);
+  --lab-cobalt-border: rgb(47 111 214 / 24%);
+  --lab-cobalt-ink: #2359B8;
   background: var(--lab-bg);
   color: var(--lab-ink);
   font-family: var(--iui-font);
@@ -26,36 +44,89 @@
 }
 .experiment-workbench.intelligent-ui-surface[data-theme="dark"] {
   --lab-minimap-mask: rgb(0 0 0 / 54%);
+  --lab-cta-bg: #3B7CEB;
+  --lab-cta-hover: #4D8AF0;
+  --lab-cta-active: #2F6FD6;
+  --lab-cta-shadow: 0 1px 3px rgb(0 0 0 / 34%), inset 0 1px 0 rgb(255 255 255 / 14%);
+  --lab-cta-shadow-hover: 0 2px 8px rgb(0 0 0 / 42%), inset 0 1px 0 rgb(255 255 255 / 18%);
+  --lab-pill-bg: rgb(255 255 255 / 7%);
+  --lab-pill-hover: rgb(255 255 255 / 12%);
+  --lab-pill-border: rgb(255 255 255 / 14%);
+  --lab-pill-border-hover: rgb(255 255 255 / 24%);
+  --lab-pill-shadow: 0 1px 3px rgb(0 0 0 / 26%);
+  --lab-pill-shadow-hover: 0 2px 6px rgb(0 0 0 / 34%);
+  --lab-cobalt-soft: rgb(59 124 235 / 18%);
+  --lab-cobalt-soft-hover: rgb(59 124 235 / 26%);
+  --lab-cobalt-border: rgb(96 165 250 / 34%);
+  --lab-cobalt-ink: #93C5FD;
 }
 .experiment-workbench[data-theme="compact"] > .lab-toolbar { min-height: 40px; gap: 6px; }
 
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-viewport, .react-flow, .lab-welcome) { background: var(--lab-bg); }
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-viewport, .react-flow) { background: var(--lab-bg); }
 .iua-output:is([data-region-background="on"], [data-custom-surface="on"]) .experiment-workbench.intelligent-ui-surface[data-theme],
-.iua-output:is([data-region-background="on"], [data-custom-surface="on"]) .experiment-workbench.lab-media-canvas[data-theme] :is(.lab-viewport, .react-flow, .lab-welcome) { background: transparent; }
-.experiment-workbench.intelligent-ui-surface[data-theme] :is(.lab-toolbar, .lab-plan-navigation, .lab-toolbar-popover-panel, .lab-inspector, .lab-inspector > header, .lab-drawer, .lab-footer, .lab-canvas-tools, .lab-canvas-zoom, .react-flow__minimap, .lab-next-menu, .lab-floating-composer, .lab-composer-reference-picker, .lab-media-preview-dialog) {
+.iua-output:is([data-region-background="on"], [data-custom-surface="on"]) .experiment-workbench.lab-media-canvas[data-theme] :is(.lab-viewport, .react-flow) { background: transparent; }
+.experiment-workbench.intelligent-ui-surface[data-theme] :is(.lab-toolbar, .lab-plan-navigation, .lab-toolbar-popover-panel, .lab-inspector, .lab-inspector > header, .lab-drawer, .lab-footer, .lab-canvas-tools, .lab-canvas-zoom, .react-flow__minimap, .lab-context-menu, .lab-floating-composer, .lab-composer-reference-picker, .lab-media-preview-dialog) {
   background: var(--lab-paper);
   color: var(--lab-ink);
   border-color: var(--lab-line);
 }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-toolbar-popover-panel, .lab-inspector, .lab-drawer, .lab-canvas-tools, .lab-next-menu, .lab-floating-composer, .lab-composer-reference-picker) { box-shadow: var(--iui-shadow); }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-toolbar-popover > summary, .lab-workbench-views, .lab-inputs > div > button:first-child, .lab-welcome-symbol, .lab-composer-options > label, .lab-composer-reference-picker > label, .lab-composer-options select option) {
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-toolbar-popover-panel, .lab-inspector, .lab-drawer, .lab-canvas-tools, .lab-context-menu, .lab-floating-composer, .lab-composer-reference-picker) { box-shadow: var(--iui-shadow); }
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-toolbar-popover > summary, .lab-workbench-views, .lab-inputs > div > button:first-child, .lab-composer-options > label, .lab-composer-reference-picker > label, .lab-composer-options select option) {
   background: var(--iui-surface);
   color: var(--lab-ink);
   border-color: var(--lab-line);
 }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-turn-heading, .lab-inspector-footer, .lab-inspector-scroll > section, .lab-step-actions, .lab-next-menu > details, .lab-floating-composer > header, .lab-floating-composer > footer, .lab-media-preview-dialog > header, .lab-recipe-grid > button) { border-color: var(--lab-line); }
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-turn-heading, .lab-inspector-footer, .lab-inspector-scroll > section, .lab-step-actions, .lab-floating-composer > header, .lab-floating-composer > footer, .lab-media-preview-dialog > header) { border-color: var(--lab-line); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-canvas-divider { background: var(--lab-line); }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(button, .lab-canvas-more > summary):not(:where(.lab-primary, .lab-composer-generate, .lab-canvas-add, .lab-node-media-actions > button, .lab-composer-references button)) {
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(button, .lab-canvas-more > summary):not(:where(.lab-primary, .lab-composer-generate, .lab-canvas-add, .lab-node-media-actions > button, .lab-composer-references button, .lab-context-menu-item)) {
   color: var(--lab-ink);
   background: var(--lab-paper);
   border-color: var(--iui-border-strong);
 }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(button:hover:not(:disabled), button[aria-pressed="true"], .lab-toolbar-popover > summary:hover) { color: var(--lab-ink); background: var(--iui-hover); }
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(button:hover:not(:disabled):not(.lab-context-menu-item), button[aria-pressed="true"], .lab-toolbar-popover > summary:hover) { color: var(--lab-ink); background: var(--iui-hover); }
+.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views { border-radius: 999px; padding: 2px; border: 1px solid var(--lab-pill-border); }
+.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views > button { border-radius: 999px; padding: 4px 11px; border: 0; background: transparent; }
 .experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views > button[aria-pressed="false"] { color: var(--iui-label-ink); }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-primary, .lab-composer-generate, .lab-canvas-add) { background: var(--lab-accent); color: var(--iui-on-ink); border-color: transparent; }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-primary, .lab-composer-generate, .lab-canvas-add):hover:not(:disabled) { background: var(--iui-ink-hover); color: var(--iui-on-ink); border-color: transparent; }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-node, .lab-turn-heading, .lab-node.is-selected .lab-node-caption, .lab-node-method-title, .lab-skill-source strong, .lab-welcome h2, .lab-next-menu > header strong, .lab-floating-composer > header strong, .lab-media-preview-dialog strong) { color: var(--lab-ink); }
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-node-caption, .lab-node-caption > svg, .lab-node-symbol, .lab-node-excerpt, .lab-node-execution-hint, .lab-node > footer, .lab-skill-source code, .lab-turn-heading > span, .lab-turn-role, .lab-turn-navigation nav button small, .lab-next-menu :is(small, summary, p), .lab-floating-composer :is(label, small, header, footer > span), .lab-composer-save-state, .lab-composer-source p, .lab-media-preview-dialog > header span, .lab-canvas-hint) { color: var(--lab-muted); }
+.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views > button[aria-pressed="true"] {
+  background: var(--lab-cobalt-soft);
+  color: var(--lab-cobalt-ink);
+  font-weight: 600;
+}
+.experiment-workbench.intelligent-ui-surface[data-theme] :is(.lab-primary, .lab-composer-generate, .lab-canvas-add) {
+  border-radius: 999px;
+  padding-inline: 15px;
+  background: var(--lab-cta-bg);
+  color: var(--lab-cta-ink);
+  border: 1px solid transparent;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  box-shadow: var(--lab-cta-shadow);
+  transition: background 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+}
+.experiment-workbench.intelligent-ui-surface[data-theme] :is(.lab-primary, .lab-composer-generate, .lab-canvas-add):hover:not(:disabled) {
+  background: var(--lab-cta-hover);
+  color: var(--lab-cta-ink);
+  border-color: transparent;
+  box-shadow: var(--lab-cta-shadow-hover);
+}
+.experiment-workbench.intelligent-ui-surface[data-theme] :is(.lab-primary, .lab-composer-generate, .lab-canvas-add):active:not(:disabled) {
+  background: var(--lab-cta-active);
+  transform: translateY(0.5px);
+}
+.experiment-workbench.intelligent-ui-surface[data-theme] :is(.lab-primary, .lab-composer-generate, .lab-dual-btn.is-primary) .lab-btn-hint {
+  color: var(--lab-cta-hint);
+  font-weight: 500;
+  font-size: 0.92em;
+  letter-spacing: 0.01em;
+  margin-left: 1px;
+}
+.experiment-workbench.intelligent-ui-surface[data-theme] .lab-btn-hint {
+  opacity: 0.68;
+  font-size: 0.92em;
+  font-weight: 500;
+}
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-node, .lab-turn-heading, .lab-node.is-selected .lab-node-caption, .lab-node-method-title, .lab-skill-source strong, .lab-floating-composer > header strong, .lab-media-preview-dialog strong) { color: var(--lab-ink); }
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(.lab-node-caption, .lab-node-caption > svg, .lab-node-symbol, .lab-node-excerpt, .lab-node-execution-hint, .lab-node > footer, .lab-skill-source code, .lab-turn-heading > span, .lab-turn-role, .lab-turn-navigation nav button small, .lab-floating-composer :is(label, small, header, footer > span), .lab-composer-save-state, .lab-composer-source p, .lab-media-preview-dialog > header span, .lab-canvas-hint) { color: var(--lab-muted); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-node-surface { background: var(--lab-paper); outline-color: var(--iui-border-strong); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-node.has-media .lab-node-surface { background: var(--iui-surface); }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-node:is(:hover, .is-related) .lab-node-surface { outline-color: var(--lab-muted); }

@@ -267,13 +267,13 @@ export const Select = defineComponent({
 
 export const SegmentedControl = defineComponent({
   name: "SegmentedControl",
-  props: z.object({ value: reactive(z.string()), options, block: blockSchema }),
-  description: "2 to 4 short choices in a row. For full width, set block to the unquoted boolean true.",
+  props: z.object({ value: reactive(z.string()), options, block: blockSchema, label: z.string().optional() }),
+  description: "2 to 4 short choices in a row. For full width, set block to the unquoted boolean true; pass label to title the group.",
   component: function SegmentedView({ props, statementId }) {
-    const field = useStateField(useFieldName(undefined, statementId), props.value);
+    const field = useStateField(useFieldName(props.label, statementId), props.value);
     const value = field.value == null ? "" : String(field.value);
-    return (
-      <div className={cx("iui-segmented", isFullWidth(props.block) && "iui-block")} role="radiogroup">
+    const group = (
+      <div className={cx("iui-segmented", isFullWidth(props.block) && "iui-block")} role="radiogroup" aria-label={props.label || undefined}>
         {optionList(props.options).map((o, i) => (
           <button
             key={`${o.value}-${i}`}
@@ -286,6 +286,13 @@ export const SegmentedControl = defineComponent({
             {o.label}
           </button>
         ))}
+      </div>
+    );
+    if (!props.label) return group;
+    return (
+      <div className="iui-field">
+        <span className="iui-label">{props.label}</span>
+        {group}
       </div>
     );
   },

@@ -120,6 +120,8 @@ export const Popover = defineComponent({
 });
 
 // Code, quote, math
+const HIDDEN_CODE_LANGS = new Set(["", "text", "plain", "plaintext", "txt", "prompt", "code"]);
+
 export const Code = defineComponent({
   name: "Code",
   props: z.object({ code: z.string(), language: z.string().optional() }),
@@ -127,6 +129,8 @@ export const Code = defineComponent({
   component: function CodeView({ props }) {
     const [copied, setCopied] = useState(false);
     const code = str(props.code);
+    const rawLang = str(props.language).trim();
+    const displayLang = HIDDEN_CODE_LANGS.has(rawLang.toLowerCase()) ? "" : rawLang;
     const copy = () =>
       void navigator.clipboard?.writeText(code).then(() => {
         setCopied(true);
@@ -134,8 +138,8 @@ export const Code = defineComponent({
       });
     return (
       <div className="iui-codeblock">
-        <div className="iui-codeblock-head">
-          <span>{str(props.language) || "code"}</span>
+        <div className={cx("iui-codeblock-head", !displayLang && "is-compact")}>
+          {displayLang ? <span>{displayLang}</span> : null}
           <button type="button" onClick={copy} aria-label="Copy code">
             {copied ? <Check size={14} /> : <Copy size={14} />}
             {copied ? "Copied" : "Copy"}

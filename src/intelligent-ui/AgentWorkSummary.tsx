@@ -1,35 +1,13 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useState } from 'react';
 import { AlertCircle, Atom, ChevronRight, FileText, Globe, Sparkles, Square, Terminal, Wrench } from 'lucide-react';
 import type { AgentWork, AgentWorkStep, AgentWorkStepKind } from '../../shared/agent-message';
 import { formatAgentWorkDuration } from '../../shared/agent-work';
 import { useLang } from '../i18n';
 import { agentTransportPhase } from './agent-transport';
-
-const URL_ONLY = /^https?:\/\/\S+$/i;
-const UUID_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-const SHORT_ID_PATTERN = /\b(?:stepId|videoId|audioId|projectId|itemId|proposalId|routeId)\s*[:=]?\s*[\w.-]+/gi;
-const CJK_PATTERN = /[\u4e00-\u9fff]/g;
-const RAW_SLUG_PATTERN = /^[a-z0-9_.:/-]+$/i;
-const OPENUI_OR_CODE_PATTERN = /(?:```|^\s*[{[]|\b(?:root|const|let|var|function|return)\s*=|\b(?:Col|Row|Card|Grid|Badge|Title|Text|Button|Table|Chart|Map|MapMarker|Slider|Pressable|SearchImage|Icon|Spacer|Box|Carousel|Form|RadioGroup|SegmentedControl|HtmlView|Svg|Caption|IconButton|Popover|Flashcard|Timer|Celebration|Pronunciation|Quote)\s*\(|\$[a-z_]\w*\s*=|@[A-Z][a-zA-Z]+\s*\(|\b(?:openui|viewBox|gap tier|className)\b|[a-zA-Z_$][\w$]*\s*=\s*[A-Z][\w]*\s*\()/i;
-const CODE_PUNCTUATION_PATTERN = /[{}[\]()=$@`]/;
-const STARTS_WITH_CJK_PATTERN = /^[“"（(【\[]?[\u4e00-\u9fff]/;
-
-const EXPERIMENT_ACTION_HEADLINES: Record<string, { zh: string; en: string }> = {
-  'propose-routes': { zh: '规划并更新探索路线提案', en: 'Planning exploration routes' },
-  'select-route': { zh: '切换并确认当前执行路线', en: 'Selecting the active route' },
-  upsert: { zh: '同步并更新实验台步骤', en: 'Updating experiment workbench steps' },
-  update: { zh: '更新实验台节点配置', en: 'Updating workbench node settings' },
-  delete: { zh: '清理实验台冗余步骤', en: 'Removing unused workbench steps' },
-  remove: { zh: '移除实验台步骤节点', en: 'Removing workbench step node' },
-  run: { zh: '触发实验台节点执行', en: 'Running experiment workbench node' },
-};
+import { formatFeedHeadline, hasCodingTaskSignal, normalizeStepLabel, STREAMING_CODE_SIGNAL, URL_ONLY } from './work-summary-classifier';
 
 const FEED_ROW_HEIGHT = 26;
 const FEED_VISIBLE_ROWS = 3;
-
-function normalizeStepLabel(label: string) {
-  return label === '正在连接创作 Agent…' ? '正在准备本轮请求…' : label;
-}
 
 function inferStepKind(step: AgentWorkStep): AgentWorkStepKind {
   if (step.kind) return step.kind;
@@ -108,172 +86,14 @@ function stepDisplayText(step: AgentWorkStep, kind: AgentWorkStepKind) {
   return cleanLabel || step.label;
 }
 
-function sanitizeInlineNoise(text: string) {
-  return text
-    .replace(UUID_PATTERN, '')
-    .replace(SHORT_ID_PATTERN, '')
-    .replace(/[*`#>_~]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/^[·:：\-—\s]+|[·:：\-—\s]+$/g, '')
-    .trim();
+interface AgentWorkSummaryProps {
+  work: AgentWork;
+  userPrompt?: string;
+  priorContext?: string;
+  streamingReplyText?: string;
 }
 
-function extractReadableClause(text: string, maxLength: number) {
-  const cleaned = sanitizeInlineNoise(text);
-  if (!cleaned) return '';
-  const firstClause = cleaned.split(/[。！？\n;；]/).map(part => part.trim()).find(Boolean) || cleaned;
-  return firstClause.length > maxLength ? `${firstClause.slice(0, maxLength - 1).trim()}…` : firstClause;
-}
-
-function summarizeThinkHeadline(detail: string | undefined, english: boolean) {
-  const raw = (detail || '').trim();
-  const cleaned = sanitizeInlineNoise(raw);
-  if (!cleaned) return english ? 'Analyzing the request and context' : '分析当前需求与上下文';
-
-  if (OPENUI_OR_CODE_PATTERN.test(raw)) {
-    return english ? 'Designing interactive UI layout' : '构思交互界面与组件布局';
-  }
-
-  if (!english && !CODE_PUNCTUATION_PATTERN.test(cleaned)) {
-    const clause = extractReadableClause(cleaned, 32);
-    const nonSpaceLen = clause.replace(/\s+/g, '').length;
-    const cjkInClause = (clause.match(CJK_PATTERN) || []).length;
-    if (STARTS_WITH_CJK_PATTERN.test(clause) && cjkInClause >= 6 && nonSpaceLen > 0 && cjkInClause / nonSpaceLen >= 0.5) {
-      return clause;
-    }
-  }
-
-  if (/blocked|doesn'?t match|mismatch|not selected|needs-setup|env check|fallback/i.test(cleaned)) {
-    return english ? 'Checking route compatibility and environment setup' : '校验当前执行路线与工具匹配条件';
-  }
-  if (/replace-audio|audio|bgm|music|soundtrack|voiceover/i.test(cleaned)) {
-    return english ? 'Planning original audio and BGM processing' : '规划原片音轨与音频处理方案';
-  }
-  if (/ffmpeg|concat|trim|merge|transcode|mux/i.test(cleaned)) {
-    return english ? 'Preparing FFmpeg media processing parameters' : '整理 FFmpeg 音视频处理参数';
-  }
-  if (/generate_image|text-to-image|photo|portrait|illustration|生图|图片生成/i.test(cleaned) && !/generate_video|compose_video|minimax|kling|veo|storyboard|视频/i.test(cleaned)) {
-    return english ? 'Preparing image generation prompt and parameters' : '整理图片生成提示词与参数';
-  }
-  if (/storyboard|分镜|故事板|首尾帧/i.test(cleaned)) {
-    return english ? 'Structuring storyboard scenes and keyframes' : '梳理分镜结构与关键帧方案';
-  }
-  if (/minimax|kling|veo|generate_video|compose_video|成片|视频生成|视频合成/i.test(cleaned)) {
-    return english ? 'Planning video generation and composition' : '规划视频生成与成片合成步骤';
-  }
-  if (/route|propose|workflow|method|plan/i.test(cleaned)) {
-    return english ? 'Evaluating the best exploration route' : '评估并规划当前探索路线';
-  }
-  if (/prompt|style|visual|aesthetic|camera/i.test(cleaned)) {
-    return english ? 'Refining visual prompts and shot details' : '推敲画面提示词与镜头细节';
-  }
-  if (/quality|inspect|verify|check|review/i.test(cleaned)) {
-    return english ? 'Inspecting generated outputs and quality' : '核验阶段产物与画面质量';
-  }
-  if (/\b(?:openui|component|interactive|layout|widget|card|checklist|dashboard|chart|map)\b|组件|页面|交互|卡片/i.test(cleaned)) {
-    return english ? 'Designing interactive UI layout' : '构思交互界面与组件布局';
-  }
-  if (/\b(?:browse|web\s*search|look\s*up|verify|citation|source)\b|查询资料|检索|核验/i.test(cleaned)) {
-    return english ? 'Evaluating information lookup needs' : '梳理需要核验的参考信息';
-  }
-  if (/\b(?:markdown|summary|concise|answer|write|outline|structure|section)\b|结论|总结|梳理|大纲/i.test(cleaned)) {
-    return english ? 'Structuring the response and key points' : '梳理回答结构与核心要点';
-  }
-
-  if (english && !/^(User:|The user asks|Step added\.|Now call\b)/i.test(cleaned) && !CODE_PUNCTUATION_PATTERN.test(cleaned)) {
-    return extractReadableClause(cleaned, 56);
-  }
-  return english ? 'Reasoning through the next execution step' : '推导当前上下文与下一步执行策略';
-}
-
-function summarizeToolHeadline(cleanLabel: string, detail: string | undefined, english: boolean) {
-  const rawDetail = (detail || '').trim();
-  const lowerDetail = rawDetail.toLowerCase();
-
-  if (/更新(?:创作|视频)实验台|update_experiment/i.test(cleanLabel)) {
-    const matched = EXPERIMENT_ACTION_HEADLINES[lowerDetail];
-    if (matched) return english ? matched.en : matched.zh;
-  }
-
-  if (/ffmpeg/i.test(`${cleanLabel} ${rawDetail}`)) {
-    if (/replace[-_\s]?audio|audio|bgm/i.test(lowerDetail)) {
-      return english ? 'Replacing video audio track with FFmpeg' : '使用 FFmpeg 替换成片音轨';
-    }
-    if (/trim|cut|clip/i.test(lowerDetail)) {
-      return english ? 'Trimming video clips with FFmpeg' : '使用 FFmpeg 裁剪视频片段';
-    }
-    if (/concat|merge|compose/i.test(lowerDetail)) {
-      return english ? 'Composing final video with FFmpeg' : '使用 FFmpeg 合成视频成片';
-    }
-    return english ? 'Processing final cut with FFmpeg Skill' : '使用 FFmpeg Skill 处理成片';
-  }
-
-  const cleanedDetail = sanitizeInlineNoise(rawDetail);
-  const detailLooksInternal = !cleanedDetail
-    || RAW_SLUG_PATTERN.test(cleanedDetail)
-    || cleanedDetail.length <= 2
-    || cleanedDetail === cleanLabel;
-
-  if (!detailLooksInternal) {
-    const snippet = extractReadableClause(cleanedDetail, english ? 38 : 20);
-    if (snippet && !cleanLabel.includes(snippet)) {
-      return `${cleanLabel}：${snippet}`;
-    }
-  }
-  return cleanLabel || (english ? 'Running creative tool' : '执行创作工具');
-}
-
-function summarizeCommandHeadline(detail: string | undefined, english: boolean) {
-  const raw = (detail || '').trim();
-  if (/ffprobe/i.test(raw)) return english ? 'Inspecting media metadata with ffprobe' : '使用 ffprobe 检测音视频参数';
-  if (/ffmpeg/i.test(raw)) return english ? 'Running FFmpeg media processing command' : '执行 FFmpeg 音视频处理命令';
-  if (/python|uv\b/i.test(raw)) return english ? 'Running Python processing script' : '执行 Python 媒体处理脚本';
-  if (/node|tsx|npm|pnpm/i.test(raw)) return english ? 'Running workspace build or script task' : '执行工作区脚本任务';
-  const snippet = extractReadableClause(raw, english ? 42 : 24);
-  return snippet
-    ? (english ? `Running command: ${snippet}` : `执行命令：${snippet}`)
-    : (english ? 'Running workspace command' : '正在执行工作区命令');
-}
-
-function formatFeedHeadline(
-  step: { label: string; detail?: string; kind: AgentWorkStepKind },
-  english: boolean,
-) {
-  const cleanLabel = normalizeStepLabel(step.label).replace(/[…]+$/, '').trim();
-  switch (step.kind) {
-    case 'status':
-      return cleanLabel || (english ? 'Preparing the request' : '正在准备本轮请求');
-    case 'reply':
-      return english ? 'Synthesizing the final response' : '整理结果并生成回答';
-    case 'search': {
-      const query = extractReadableClause(step.detail || '', english ? 42 : 24);
-      return query
-        ? (english ? `Searching: ${query}` : `检索参考资料：${query}`)
-        : (english ? 'Searching reference material' : '正在检索参考资料');
-    }
-    case 'fetch': {
-      const rawUrl = (step.detail || '').trim();
-      if (URL_ONLY.test(rawUrl)) {
-        try {
-          const host = new URL(rawUrl).hostname.replace(/^www\./, '');
-          return english ? `Reading reference page from ${host}` : `读取网页参考：${host}`;
-        } catch {
-          // Fall back below.
-        }
-      }
-      return english ? 'Reading web reference page' : '正在读取网页参考内容';
-    }
-    case 'command':
-      return summarizeCommandHeadline(step.detail, english);
-    case 'tool':
-      return summarizeToolHeadline(cleanLabel, step.detail, english);
-    case 'think':
-    default:
-      return summarizeThinkHeadline(step.detail, english);
-  }
-}
-
-export function AgentWorkSummary({ work }: { work: AgentWork }) {
+function AgentWorkSummaryInner({ work, userPrompt, priorContext, streamingReplyText }: AgentWorkSummaryProps) {
   const { lang } = useLang();
   const english = lang === 'en';
   const [expanded, setExpanded] = useState(false);
@@ -310,19 +130,34 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
 
   const feedItems = useMemo(() => {
     const items: { key: string; headline: string }[] = [];
+    const keyCounts = new Map<string, number>();
     const lastIndex = normalizedSteps.length - 1;
+    const codingTurn = hasCodingTaskSignal(userPrompt, priorContext);
     for (let i = 0; i < normalizedSteps.length; i++) {
       const step = normalizedSteps[i];
       // Skip intermediate "writing reply" placeholders between tool turns; keep only if active at the end.
       if (step.kind === 'reply' && i < lastIndex) continue;
-      const headline = formatFeedHeadline(step, english);
+      const headline = formatFeedHeadline(step, english, userPrompt, priorContext);
       if (!headline) continue;
       const prev = items.at(-1);
       if (prev && prev.headline === headline) continue;
-      items.push({ key: step.itemId ? `${step.itemId}:${i}` : `${step.at}:${i}`, headline });
+      const baseKey = step.itemId || `${step.at}:${step.kind}`;
+      const seen = keyCounts.get(baseKey) || 0;
+      keyCounts.set(baseKey, seen + 1);
+      items.push({ key: seen ? `${baseKey}#${seen}` : baseKey, headline });
+    }
+    const liveText = (streamingReplyText || '').trim();
+    if (running && liveText) {
+      const writingCode = STREAMING_CODE_SIGNAL.test(liveText) || (codingTurn && liveText.length >= 120);
+      const liveHeadline = writingCode
+        ? (english ? 'Writing interactive preview code' : '正在编写交互预览代码')
+        : (english ? 'Writing response' : '正在生成回答内容');
+      if (items.at(-1)?.headline !== liveHeadline) {
+        items.push({ key: 'live-stream-output', headline: liveHeadline });
+      }
     }
     return items;
-  }, [normalizedSteps, english]);
+  }, [normalizedSteps, english, userPrompt, priorContext, running, streamingReplyText]);
 
   const latestFeedItem = feedItems.at(-1);
 
@@ -456,3 +291,31 @@ export function AgentWorkSummary({ work }: { work: AgentWork }) {
     </section>
   );
 }
+
+export const AgentWorkSummary = memo(AgentWorkSummaryInner, (prev, next) => {
+  if (
+    prev.userPrompt !== next.userPrompt
+    || prev.priorContext !== next.priorContext
+    || prev.streamingReplyText !== next.streamingReplyText
+  ) return false;
+  const a = prev.work;
+  const b = next.work;
+  if (a === b) return true;
+  if (
+    a.status !== b.status
+    || a.startedAt !== b.startedAt
+    || a.finishedAt !== b.finishedAt
+    || a.estimated !== b.estimated
+    || a.error !== b.error
+    || a.steps.length !== b.steps.length
+  ) return false;
+  const lastA = a.steps.at(-1);
+  const lastB = b.steps.at(-1);
+  return (
+    lastA?.at === lastB?.at
+    && lastA?.kind === lastB?.kind
+    && lastA?.label === lastB?.label
+    && lastA?.detail === lastB?.detail
+    && lastA?.itemId === lastB?.itemId
+  );
+});

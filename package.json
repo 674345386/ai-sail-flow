@@ -11,9 +11,11 @@
     "check": "tsc --noEmit",
     "check:llm": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/llm-check.ts",
     "check:agent-media": "node --import tsx scripts/agent-media-check.ts",
+    "check:agent-prompt": "node --import tsx scripts/agent-prompt-check.ts",
     "check:agent-adaptation": "node --import tsx scripts/agent-adaptation-check.ts",
     "check:agent-presentation": "node --import tsx scripts/agent-presentation-check.ts",
     "check:component-comparison": "node --import tsx scripts/component-comparison-check.ts",
+    "check:node-menu": "node --import tsx scripts/node-menu-check.ts",
     "smoke": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/smoke.ts"
   },
   "dependencies": {

@@ -17,18 +17,19 @@ import { formatPublicAgentError, type AgentState } from '../shared/intelligent-u
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
 
 import { isAgentAdaptation, normalizeAgentAdaptation, type AgentAdaptation } from '../shared/agent-adaptation';
-import { agentInstructionsFor, analysisOnlyRequest, explicitVideoExecution, isEverydayQaRequest, referenceVideoWorkflowFor, type ReferenceVideoWorkflow } from './creative-agent-instructions';
+import { agentInstructionsFor, analysisOnlyRequest, explicitVideoExecution, hasCreativeOrWorkspaceIntent, referenceVideoWorkflowFor, resolveInstructionRoute, type ReferenceVideoWorkflow } from './creative-agent-instructions';
 import { completeReferenceSceneTable, referenceSceneImages } from '../shared/agent-video-analysis';
 import type { Project } from '../shared/domain';
 import { appendPresentationRequest, isAgentPresentation, normalizeAgentPresentation, type AgentPresentation } from '../shared/agent-presentation';
 import { applyExperimentOperation, emptyExperiment, type ExperimentGraph, type ExperimentOperation } from '../shared/experiment';
-import { activeExperimentProposal, resolveExecuteRoutesAction, type AgentTurnAction } from '../shared/experiment-planning';
+import { activeExperimentProposal, normalizeExperimentPolicy, resolveExecuteRoutesAction, resolveExecuteStepAction, type AgentTurnAction } from '../shared/experiment-planning';
 import { syncExperimentSources } from './experiment-workbench';
 import { experimentWorkspace } from './experiment-runtime';
 import { officialJobFor } from './skill-assets';
 import { finishLangfuseTrace, recordLangfuseAssistantEnd, recordLangfuseAssistantStart, recordLangfuseToolEnd, recordLangfuseToolStart, startLangfuseTrace } from './langfuse';
-import type { OrcaBakeoffRequest, PublishCodingPreviewInput } from '../shared/orca';
-import { adoptCodingRun, getOrcaOverview, launchOrcaBakeoff, publishCodingPreview, reportCodingRuntimeErrors, rerunCodingJudge } from './orca/orchestrator';
+import type { OrcaBakeoffRequest, OrcaLlmReviewRequest, OrcaPipelineRequest, OrcaProposeRoutesRequest, PublishCodingPreviewInput } from '../shared/orca';
+import type { SideChatImageOutput, SideChatSession, SideChatTarget } from '../shared/side-chat';
+import { adoptCodingRun, getOrcaOverview, launchOrcaBakeoff, launchOrcaPipeline, proposeOrcaRoutes, publishCodingPreview, reportCodingRuntimeErrors, rerunCodingJudge, reviewCodingRunWithLlm } from './orca/orchestrator';
 
 export type { AgentMessage } from '../shared/agent-message';
 export type { AgentState } from '../shared/intelligent-ui';
@@ -116,6 +117,9 @@ export function getAgentState(id: string): AgentState {
   state.adaptation = normalizeAgentAdaptation(state.adaptation);
   state.presentation = normalizeAgentPresentation(state.presentation);
   if (state.status === 'running') { state.status = 'failed'; state.turnId = undefined; state.activity = undefined; state.error = '服务已重启，上一轮对话中断。可以继续发送消息。'; finishAgentWork(state.messages, 'interrupted'); }
+  for (const chat of state.sideChats || []) {
+    if (chat.status === 'running') { chat.status = 'failed'; chat.turnId = undefined; chat.activity = undefined; chat.error = '服务已重启，支线对话中断。可以继续发送消息。'; }
+  }
   // Recover saved messages without silently resuming work after a service restart.
   if (state.queue?.length) state.queuePaused = true;
   states.set(id, state);
@@ -158,6 +162,16 @@ export function setAgentExperiment(id: string, graph: ExperimentGraph) {
 export function mutateAgentExperiment(id: string, operation: ExperimentOperation) {
   return setAgentExperiment(id, applyExperimentOperation(getAgentState(id).experiment || emptyExperiment(), operation, randomUUID));
 }
+export function updateAgentSideChats(
+  id: string,
+  updater: (current: NonNullable<AgentState['sideChats']>) => NonNullable<AgentState['sideChats']>,
+) {
+  const state = getAgentState(id);
+  const next = updater(state.sideChats || []);
+  state.sideChats = next;
+  save(id);
+  return next;
+}
 export function subscribeAgent(id: string, listener: (state: AgentState) => void) {
   events.on(id, listener);
   return () => events.off(id, listener);
@@ -186,7 +200,7 @@ export function showAgentIntelligentUI(id: string, title: string, source: string
   return { id: state.intelligentPanel.id, title: state.intelligentPanel.title };
 }
 export function getAgentOrcaOverview(id: string) {
-  return getOrcaOverview(getAgentState(id));
+  return getOrcaOverview(id, getAgentState(id));
 }
 export async function publishAgentCodingPreview(id: string, input: PublishCodingPreviewInput) {
   const state = getAgentState(id);
@@ -206,7 +220,19 @@ export async function adoptAgentCodingRun(id: string, runId: string) {
 }
 export async function launchAgentOrcaBakeoff(id: string, request: OrcaBakeoffRequest) {
   const state = getAgentState(id);
-  return launchOrcaBakeoff(id, state, request, () => save(id));
+  return launchOrcaBakeoff(id, state, request, () => save(id), projectId => agentCapabilities.issue(projectId));
+}
+export async function proposeAgentOrcaRoutes(id: string, request: OrcaProposeRoutesRequest) {
+  const state = getAgentState(id);
+  return proposeOrcaRoutes(id, state, request);
+}
+export async function launchAgentOrcaPipeline(id: string, request: OrcaPipelineRequest) {
+  const state = getAgentState(id);
+  return launchOrcaPipeline(id, state, request, () => save(id), projectId => agentCapabilities.issue(projectId));
+}
+export async function reviewAgentCodingRunWithLlm(id: string, runId: string, request: OrcaLlmReviewRequest) {
+  const state = getAgentState(id);
+  return reviewCodingRunWithLlm(id, state, runId, request, () => save(id));
 }
 export function updateAgentCanvasComponent(id: string, componentId: string, input: unknown) {
   const state = getAgentState(id);
@@ -366,13 +392,24 @@ class AppServerClient {
     this.runInAccount(() => {
       for (const projectId of affectedProjects) {
         const state = getAgentState(projectId);
+        let changed = false;
         if (state.status === 'running') {
           state.status = 'failed';
           state.error = error.message;
           state.queuePaused = true;
           finishAgentWork(state.messages, 'failed', undefined, formatPublicAgentError(error.message));
-          save(projectId);
+          changed = true;
         }
+        for (const chat of state.sideChats || []) {
+          if (chat.status === 'running') {
+            chat.status = 'failed';
+            chat.turnId = undefined;
+            chat.activity = undefined;
+            chat.error = formatPublicAgentError(error.message);
+            changed = true;
+          }
+        }
+        if (changed) save(projectId);
       }
     });
   }
@@ -520,7 +557,7 @@ function describeWireItem(item?: WireItem): { activity: string; kind: AgentWorkS
     return { activity: '正在查询资料…', kind: 'search', detail: item.query || item.action?.query };
   }
   if (item.type === 'mcpToolCall') {
-    const label = workToolLabels[item.tool || ''] || item.tool || '执行创作工具';
+    const label = workToolLabels[item.tool || ''] || item.tool || '执行工具';
     return { activity: `${label}…`, kind: item.tool === 'fetch_webpage' ? 'fetch' : 'tool', detail: summarizeToolArguments(item.arguments) };
   }
   if (item.type === 'commandExecution') {
@@ -591,8 +628,108 @@ async function continueProductionDraft(id: string, state: AgentState, work: Refe
   }
 }
 
+const sideChatImageBaselines = new Map<string, Set<string>>();
+
+function onSideChatNotification(id: string, state: AgentState, sideChat: SideChatSession, message: Wire) {
+  const params = message.params || {};
+  if (message.method === 'turn/started' && sideChat.status === 'running') {
+    const turnId = (params.turn as { id?: string } | undefined)?.id;
+    if (turnId) sideChat.turnId = turnId;
+    sideChat.activity = waitingForAgent;
+    sideChat.updatedAt = new Date().toISOString();
+    events.emit(id, state);
+    return;
+  }
+  if (message.method === 'item/started') {
+    const item = params.item as WireItem | undefined;
+    if (item?.type === 'userMessage') return;
+    const described = describeWireItem(item);
+    sideChat.activity = described.activity;
+    sideChat.updatedAt = new Date().toISOString();
+    events.emit(id, state);
+    return;
+  }
+  if (message.method === 'item/mcpToolCall/progress' && typeof params.message === 'string') {
+    sideChat.activity = params.message;
+    sideChat.updatedAt = new Date().toISOString();
+    events.emit(id, state);
+    return;
+  }
+  if ((message.method === 'item/reasoning/summaryTextDelta' || message.method === 'item/reasoning/textDelta') && typeof params.delta === 'string') {
+    if (!sideChat.activity || sideChat.activity === waitingForAgent) {
+      sideChat.activity = '正在思考…';
+      sideChat.updatedAt = new Date().toISOString();
+      events.emit(id, state);
+    }
+    return;
+  }
+  if (message.method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
+    const itemId = String(params.itemId || randomUUID());
+    let entry = sideChat.messages.find(m => m.itemId === itemId);
+    if (!entry) {
+      entry = { id: randomUUID(), itemId, role: 'assistant', text: '', createdAt: new Date().toISOString() };
+      sideChat.messages.push(entry);
+    }
+    entry.text += params.delta;
+    sideChat.updatedAt = new Date().toISOString();
+    events.emit(id, state);
+    return;
+  }
+  if (message.method === 'item/completed') {
+    const item = params.item as WireItem | undefined;
+    if (item?.type === 'agentMessage') {
+      const text = item.text || item.content?.filter((part): part is { type?: string; text?: string } => typeof part !== 'string' && part.type === 'text').map(part => part.text || '').join('') || '';
+      const existing = sideChat.messages.find(m => m.itemId === item.id);
+      if (text && existing) existing.text = text;
+      else if (text) sideChat.messages.push({ id: randomUUID(), itemId: item.id, role: 'assistant', text, createdAt: new Date().toISOString() });
+      sideChat.updatedAt = new Date().toISOString();
+      save(id);
+    }
+    return;
+  }
+  if (message.method === 'turn/completed') {
+    const turn = params.turn as { id?: string; status?: string; error?: { message?: string } } | undefined;
+    if (sideChat.status !== 'running' || (turn?.id && sideChat.turnId && turn.id !== sideChat.turnId)) return;
+    const baseline = sideChatImageBaselines.get(sideChat.id);
+    sideChatImageBaselines.delete(sideChat.id);
+    const project = getProject(id);
+    const newImages: SideChatImageOutput[] = baseline && project?.agentImages?.length
+      ? project.agentImages
+          .filter(img => !baseline.has(img.id) && img.status === 'completed' && !!img.url)
+          .map(img => ({ id: img.id, url: img.url, filename: img.filename, prompt: img.prompt, model: img.model, createdAt: img.generatedAt || new Date().toISOString() }))
+      : [];
+    if (newImages.length) {
+      const lastAssistant = [...sideChat.messages].reverse().find(m => m.role === 'assistant');
+      if (lastAssistant) {
+        const existingIds = new Set((lastAssistant.images || []).map(i => i.id));
+        lastAssistant.images = [...(lastAssistant.images || []), ...newImages.filter(i => !existingIds.has(i.id))];
+      } else {
+        sideChat.messages.push({ id: randomUUID(), role: 'assistant', text: '已在当前支线生成图片。', images: newImages, createdAt: new Date().toISOString() });
+      }
+    }
+    if (turn?.status === 'failed') {
+      sideChat.status = 'failed';
+      sideChat.error = formatPublicAgentError(turn.error?.message);
+    } else {
+      sideChat.status = 'idle';
+      sideChat.error = undefined;
+    }
+    sideChat.turnId = undefined;
+    sideChat.activity = undefined;
+    sideChat.updatedAt = new Date().toISOString();
+    save(id);
+  }
+}
+
 function onNotification(id: string, message: Wire) {
   const state = getAgentState(id), params = message.params || {};
+  const msgThreadId = typeof params.threadId === 'string' ? params.threadId : (params.thread as { id?: string } | undefined)?.id;
+  const msgTurnId = typeof params.turnId === 'string' ? params.turnId : (params.turn as { id?: string } | undefined)?.id;
+  const matchedSideChat = state.sideChats?.find(chat => (msgThreadId && chat.threadId === msgThreadId) || (msgTurnId && chat.turnId === msgTurnId));
+  if (matchedSideChat) {
+    onSideChatNotification(id, state, matchedSideChat, message);
+    return;
+  }
   if (message.method === 'turn/started' && state.status === 'running') {
     const turnId = (params.turn as { id?: string } | undefined)?.id;
     if (turnId && turnId !== referenceVideoWork.get(id)?.continuedFrom) state.turnId = turnId;
@@ -761,8 +898,10 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   if (state.status === 'running') throw new AgentTurnConflictError('Agent 正在执行，请等待或先停止。');
   const resolvedAction = action?.type === 'execute-routes'
     ? resolveExecuteRoutesAction(state.experiment, action.proposalId, action.routeIds)
-    : undefined;
-  if (action && !resolvedAction) throw new AgentInputError('所选路线提案已过期或不存在，请刷新实验台后重试。');
+    : action?.type === 'execute-step'
+      ? resolveExecuteStepAction(state.experiment, action.stepId, !!action.retry)
+      : undefined;
+  if (action && !resolvedAction) throw new AgentInputError('所选操作目标已过期或不存在，请刷新实验台后重试。');
   const visiblePrompt = resolvedAction ? resolvedAction.displayText : prompt;
   const effectivePrompt = resolvedAction
     ? (prompt.trim() ? `${resolvedAction.modelDelta}\n\n补充说明：${prompt.trim()}` : resolvedAction.modelDelta)
@@ -815,8 +954,31 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   }
   // Lock the turn before asynchronous model/thread setup, so concurrent requests
   // cannot start a second turn and the client can display setup progress.
-  const history = state.messages.slice(-16).filter(message => message.role !== 'event')
-    .map(message => `${message.role}: ${message.text.slice(0, 2000)}${agentAttachmentContext(message)}`).join('\n\n').slice(-16000);
+  const priorMessages = state.messages.slice();
+  const hasPriorCreativeTurn = priorMessages.some(
+    message => message.role === 'user' && (!!message.action || hasCreativeOrWorkspaceIntent(message.text)),
+  );
+  const lastNonEvent = [...priorMessages].reverse().find(message => message.role !== 'event');
+  const retryingFailedTurn = !!lastNonEvent
+    && lastNonEvent.role === 'user'
+    && (lastNonEvent.work?.status === 'failed' || lastNonEvent.work?.status === 'interrupted')
+    && /^(?:继续|重试|再试一次|再来一次|接着|接着来|continue|retry|try again)[。！!？?]*$/i.test(effectivePrompt.trim());
+  const retryFailedContext = retryingFailedTurn
+    ? `[系统说明：上一条用户请求因上游错误中断，尚未产出任何回复。请直接完成用户的原始请求：「${lastNonEvent.text.slice(0, 2000)}」]\n\n`
+    : '';
+  const historyMessages = priorMessages.slice(-16).filter(message => message.role !== 'event');
+  const history = historyMessages
+    .map((message, index) => {
+      const base = `${message.role}: ${message.text.slice(0, 2000)}${agentAttachmentContext(message)}`;
+      const failedWithoutReply = message.role === 'user'
+        && (message.work?.status === 'failed' || message.work?.status === 'interrupted')
+        && historyMessages[index + 1]?.role !== 'assistant';
+      return failedWithoutReply
+        ? `${base}\n[System note: the previous user turn failed before any assistant reply was produced; no answer was delivered yet.]`
+        : base;
+    })
+    .join('\n\n')
+    .slice(-16000);
   const createdAt = new Date().toISOString();
   const userMessage: AgentMessage = { id: randomUUID(), role: 'user', text: visiblePrompt, createdAt, attachmentOrder: [...order], attachmentsSent: false, work: createAgentWork(createdAt), ...(resolvedAction ? { action: resolvedAction.action } : {}), ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(audios.length ? { audios } : {}) };
   const attachmentInputs: ({ type: 'text'; text: string } | { type: 'localImage'; path: string })[] = [];
@@ -849,27 +1011,45 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     const cwd = experimentWorkspace(id);
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const presentation = normalizeAgentPresentation(state.presentation);
-    const hasCreativeArtifacts = !!(
-      project?.videoProductionPlan
-      || project?.agentImages?.length
-      || project?.generatedVideos?.length
-      || project?.composedVideos?.length
-      || state.experiment?.nodes?.length
-    );
-    const qaMode = !resolvedAction && isEverydayQaRequest(effectivePrompt, {
+    const activePolicy = normalizeExperimentPolicy(state.experiment?.policy);
+    const activeProposal = resolvedAction && state.experiment ? activeExperimentProposal(state.experiment) : undefined;
+    const selectedRouteTools = activeProposal
+      ? activeProposal.routes
+          .filter(route => resolvedAction?.action.routeIds.includes(route.id))
+          .flatMap(route => route.steps.map(step => step.tool))
+      : [];
+    const instructionRoute = resolveInstructionRoute({
+      prompt: effectivePrompt,
       official,
-      hasReferenceWorkflow: !!referenceWork,
+      hasResolvedAction: !!resolvedAction,
+      referenceWorkMode: referenceWork?.mode,
       hasReferenceVideo: availableVideos.length > 0,
-      hasAttachments: images.length > 0 || videos.length > 0 || audios.length > 0,
-      hasCreativeArtifacts,
+      hasImageAttachments: images.length > 0,
+      hasVideoAttachments: videos.length > 0,
+      hasAudioAttachments: audios.length > 0,
+      hasVideoArtifacts: !!(project?.videoProductionPlan || project?.generatedVideos?.length || project?.composedVideos?.length),
+      hasImageArtifacts: !!(project?.agentImages?.length),
+      hasExperimentNodes: !!(state.experiment?.nodes?.length),
+      priorUserTexts: priorMessages.filter(message => message.role === 'user').map(message => message.text),
+      hasPriorAction: priorMessages.some(message => message.role === 'user' && !!message.action),
+      hasPriorCreativeTurn,
+      hasActiveSkillAssets: !!(state.experiment?.assetReferences?.length),
+      selectedRouteTools,
     });
-    const instructionMode = qaMode ? 'qa' : 'creative';
+    const qaMode = instructionRoute.mode === 'qa';
+    const instructionMode = instructionRoute.mode;
     const { developerInstructions, instructionsVersion } = agentInstructionsFor(
       normalizeAgentAdaptation(state.adaptation),
       presentation,
       official,
       !!referenceWork,
       instructionMode,
+      {
+        policy: activePolicy,
+        includeReferenceVideo: instructionRoute.includeReferenceVideo,
+        videoAnalysisOnly: instructionRoute.videoAnalysisOnly,
+        includeSkillAssets: instructionRoute.includeSkillAssets,
+      },
     );
     const turnIndex = state.messages.filter(message => message.role === 'user').length;
     const client = await clientFor(id, provider);
@@ -894,8 +1074,8 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     const contextSnippets: { source: string; title: string; content: string }[] = [
       {
         source: 'runtime-context',
-        title: `Runtime context · ${selected} (${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}) · mode=${instructionMode} · adaptation=${normalizeAgentAdaptation(state.adaptation)} · presentation=${presentation}`,
-        content: `Workspace: ${cwd}\nModel: ${selected} (${provider.key})\nMode: ${instructionMode}\nEffort: ${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}\nAdaptation: ${normalizeAgentAdaptation(state.adaptation)}\nPresentation: ${presentation}\nReference Workflow: ${referenceWork?.mode || 'none'}`,
+        title: `Runtime context · ${selected} (${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}) · mode=${instructionMode} · refVideo=${instructionRoute.includeReferenceVideo} · policy=${activePolicy.enabled ? `L${activePolicy.level}/${activePolicy.decision}` : 'fast'} · adaptation=${normalizeAgentAdaptation(state.adaptation)} · presentation=${presentation}`,
+        content: `Workspace: ${cwd}\nModel: ${selected} (${provider.key})\nMode: ${instructionMode}\nReference Video Add-On: ${instructionRoute.includeReferenceVideo}${instructionRoute.videoAnalysisOnly ? ' (analysis-only)' : ''}\nOpenUI Tier: ${presentation === 'html' ? 'none' : presentation === 'openui' ? 'full' : instructionMode === 'workspace' ? 'compact' : 'full'}\nPolicy: ${activePolicy.enabled ? `enabled L${activePolicy.level} (${activePolicy.decision})` : 'disabled (fast)'}\nEffort: ${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}\nAdaptation: ${normalizeAgentAdaptation(state.adaptation)}\nPresentation: ${presentation}\nReference Workflow: ${referenceWork?.mode || 'none'}`,
       },
       ...(resolvedAction ? [{
         source: 'state-event',
@@ -938,7 +1118,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     state.activity = submittingTurn;
     recordAgentWork(state.messages, submittingTurn);
     save(id);
-    const started = await client.call('turn/start', { threadId: state.threadId, input: [{ type: 'text', text: contextSeed + appendPresentationRequest(effectivePrompt + referenceContext + workflowContext, presentation) }, ...attachmentInputs], cwd, approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: selected, ...(turnEffort ? { effort: turnEffort } : {}) });
+    const started = await client.call('turn/start', { threadId: state.threadId, input: [{ type: 'text', text: contextSeed + appendPresentationRequest(retryFailedContext + effectivePrompt + referenceContext + workflowContext, presentation) }, ...attachmentInputs], cwd, approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: selected, ...(turnEffort ? { effort: turnEffort } : {}) });
     if (started.turn?.id) client.bindTurn(id, started.turn.id);
     userMessage.attachmentsSent = true;
     if (state.status === 'running') {
@@ -1084,6 +1264,175 @@ export async function interruptAgentTurn(id: string) {
   if (!client || !state.threadId || !state.turnId || state.status !== 'running') return state;
   await client.call('turn/interrupt', { threadId: state.threadId, turnId: state.turnId });
   return state;
+}
+
+export async function forkCodexSideChatThread(
+  id: string,
+  input?: { title?: string; target?: SideChatTarget },
+): Promise<SideChatSession> {
+  if (!creativeAgentEnabled) throw new Error('Codex App Server 未启用，无法创建原生 Side Chat。');
+  const state = getAgentState(id);
+  if (!state.threadId) {
+    throw new AgentInputError('主会话尚未建立 Codex Thread，请先在左侧主会话发送一条消息后再开启原生 Side Chat。');
+  }
+  const selected = state.model || agentProvider.model;
+  const provider = agentProviderForModel(selected);
+  const cwd = experimentWorkspace(id);
+  fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+  const client = await clientFor(id, provider);
+  // Pure native Codex app-server thread/fork with ephemeral: false.
+  // Keep developerInstructions inherited from parent thread, while mounting the
+  // project's runtime MCP server config (generate_image / workbench tools) which
+  // Codex app-server does not copy across thread/fork automatically.
+  const forked = await client.call('thread/fork', {
+    threadId: state.threadId,
+    ephemeral: false,
+    model: selected,
+    cwd,
+    sandbox: agentSandbox,
+    approvalPolicy: agentApprovalPolicy,
+    serviceName: PLATFORM_TOOL_SERVER_NAME,
+    config: configFor(id, provider, false, true),
+  }, threadStartupTimeoutMs);
+  const forkedThreadId = forked.thread?.id;
+  if (!forkedThreadId) throw new Error('Codex thread/fork 未返回新线程 ID。');
+  client.markThreadLoaded(forkedThreadId, id);
+
+  const now = new Date().toISOString();
+  let created!: SideChatSession;
+  updateAgentSideChats(id, current => {
+    const index = current.length + 1;
+    const rawTitle = input?.title?.trim()
+      || (input?.target?.title ? `Side Chat ${index} · ${input.target.title.trim()}` : `Side Chat ${index}`);
+    const title = rawTitle.length > 48 ? `${rawTitle.slice(0, 48)}…` : rawTitle;
+    created = {
+      id: randomUUID(),
+      title,
+      threadId: forkedThreadId,
+      forkedFromThreadId: forked.thread?.forkedFromId || state.threadId!,
+      ephemeral: false,
+      target: input?.target,
+      status: 'idle',
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    return [...current, created];
+  });
+  return created;
+}
+
+export async function startCodexSideChatTurn(
+  id: string,
+  chatId: string,
+  prompt: string,
+  localImageInput?: string | string[],
+  userImages?: SideChatSession['messages'][number]['images'],
+): Promise<SideChatSession> {
+  if (!creativeAgentEnabled) throw new Error('Codex App Server 未启用。');
+  const state = getAgentState(id);
+  const sideChat = state.sideChats?.find(chat => chat.id === chatId);
+  if (!sideChat) throw new Error('未找到对应的 Side Chat 会话。');
+  if (!sideChat.threadId) {
+    throw new AgentInputError('该 Side Chat 缺少原生 Codex Thread ID，请新建一条原生 Side Chat。');
+  }
+  if (sideChat.status === 'running') throw new AgentTurnConflictError('当前 Side Chat 正在回复，请稍候或先停止。');
+
+  const selected = state.model || agentProvider.model;
+  const provider = agentProviderForModel(selected);
+  const cwd = experimentWorkspace(id);
+  fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+  const now = new Date().toISOString();
+  sideChat.status = 'running';
+  sideChat.error = undefined;
+  sideChat.activity = waitingForAgent;
+  sideChat.messages.push({
+    id: randomUUID(),
+    role: 'user',
+    text: prompt,
+    ...(userImages?.length ? { images: userImages } : {}),
+    createdAt: now,
+  });
+  sideChat.updatedAt = now;
+  save(id);
+
+  try {
+    const client = await clientFor(id, provider);
+    if (!client.hasLoadedThread(sideChat.threadId)) {
+      await client.call('thread/resume', {
+        threadId: sideChat.threadId,
+        excludeTurns: true,
+        model: selected,
+        cwd,
+        sandbox: agentSandbox,
+        approvalPolicy: agentApprovalPolicy,
+        config: configFor(id, provider, false, true),
+      }, threadStartupTimeoutMs);
+      client.markThreadLoaded(sideChat.threadId, id);
+    }
+
+    const project = getProject(id);
+    sideChatImageBaselines.set(sideChat.id, new Set((project?.agentImages || []).map(img => img.id)));
+
+    const input: ({ type: 'text'; text: string } | { type: 'localImage'; path: string })[] = [
+      { type: 'text', text: prompt },
+    ];
+    const imagePaths = Array.isArray(localImageInput)
+      ? localImageInput
+      : localImageInput
+        ? [localImageInput]
+        : [];
+    for (const imgPath of imagePaths) {
+      if (imgPath && fs.existsSync(imgPath)) {
+        input.push({ type: 'localImage', path: imgPath });
+      }
+    }
+
+    const effort = state.effort || provider.effort || DEFAULT_AGENT_EFFORT;
+    const started = await client.call('turn/start', {
+      threadId: sideChat.threadId,
+      input,
+      cwd,
+      approvalPolicy: agentApprovalPolicy,
+      sandboxPolicy: agentSandboxPolicy,
+      model: selected,
+      ...(effort ? { effort } : {}),
+    });
+    if (started.turn?.id) {
+      client.bindTurn(id, started.turn.id);
+      sideChat.turnId = started.turn.id;
+    }
+    sideChat.activity = waitingForAgent;
+    sideChat.updatedAt = new Date().toISOString();
+    save(id);
+    return sideChat;
+  } catch (error) {
+    sideChatImageBaselines.delete(sideChat.id);
+    sideChat.status = 'failed';
+    sideChat.turnId = undefined;
+    sideChat.activity = undefined;
+    sideChat.error = formatPublicAgentError(error instanceof Error ? error.message : undefined);
+    sideChat.updatedAt = new Date().toISOString();
+    save(id);
+    throw error;
+  }
+}
+
+export async function interruptCodexSideChatTurn(id: string, chatId: string): Promise<SideChatSession> {
+  const state = getAgentState(id);
+  const sideChat = state.sideChats?.find(chat => chat.id === chatId);
+  if (!sideChat) throw new Error('未找到对应的 Side Chat 会话。');
+  const client = projectClients.get(id);
+  if (client && sideChat.threadId && sideChat.turnId && sideChat.status === 'running') {
+    await client.call('turn/interrupt', { threadId: sideChat.threadId, turnId: sideChat.turnId }).catch(() => {});
+  }
+  sideChatImageBaselines.delete(sideChat.id);
+  sideChat.status = 'idle';
+  sideChat.turnId = undefined;
+  sideChat.activity = undefined;
+  sideChat.updatedAt = new Date().toISOString();
+  save(id);
+  return sideChat;
 }
 
 export async function setAgentModel(id: string, model?: string, effort?: string): Promise<AgentState> {

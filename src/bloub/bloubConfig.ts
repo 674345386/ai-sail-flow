@@ -149,7 +149,15 @@ export function resolveAgentBloubState(input: AgentBloubContextInput): ResolvedA
       return { state: 'idle', label: transport['zh-CN'], detail: activity, tone: 'working' };
     }
     const hint = `${input.activity || ''} ${input.latestStep || ''}`.toLowerCase();
-    if (/生成视频|分镜视频|首尾帧|合成|剪辑|渲染|参考视频|animatic|generate_video|compose_video|minimax|ffmpeg/.test(hint)) {
+    if (/publish_coding_preview|run_coding_judge|代码预览|客观裁判|代码评测/.test(hint)) {
+      return {
+        state: 'orbit',
+        label: '代码构建中',
+        detail: input.activity || input.latestStep || '正在构建并评测代码预览…',
+        tone: 'working',
+      };
+    }
+    if (/生成视频|分镜视频|首尾帧|视频合成|成片|剪辑|参考视频|animatic|generate_video|compose_video|minimax|ffmpeg/.test(hint)) {
       return {
         state: 'play',
         label: '视频制作中',
@@ -157,7 +165,7 @@ export function resolveAgentBloubState(input: AgentBloubContextInput): ResolvedA
         tone: 'working',
       };
     }
-    if (/图片|生图|画|海报|关键帧|九宫格|image|grid|visual/.test(hint)) {
+    if (/生成图片|生图|图片生成|关键帧|九宫格|generate_image|storyboard/.test(hint)) {
       return {
         state: 'swirl',
         label: '视觉生成中',

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, ImagePlus, LoaderCircle, Maximize2, MoreHorizontal, Plus, RefreshCw, Save, Search, Sparkles, Star, Upload, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, ImagePlus, LoaderCircle, Maximize2, MoreHorizontal, Plus, RefreshCw, Save, Search, Sparkles, Star, Upload, X, XCircle } from 'lucide-react';
 import { activeExperimentMethod, experimentMethodInput, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
+import { diagnoseFailureReason, MAX_IN_PLACE_RETRIES } from '../shared/failure-diagnostics';
 import { imageRequestSize } from '../shared/image-generation-options';
 import { MINIMAX_DEFAULT_RESOLUTION, MINIMAX_RESOLUTIONS, minimaxResolution } from '../shared/minimax-video';
 import { addCanvasReference, canvasOutputKind, canvasReference, parseCanvasDuration, validateCanvasMethod, CANVAS_REFERENCE_MIME, type CanvasModel } from './experiment-canvas-model';
+import { pruneSupersededFailedArtifacts } from './experiment-status';
 import type { WorkbenchSource } from './ExperimentPlans';
 import type { PreviewMedia } from './MediaPreviewDialog';
 
@@ -80,8 +82,10 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
   // Sibling versions (v1 / v2 / v3) for this step
   const siblingArtifacts = useMemo(() => {
     if (!step) return [];
-    return graph.nodes.filter(node => node.kind === 'artifact' && node.inputs.includes(step.id) && (!!node.runId || !!node.sourceId || !!node.content.trim() || node.status === 'failed'));
-  }, [graph.nodes, step?.id]);
+    const raw = graph.nodes.filter(node => node.kind === 'artifact' && node.inputs.includes(step.id) && (!!node.runId || !!node.sourceId || !!node.content.trim() || node.status === 'failed'));
+    const stepRuns = (graph.runs || []).filter(run => run.stepId === step.id);
+    return pruneSupersededFailedArtifacts(raw, stepRuns);
+  }, [graph.nodes, graph.runs, step?.id]);
 
   const currentVersionIndex = isArtifactOrigin ? siblingArtifacts.findIndex(item => item.id === selected.id) : -1;
   const currentVersionNumber = currentVersionIndex >= 0 ? currentVersionIndex + 1 : Math.max(1, siblingArtifacts.length);
@@ -95,7 +99,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
   const pictures = availableSources.filter(source => source.mediaType === 'image' && source.referenceAvailable !== false && source.url);
   const addReference = (source: WorkbenchSource, node?: ExperimentNode) => {
     if (!draft) return;
-    try { update(addCanvasReference(draft, { source, node })); setPicker(false); setQuery(''); requestAnimationFrame(() => input.current?.focus()); }
+    try { update(addCanvasReference(draft, { source, node }).method); setPicker(false); setQuery(''); requestAnimationFrame(() => input.current?.focus()); }
     catch (failure) { setError(failure instanceof Error ? failure.message : '引用失败。'); }
   };
   useEffect(() => {
@@ -221,7 +225,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         const source = await onUpload(selectedFile);
         if (!source) continue;
         setLocalSources(previous => [source, ...previous.filter(item => item.id !== source.id)]);
-        currentDraft = addCanvasReference(currentDraft, { source });
+        currentDraft = addCanvasReference(currentDraft, { source }).method;
         update(currentDraft);
         uploadedCount++;
       }
@@ -306,6 +310,18 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
 
   const hasFailureDiagnostic = isArtifactOrigin && (selected.status === 'failed' || sourceRun?.status === 'failed');
   const hasQcDiagnostic = isArtifactOrigin && !!selected.qualityCheck && selected.qualityCheck.status !== 'pass';
+  const failureDiagnostic = hasFailureDiagnostic ? diagnoseFailureReason(selected.error || sourceRun?.error) : undefined;
+  const stepConsecutiveFailures = useMemo(() => {
+    if (!step) return 0;
+    const runs = (graph.runs || []).filter(run => run.stepId === step.id);
+    let count = 0;
+    for (let i = runs.length - 1; i >= 0; i--) {
+      if (runs[i].status === 'failed') count++;
+      else if (runs[i].status === 'completed') break;
+    }
+    return count;
+  }, [graph.runs, step?.id]);
+  const retryUsed = Math.max(0, stepConsecutiveFailures - 1);
 
   const primaryActionLabel = busy
     ? '处理中'
@@ -443,9 +459,19 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         <div className={`lab-composer-diagnostic ${hasFailureDiagnostic || selected.qualityCheck?.status === 'fail' ? 'is-fail' : 'is-warn'}`} role="status">
           <div className="lab-composer-diagnostic-head">
             {hasFailureDiagnostic || selected.qualityCheck?.status === 'fail' ? <XCircle size={13} /> : <AlertTriangle size={13} />}
-            <strong>{hasFailureDiagnostic ? '上次生成失败' : `VLM 质检 ${Math.round(selected.qualityCheck!.score)} 分 · 建议修正`}</strong>
+            <strong>{hasFailureDiagnostic ? `上次生成失败 · ${failureDiagnostic!.title}${retryUsed > 0 ? `（已原地重试 ${Math.min(retryUsed, MAX_IN_PLACE_RETRIES)}/${MAX_IN_PLACE_RETRIES} 次）` : ''}` : `VLM 质检 ${Math.round(selected.qualityCheck!.score)} 分 · 建议修正`}</strong>
           </div>
-          <p>{hasFailureDiagnostic ? (selected.error || sourceRun?.error || '生成未完成，可调整提示词或参数后重试。') : (selected.qualityCheck!.issues.join('；') || selected.qualityCheck!.summary)}</p>
+          {hasFailureDiagnostic ? (
+            <>
+              <p>{failureDiagnostic!.explanation}</p>
+              <p><strong>排查建议：</strong>{failureDiagnostic!.suggestion}</p>
+              {failureDiagnostic!.raw && failureDiagnostic!.raw !== failureDiagnostic!.explanation && (
+                <p style={{ opacity: 0.72, fontSize: '0.82em', marginTop: 2 }}>原始报错：{failureDiagnostic!.raw}</p>
+              )}
+            </>
+          ) : (
+            <p>{selected.qualityCheck!.issues.join('；') || selected.qualityCheck!.summary}</p>
+          )}
           {hasQcDiagnostic && (
             <div className="lab-composer-diagnostic-actions">
               {(selected.qualityCheck!.suggestion || selected.qualityCheck!.issues.length > 0) && (
@@ -483,10 +509,10 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         </>}
       </div>
       <footer>
-        <span>{uploading ? '正在上传参考图…' : draft.prompt.length > 10000 ? `${draft.prompt.length} / 12000 字` : '⌘↵ 生成'}</span>
+        <span>{uploading ? '正在上传参考图…' : draft.prompt.length > 10000 ? `${draft.prompt.length} / 12000 字` : '输入 @ 可快速引用素材'}</span>
         {dirty && !isArtifactOrigin && <button type="button" disabled={busy || uploading || conflict} onClick={() => void save()}><Save size={13} />仅保存</button>}
         {dirty && isArtifactOrigin && <button type="button" disabled={uploading} onClick={reset}>还原 v{currentVersionNumber}</button>}
-        <button type="button" className="lab-composer-generate" disabled={busy || uploading || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}{primaryActionLabel}<ArrowUpRight size={14} /></button>
+        <button type="button" className="lab-composer-generate" disabled={busy || uploading || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}<span>{primaryActionLabel}</span>{!busy && <span className="lab-btn-hint" aria-hidden="true">⌘↵</span>}</button>
       </footer>
       <input type="file" ref={file} multiple hidden style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" onChange={event => { const selectedFiles = event.target.files ? Array.from(event.target.files) : []; event.target.value = ''; if (selectedFiles.length) void uploadFiles(selectedFiles); }} />
     </> : <div className="lab-composer-source">

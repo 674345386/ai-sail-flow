@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
 import type { AgentState } from '../../shared/intelligent-ui';
 import {
   type AgentHarnessId,
@@ -7,12 +8,20 @@ import {
   type OrcaCodeFile,
   type OrcaCodingArtifact,
   type OrcaCodingTier,
+  type OrcaLlmReviewRequest,
+  type OrcaPipelineRequest,
+  type OrcaProposeRoutesRequest,
+  type OrcaRouteProposal,
   type PublishCodingPreviewInput,
 } from '../../shared/orca';
 import { getHarnessAdapter, listHarnessDescriptors, registerHarnessAdapter } from './harness';
 import { codexHarnessAdapter } from './codex-harness';
+import { buildPlatformMcpConfig } from './mcp-config';
+import { acquireOrcaSlot, assertOrcaBudgetAvailable, estimateOrcaTurnCostUsd, getOrcaBudgetSnapshot, recordOrcaCost } from './budget';
 import { adoptRunWorkspace, listRunWorkspaceFiles, prepareIsolatedRunWorkspace, runWorkspaceDir, writeRunFiles } from './workspace-isolation';
 import { evaluateCodingArtifact } from './judge';
+import { runLlmReviewForArtifact } from './llm-judge';
+import { launchOrcaPipeline as runPipeline } from './pipeline';
 
 registerHarnessAdapter(codexHarnessAdapter);
 
@@ -36,7 +45,7 @@ export function ensureOrcaState(state: AgentState): OrcaAgentState {
   return state.orca;
 }
 
-export function getOrcaOverview(state: AgentState) {
+export function getOrcaOverview(projectId: string, state: AgentState) {
   const orca = ensureOrcaState(state);
   return {
     activeHarness: orca.activeHarness,
@@ -44,6 +53,8 @@ export function getOrcaOverview(state: AgentState) {
     codingRuns: orca.codingRuns,
     activeCompareRunIds: orca.activeCompareRunIds || [],
     lastBakeoffId: orca.lastBakeoffId,
+    lastPipelineId: orca.lastPipelineId,
+    budget: getOrcaBudgetSnapshot(projectId, orca.budgetCapUsd),
   };
 }
 
@@ -100,6 +111,9 @@ export async function publishCodingPreview(
     html,
     files,
     judge,
+    llmReview: existingIndex >= 0 ? orca.codingRuns[existingIndex].llmReview : undefined,
+    pipelineStages: existingIndex >= 0 ? orca.codingRuns[existingIndex].pipelineStages : undefined,
+    mcpMounted: true,
     adopted: existingIndex >= 0 ? orca.codingRuns[existingIndex].adopted : false,
     createdAt: existingIndex >= 0 ? orca.codingRuns[existingIndex].createdAt : now,
     updatedAt: now,
@@ -111,7 +125,6 @@ export async function publishCodingPreview(
     orca.codingRuns = [...orca.codingRuns.slice(-23), artifact];
   }
 
-  // Sync judge verdict to ExperimentGraph node if bound to a step
   if (input.stepId && judge && state.experiment) {
     const target = state.experiment.nodes.find(n => n.id === input.stepId || n.inputs.includes(input.stepId!));
     if (target) {
@@ -176,6 +189,34 @@ export async function rerunCodingJudge(
   return target;
 }
 
+export async function reviewCodingRunWithLlm(
+  projectId: string,
+  state: AgentState,
+  runId: string,
+  request: OrcaLlmReviewRequest,
+  persist: () => void,
+) {
+  const orca = ensureOrcaState(state);
+  const target = orca.codingRuns.find(item => item.runId === runId);
+  if (!target) throw new Error('找不到对应的 Code Lab 运行记录。');
+  if (target.status !== 'completed') throw new Error('只能对已完成的编码产物执行 LLM 评审。');
+
+  const model = request.model?.trim() || state.model || target.model;
+  const { verdict, estimatedCostUsd } = await runLlmReviewForArtifact({
+    projectId,
+    artifact: target,
+    harness: request.harness as AgentHarnessId,
+    model,
+    effort: request.effort || 'low',
+    budgetCapUsd: orca.budgetCapUsd,
+  });
+  target.llmReview = verdict;
+  target.estimatedCostUsd = Math.round(((target.estimatedCostUsd || 0) + estimatedCostUsd) * 10000) / 10000;
+  target.updatedAt = new Date().toISOString();
+  persist();
+  return target;
+}
+
 export async function adoptCodingRun(
   projectId: string,
   state: AgentState,
@@ -196,27 +237,33 @@ export async function adoptCodingRun(
   return { artifact: target, copiedFiles: merged.copiedFiles };
 }
 
-const BAKEOFF_SYSTEM_INSTRUCTIONS = `You are a frontier coding contender inside AI Creative Lab's Orca Multi-Model Bake-off.
+const BAKEOFF_SYSTEM_INSTRUCTIONS = `You are a frontier coding contender inside AI Creative Lab's RunMatrix Multi-Model Bake-off.
 Your task is to produce a complete, polished, self-contained interactive web application or prototype as a single valid HTML5 document (inline CSS + inline JavaScript, optional CDN libraries only from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com, or esm.sh).
+You also have access to the shared platform_tools MCP server when workspace context or media assets are relevant.
 Requirements:
 1. Return the complete HTML inside a single \`\`\`html fenced code block.
 2. Make it visually refined, responsive, immediately interactive, and bug-free with zero syntax or runtime errors.
 3. Do NOT leave TODO placeholders or broken external asset links.`;
 
 /**
- * Launches a parallel 2D (Approach x Model/Harness) Coding Bake-off.
- * Each contender executes in an isolated `runs/<runId>` directory and is scored by the same Objective Judge.
+ * Launches a parallel 2D (Approach x Model/Harness) Coding Bake-off,
+ * gated by Orca's concurrency semaphore & budget governor, with shared platform_tools MCP pass-through.
  */
 export async function launchOrcaBakeoff(
   projectId: string,
   state: AgentState,
   request: OrcaBakeoffRequest,
   persist: () => void,
+  issueToken?: (projectId: string) => string,
 ) {
   const orca = ensureOrcaState(state);
+  const budgetCap = request.budgetCapUsd ?? orca.budgetCapUsd;
+  assertOrcaBudgetAvailable(projectId, budgetCap);
+
   const bakeoffId = `bakeoff-${randomUUID().slice(0, 8)}`;
   const tier = request.tier || classifyCodingTier(request.prompt);
   const now = new Date().toISOString();
+  const shouldMountMcp = Boolean(request.mountMcp !== false && issueToken);
 
   const launched: OrcaCodingArtifact[] = [];
   for (const contender of request.contenders) {
@@ -234,12 +281,14 @@ export async function launchOrcaBakeoff(
       approach: contender.approach || `${contender.harness} / ${contender.model}`,
       harness: contender.harness,
       model: contender.model,
-      effort: contender.effort || 'medium',
+      effort: contender.effort || 'low',
       tier,
       status: 'running',
       workspaceRelPath: isolated.relativeRunPath,
       entryPath: 'index.html',
       files: [],
+      mcpMounted: shouldMountMcp,
+      estimatedCostUsd: 0,
       adopted: false,
       createdAt: now,
       updatedAt: now,
@@ -250,25 +299,35 @@ export async function launchOrcaBakeoff(
   orca.codingRuns = [...orca.codingRuns.slice(-(24 - launched.length)), ...launched];
   orca.activeCompareRunIds = launched.map(item => item.runId);
   orca.lastBakeoffId = bakeoffId;
+  if (request.budgetCapUsd) orca.budgetCapUsd = request.budgetCapUsd;
   persist();
 
-  // Execute all contenders concurrently in isolated run workspaces
   void Promise.allSettled(
     launched.map(async (artifact, idx) => {
       const contender = request.contenders[idx];
       const adapter = getHarnessAdapter(contender.harness as AgentHarnessId)!;
       const runDir = runWorkspaceDir(projectId, artifact.runId);
       const approachNote = contender.approach ? `\n\n指定方案方向：${contender.approach}` : '';
+      const fullPrompt = `${request.prompt}${approachNote}`;
+      const mcpServer = shouldMountMcp && issueToken ? buildPlatformMcpConfig(projectId, issueToken(projectId)) : undefined;
+
+      let release: (() => void) | undefined;
       try {
+        assertOrcaBudgetAvailable(projectId, budgetCap);
+        release = await acquireOrcaSlot(projectId);
         const result = await adapter.runIsolatedTurn({
           projectId,
           runId: artifact.runId,
           cwd: runDir,
           model: contender.model,
-          effort: contender.effort || 'medium',
-          prompt: `${request.prompt}${approachNote}`,
+          effort: contender.effort || 'low',
+          prompt: fullPrompt,
           systemInstructions: BAKEOFF_SYSTEM_INSTRUCTIONS,
+          mountMcp: Boolean(mcpServer),
+          mcpServer,
         });
+        const cost = estimateOrcaTurnCostUsd(contender.model, fullPrompt.length, result.text.length);
+        recordOrcaCost(projectId, cost);
 
         let html = extractHtmlFromAssistantText(result.text);
         let files = await listRunWorkspaceFiles(projectId, artifact.runId);
@@ -286,6 +345,8 @@ export async function launchOrcaBakeoff(
         current.durationMs = result.durationMs;
         current.files = files;
         current.html = html;
+        current.mcpMounted = result.mcpMounted;
+        current.estimatedCostUsd = Math.round(((current.estimatedCostUsd || 0) + cost) * 10000) / 10000;
         current.updatedAt = new Date().toISOString();
 
         if (result.status !== 'completed' || (!html && files.length === 0)) {
@@ -295,6 +356,22 @@ export async function launchOrcaBakeoff(
           current.status = 'completed';
           current.error = undefined;
           current.judge = await evaluateCodingArtifact({ html, files, tier: current.tier, runDir });
+          if (request.runLlmReview) {
+            release();
+            release = undefined;
+            try {
+              const reviewRes = await runLlmReviewForArtifact({
+                projectId,
+                artifact: current,
+                harness: 'codex',
+                model: request.reviewerModel?.trim() || state.model || contender.model,
+                effort: 'low',
+                budgetCapUsd: budgetCap,
+              });
+              current.llmReview = reviewRes.verdict;
+              current.estimatedCostUsd = Math.round(((current.estimatedCostUsd || 0) + reviewRes.estimatedCostUsd) * 10000) / 10000;
+            } catch { /* Keep Objective Judge result if optional LLM review fails. */ }
+          }
         }
         persist();
       } catch (error) {
@@ -304,9 +381,183 @@ export async function launchOrcaBakeoff(
         current.error = error instanceof Error ? error.message : String(error);
         current.updatedAt = new Date().toISOString();
         persist();
+      } finally {
+        release?.();
       }
     }),
   );
 
   return { bakeoffId, runs: launched };
+}
+
+const PROPOSE_ROUTES_SYSTEM_INSTRUCTIONS = `You are a Principal Creative Coding Architect.
+Given a user's coding/prototype goal, propose distinct, concrete, meaningfully different implementation routes/methods (for example: different rendering engines, interaction paradigms, visual aesthetics, or algorithmic architectures).
+Output ONLY a strict JSON object with this exact shape (no markdown commentary outside JSON):
+{
+  "routes": [
+    {
+      "title": "简短路线名称（10-20字）",
+      "summary": "该路线的核心技术选型、视觉/交互特点与适用场景（25-60字）",
+      "approach": "给编码 Agent 的明确实现约束与技术方向（30-100字）",
+      "recommended": true
+    }
+  ]
+}
+Use Chinese for all text fields. Make every route genuinely differentiated, practical, and directly buildable in a self-contained HTML5 prototype.`;
+
+function defaultFallbackRoutes(prompt: string, count: number): OrcaRouteProposal[] {
+  const snippet = prompt.trim().slice(0, 24) || '当前交互原型';
+  const base: OrcaRouteProposal[] = [
+    {
+      id: 'route-a',
+      title: '极简高交互原理解构',
+      summary: `围绕「${snippet}」优先保证核心交互响应、参数可调与结构清晰，零冗余装饰。`,
+      approach: '极简高交互原理解构：纯 Canvas 2D / 原生 DOM，强调低延迟交互控制面板与清晰视觉层级。',
+      recommended: true,
+    },
+    {
+      id: 'route-b',
+      title: '视觉表现力与动效优先',
+      summary: `围绕「${snippet}」突出光影、层次感、物理缓动与沉浸式氛围表现。`,
+      approach: '视觉表现力与动效优先：强化光影层次、细腻微动效、景深与沉浸式画廊质感。',
+      recommended: true,
+    },
+    {
+      id: 'route-c',
+      title: '实验性架构与差异化表达',
+      summary: `围绕「${snippet}」采用非常规视角、程序化生成或模块化实验画布做差异化探索。`,
+      approach: '实验性架构与差异化表达：尝试程序化视觉、多视图联动或数据驱动参数化构图。',
+      recommended: false,
+    },
+    {
+      id: 'route-d',
+      title: '工程化仪表盘与可观测性',
+      summary: `围绕「${snippet}」结合实时指标 HUD、状态预设与可复现导出能力。`,
+      approach: '工程化仪表盘与可观测性：内置实时 FPS/参数 HUD、预设方案切换与状态重置。',
+      recommended: false,
+    },
+  ];
+  return base.slice(0, Math.max(2, Math.min(4, count)));
+}
+
+export function parseProposedRoutesJson(text: string, fallbackPrompt: string, count = 3): OrcaRouteProposal[] {
+  const cleaned = text.trim();
+  const candidates: string[] = [];
+  const fenced = /```(?:json)?\s*\n([\s\S]*?)```/i.exec(cleaned);
+  if (fenced?.[1]) candidates.push(fenced[1].trim());
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(cleaned.slice(firstBrace, lastBrace + 1));
+  }
+  const firstBracket = cleaned.indexOf('[');
+  const lastBracket = cleaned.lastIndexOf(']');
+  if (firstBracket >= 0 && lastBracket > firstBracket) {
+    candidates.push(cleaned.slice(firstBracket, lastBracket + 1));
+  }
+
+  for (const raw of candidates) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const list = Array.isArray(parsed)
+        ? parsed
+        : (parsed && typeof parsed === 'object' && Array.isArray((parsed as { routes?: unknown }).routes))
+          ? (parsed as { routes: unknown[] }).routes
+          : null;
+      if (!list || list.length === 0) continue;
+      const routes: OrcaRouteProposal[] = [];
+      for (let i = 0; i < list.length && routes.length < 4; i++) {
+        const item = list[i] as Record<string, unknown>;
+        const title = typeof item?.title === 'string' ? item.title.trim() : '';
+        if (!title) continue;
+        const summary = typeof item?.summary === 'string' && item.summary.trim()
+          ? item.summary.trim().slice(0, 260)
+          : title;
+        const approach = typeof item?.approach === 'string' && item.approach.trim()
+          ? item.approach.trim().slice(0, 240)
+          : `${title}：${summary}`.slice(0, 240);
+        routes.push({
+          id: `route-${String.fromCharCode(97 + routes.length)}`,
+          title: title.slice(0, 120),
+          summary,
+          approach,
+          recommended: typeof item?.recommended === 'boolean' ? item.recommended : routes.length < 2,
+        });
+      }
+      if (routes.length >= 2) return routes;
+    } catch {
+      /* Try next JSON candidate. */
+    }
+  }
+  return defaultFallbackRoutes(fallbackPrompt, count);
+}
+
+/**
+ * Proposes differentiated coding routes/methods for the current task without executing them,
+ * enabling a "Propose -> Multi-Select -> Execute" workflow similar to the Experiment Workbench.
+ */
+export async function proposeOrcaRoutes(
+  projectId: string,
+  state: AgentState,
+  request: OrcaProposeRoutesRequest,
+) {
+  const orca = ensureOrcaState(state);
+  const model = request.model?.trim() || state.model || 'deepseek-flash';
+  const count = request.count ?? 3;
+  const adapter = getHarnessAdapter('codex');
+  if (!adapter || !adapter.descriptor.available) {
+    return { routes: defaultFallbackRoutes(request.prompt, count), model, source: 'fallback' as const };
+  }
+
+  const runId = `proposal-${randomUUID().slice(0, 8)}`;
+  const runDir = runWorkspaceDir(projectId, runId);
+  await fs.mkdir(runDir, { recursive: true, mode: 0o700 });
+  const promptText = `当前编码/交互原型需求：\n${request.prompt}\n\n请给出 ${count} 条差异化、可并行对照实验的实现路线/方法（严格输出 JSON）。`;
+
+  let release: (() => void) | undefined;
+  try {
+    assertOrcaBudgetAvailable(projectId, orca.budgetCapUsd);
+    release = await acquireOrcaSlot(projectId);
+    const result = await adapter.runIsolatedTurn({
+      projectId,
+      runId,
+      cwd: runDir,
+      model,
+      effort: 'low',
+      prompt: promptText,
+      systemInstructions: PROPOSE_ROUTES_SYSTEM_INSTRUCTIONS,
+      mountMcp: false,
+      timeoutMs: 45_000,
+    });
+    const cost = estimateOrcaTurnCostUsd(model, promptText.length, result.text.length);
+    recordOrcaCost(projectId, cost);
+    if (result.status !== 'completed' || !result.text.trim()) {
+      return { routes: defaultFallbackRoutes(request.prompt, count), model, source: 'fallback' as const };
+    }
+    const routes = parseProposedRoutesJson(result.text, request.prompt, count);
+    return { routes, model, source: 'ai' as const, durationMs: result.durationMs };
+  } catch {
+    return { routes: defaultFallbackRoutes(request.prompt, count), model, source: 'fallback' as const };
+  } finally {
+    release?.();
+    await fs.rm(runDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+export async function launchOrcaPipeline(
+  projectId: string,
+  state: AgentState,
+  request: OrcaPipelineRequest,
+  persist: () => void,
+  issueToken?: (projectId: string) => string,
+) {
+  return runPipeline({
+    projectId,
+    state,
+    request,
+    classifyTier: prompt => classifyCodingTier(prompt),
+    ensureState: ensureOrcaState,
+    issueToken,
+    persist,
+  });
 }

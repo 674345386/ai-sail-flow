@@ -6,7 +6,7 @@ export const AGENT_ADAPTATIONS = [
 ] as const;
 
 export type AgentAdaptation = typeof AGENT_ADAPTATIONS[number]['value'];
-export const DEFAULT_AGENT_ADAPTATION: AgentAdaptation = 0;
+export const DEFAULT_AGENT_ADAPTATION: AgentAdaptation = 1;
 
 export function isAgentAdaptation(value: unknown): value is AgentAdaptation {
   return AGENT_ADAPTATIONS.some(option => option.value === value);

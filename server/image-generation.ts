@@ -114,7 +114,17 @@ export async function generateImage(input: { idempotencyKey: string; prompt: str
       body: references.length ? form : JSON.stringify({ model, prompt: input.prompt, n: 1, size, quality, output_format: 'png' }),
     });
     type NetError = Error & { cause?: { code?: string; message?: string } };
-    const reason = (error: NetError) => error.name === 'TimeoutError' ? '超过 150 秒' : error.cause?.code || error.cause?.message || error.message;
+    const reason = (error: NetError) => {
+      if (error.name === 'TimeoutError') return '请求超过 150 秒未响应（上游队列拥堵或生成耗时过长）';
+      const code = error.cause?.code || '';
+      if (/ECONNRESET|UND_ERR_SOCKET/i.test(code) || /socket hang up|ECONNRESET/i.test(error.message)) {
+        return `${code || 'ECONNRESET'}：上游接口在等待出图期间主动断开连接（常见原因：网关超时、上游并发拥塞或网络波动）`;
+      }
+      if (/ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT/i.test(code)) {
+        return `${code}：连接上游接口超时`;
+      }
+      return code || error.cause?.message || error.message;
+    };
     attempt.phase = 'processing'; attempt.updatedAt = new Date().toISOString(); saveAttempt(attempt);
     const response = await send().catch((error: NetError) => { throw new Error(`图片接口连接失败（${reason(error)}）；任务结果待核对。`); });
     const body = await response.json();
