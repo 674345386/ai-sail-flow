@@ -31,3 +31,6 @@ export const playgroundSaveSchema = z.object({
 });
 
 export type PlaygroundDefaults = z.infer<typeof playgroundSaveSchema>;
+
+export const backgroundDefaultsSchema = playgroundSaveSchema.omit({ announcements: true });
+export type BackgroundDefaults = z.infer<typeof backgroundDefaultsSchema>;

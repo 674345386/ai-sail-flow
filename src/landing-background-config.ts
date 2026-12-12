@@ -1,5 +1,6 @@
 import { normalizeAtmosphereBackground, type AtmosphereBackgroundConfig } from './atmosphere-background';
 import { playgroundDefaults } from './landing-playground-defaults';
+import { launchpadBackgroundDefaults } from './launchpad-background-defaults';
 
 export const LANDING_BACKGROUND_KEY = 'sail-landing-bg-v1';
 export const WORKSPACE_BACKGROUND_KEY = 'sail-workspace-bg-v1';
@@ -67,17 +68,20 @@ function readSaved(storageKey: string, kind: 'type' | 'light' | 'atmosphere'): u
 export function loadBackgroundType(storageKey: string): BackgroundType {
   const type = readSaved(storageKey, 'type');
   if (type === 'ambient' || type === 'light' || type === 'atmosphere') return type;
+  if (storageKey === LAUNCHPAD_BACKGROUND_KEY) return launchpadBackgroundDefaults.type || 'light';
   if (LIGHT_DEFAULT_KEYS.has(storageKey)) return 'light';
   return (storageKey === LANDING_BACKGROUND_KEY && playgroundDefaults.type) || 'ambient';
 }
 
 export function loadAtmosphereBackground(storageKey: string): AtmosphereBackgroundConfig {
   const saved = readSaved(storageKey, 'atmosphere');
-  return normalizeAtmosphereBackground(saved ?? (storageKey === LANDING_BACKGROUND_KEY ? playgroundDefaults.atmosphere : undefined));
+  const defaults = storageKey === LAUNCHPAD_BACKGROUND_KEY ? launchpadBackgroundDefaults.atmosphere : storageKey === LANDING_BACKGROUND_KEY ? playgroundDefaults.atmosphere : undefined;
+  return normalizeAtmosphereBackground(saved ?? defaults);
 }
 
 export function loadLightBackground(storageKey: string): LightBackgroundConfig {
-  const saved = readSaved(storageKey, 'light') ?? (storageKey === LANDING_BACKGROUND_KEY ? playgroundDefaults.light : undefined);
+  const defaults = storageKey === LAUNCHPAD_BACKGROUND_KEY ? launchpadBackgroundDefaults.light : storageKey === LANDING_BACKGROUND_KEY ? playgroundDefaults.light : undefined;
+  const saved = readSaved(storageKey, 'light') ?? defaults;
   const config = { ...DEFAULT_LIGHT_BACKGROUND, colors: [...DEFAULT_LIGHT_BACKGROUND.colors] };
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return config;
   const raw = saved as Record<string, unknown>;
@@ -110,8 +114,9 @@ export function loadActiveBackgroundBase(storageKey: string): string {
   const type = loadBackgroundType(storageKey);
   if (type === 'light') return loadLightBackground(storageKey).base;
   if (type === 'atmosphere') return loadAtmosphereBackground(storageKey).base;
+  const fallbackBase = (storageKey === LAUNCHPAD_BACKGROUND_KEY ? launchpadBackgroundDefaults.ambient?.base : storageKey === LANDING_BACKGROUND_KEY ? playgroundDefaults.ambient?.base : undefined) || '#070708';
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey) || (!LIGHT_DEFAULT_KEYS.has(storageKey) ? localStorage.getItem(LANDING_BACKGROUND_KEY) : null) || '{}');
-    return typeof raw.base === 'string' && /^#[\da-f]{6}$/i.test(raw.base) ? raw.base : '#070708';
-  } catch { return '#070708'; }
+    return typeof raw.base === 'string' && /^#[\da-f]{6}$/i.test(raw.base) ? raw.base : fallbackBase;
+  } catch { return fallbackBase; }
 }

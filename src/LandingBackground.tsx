@@ -7,9 +7,10 @@ import { DEFAULT_ATMOSPHERE_BACKGROUND, randomAtmosphereBackground, type Atmosph
 import { agentContrastColor } from './intelligent-ui/theme';
 import LandingAnnouncementSettings from './LandingAnnouncementSettings';
 import { getAnnouncementConfig } from './landing-announcement-config';
-import { backgroundStorageKeys, LANDING_BACKGROUND_KEY as KEY, DEFAULT_LIGHT_BACKGROUND, LIGHT_PRESETS, LIGHT_SLIDERS, loadAtmosphereBackground, loadBackgroundType, loadLightBackground, type BackgroundType, type LightBackgroundConfig } from './landing-background-config';
+import { backgroundStorageKeys, LANDING_BACKGROUND_KEY as KEY, LAUNCHPAD_BACKGROUND_KEY, DEFAULT_LIGHT_BACKGROUND, LIGHT_PRESETS, LIGHT_SLIDERS, loadAtmosphereBackground, loadBackgroundType, loadLightBackground, type BackgroundType, type LightBackgroundConfig } from './landing-background-config';
 import { playgroundSaveSchema, type PlaygroundDefaults } from '../shared/landing-playground';
 import { playgroundDefaults } from './landing-playground-defaults';
+import { launchpadBackgroundDefaults } from './launchpad-background-defaults';
 import './landing-background.css';
 import './light-background.css';
 import './atmosphere-background.css';
@@ -54,9 +55,12 @@ const BACKGROUND_TYPES = [
 ] as const;
 
 function loadConfig(storageKey = KEY): Config {
-  const defaults = storageKey === KEY ? playgroundDefaults.ambient ?? DEFAULT : DEFAULT;
+  const defaults = storageKey === LAUNCHPAD_BACKGROUND_KEY
+    ? launchpadBackgroundDefaults.ambient ?? DEFAULT
+    : storageKey === KEY ? playgroundDefaults.ambient ?? DEFAULT : DEFAULT;
   try {
-    const raw = JSON.parse(localStorage.getItem(storageKey) || (storageKey !== KEY ? localStorage.getItem(KEY) : null) || 'null');
+    const fallback = storageKey !== KEY && storageKey !== LAUNCHPAD_BACKGROUND_KEY ? localStorage.getItem(KEY) : null;
+    const raw = JSON.parse(localStorage.getItem(storageKey) || fallback || 'null');
     const parsed = playgroundSaveSchema.shape.ambient.safeParse({ ...defaults, ...raw, colors: Array.isArray(raw?.colors) && raw.colors.length >= 8 ? raw.colors.slice(0, 8) : defaults.colors });
     if (parsed.success) return parsed.data;
   } catch { /* Use defaults when storage is unavailable or invalid. */ }
@@ -283,9 +287,10 @@ export default function LandingBackground({ showControls = true, storageKey = KE
     else randomize();
   };
   const resetCurrent = () => {
-    if (atmosphere) setAtmosphereCfg({ ...((playground && playgroundDefaults.atmosphere) || DEFAULT_ATMOSPHERE_BACKGROUND) });
-    else if (light) setLightCfg(structuredClone((playground && playgroundDefaults.light) || DEFAULT_LIGHT_BACKGROUND));
-    else setCfg(structuredClone((playground && playgroundDefaults.ambient) || DEFAULT));
+    const savedDefaults = storageKey === LAUNCHPAD_BACKGROUND_KEY ? launchpadBackgroundDefaults : playground ? playgroundDefaults : undefined;
+    if (atmosphere) setAtmosphereCfg({ ...(savedDefaults?.atmosphere || DEFAULT_ATMOSPHERE_BACKGROUND) });
+    else if (light) setLightCfg(structuredClone(savedDefaults?.light || DEFAULT_LIGHT_BACKGROUND));
+    else setCfg(structuredClone(savedDefaults?.ambient || DEFAULT));
     setToast(plain('已重置当前类型', 'Current type reset'));
   };
   const save = async () => {
