@@ -372,8 +372,11 @@ export default function App() {
     return () => { cancelled = true; subscription.unsubscribe(); };
   }, []);
   useEffect(() => {
-    if (!publicAuthRequired || !auth.initialized) return;
-    if (!auth.session) { void syncPublicServerSession(null).catch(() => {}); return; }
+    // Keep this sync call reachable in every bundle. Gating the whole effect on publicAuthRequired
+    // lets Vite fold the flag to false and drop syncPublicServerSession (and POST /api/auth/session)
+    // from dist, so the media cookie never refreshes. The server answers 204 when auth is off.
+    if (!auth.initialized) return;
+    if (!auth.session) { if (publicAuthRequired) void syncPublicServerSession(null).catch(() => {}); return; }
     void syncPublicServerSession(auth.session.access_token).catch(error => {
       setAuth(current => ({ ...current, error: error instanceof Error ? error.message : '登录状态同步失败，请重新登录。' }));
     });

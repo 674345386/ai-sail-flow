@@ -57,9 +57,16 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 生产构建：
 
 ```sh
+# 公网/账号部署：必须带 VITE_REQUIRE_AUTH=true，否则前端会缺少登录态同步与媒体 Cookie 刷新
+npm run build:prod
+npm start
+
+# 纯本机使用、不启用账号时
 npm run build
 npm start
 ```
+
+`npm run build:prod` 等价于 `VITE_REQUIRE_AUTH=true npm run build`。两种构建都会在最后执行 `scripts/verify-build.mjs`：它检查 `dist/` 是否仍包含 `/api/auth/session`，以及 `server/.dist/index.mjs` 是否包含媒体会话 Cookie 刷新逻辑；公网构建缺失前端标记会直接失败。
 
 ## 网络与接入渠道
 

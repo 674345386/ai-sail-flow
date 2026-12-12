@@ -23,7 +23,7 @@ Install application dependencies and build the frontend with the production Supa
 ```sh
 mkdir -p data
 npm ci --include=dev
-npm run build
+npm run build:prod
 sudo install -m 0644 Caddyfile /etc/caddy/Caddyfile
 sudo mkdir -p /etc/systemd/system/caddy.service.d
 printf '[Service]\nEnvironmentFile=/opt/ai-sail-flow/.env.production\n' | sudo tee /etc/systemd/system/caddy.service.d/override.conf
@@ -40,7 +40,9 @@ In Supabase Authentication URL configuration, add the exact production redirect 
 
 ## Update and backup
 
-Replace the application source with the new release, rerun `npm ci --include=dev` and `npm run build`, then restart `ai-sail-flow`. Caddy stores certificates under `/var/lib/caddy`, and `data/` persists projects and uploaded media.
+Replace the application source with the new release, rerun `npm ci --include=dev` and `npm run build:prod`, then restart `ai-sail-flow`. Caddy stores certificates under `/var/lib/caddy`, and `data/` persists projects and uploaded media.
+
+Any prebuilt `app/dist` that is staged or bind-mounted into the container must come from `npm run build:prod`. A plain `npm run build` leaves `VITE_REQUIRE_AUTH` unset, tree-shakes `POST /api/auth/session`, and the browser then never receives the `sop_media_session` cookie, so `/media/*` requests return 401. `scripts/verify-build.mjs` fails public builds when that marker is missing; `npm run verify:build` checks an existing `dist/` and `server/.dist/` before packaging.
 
 Use `npm run dev` for local iteration. For the Alibaba ECS Docker deployment, stage a locally built release archive with `bash scripts/stage-release.sh /path/to/release.tar.gz`. The archive contains `app/REVISION`, the prebuilt `app/dist`, and `SHA256SUMS`. The script reuses matching files from the deployed release, verifies the new tree on ECS, and prints the staging directory. Use that directory as the Docker build context with `--build-arg SOP_PREBUILT_DIST=true`. Keep staged `app/` trees immutable because releases can share hard links.
 

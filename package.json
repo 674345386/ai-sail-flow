@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "NODE_USE_ENV_PROXY=1 tsx watch server/index.ts",
     "build:server": "node scripts/build-server.mjs",
-    "build": "tsc --noEmit && vite build && npm run build:server",
+    "build": "tsc --noEmit && vite build && npm run build:server && node scripts/verify-build.mjs",
+    "build:prod": "VITE_REQUIRE_AUTH=true npm run build",
+    "verify:build": "node scripts/verify-build.mjs --require-auth",
     "start": "NODE_USE_ENV_PROXY=1 node scripts/start-server.mjs --production",
     "check": "tsc --noEmit",
     "check:llm": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/llm-check.ts",

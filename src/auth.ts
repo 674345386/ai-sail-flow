@@ -18,8 +18,13 @@ export const supabase = supabaseConfigured
     })
   : null;
 
+// Vite 会在构建期把 publicAuthRequired 折叠成常量，Rollup 随后会删掉只在这个分支里使用的函数。
+// 因此 syncPublicServerSession 不能以 publicAuthRequired 作为早退条件：未设置 VITE_REQUIRE_AUTH
+// 的普通 `npm run build` 会把 POST /api/auth/session 整段摇树删掉，线上 /media/* 便拿不到
+// sop_media_session Cookie，只能靠 Authorization 头，<img> 等请求就会 401。
+// 服务端在非账号模式下对 /api/auth/session 直接返回 204，所以这里只在完全没有 Supabase 配置时跳过。
 export async function syncPublicServerSession(accessToken: string | null) {
-  if (!publicAuthRequired) return;
+  if (!supabaseConfigured && !accessToken) return;
   const response = await fetch('/api/auth/session', {
     method: accessToken ? 'POST' : 'DELETE',
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
