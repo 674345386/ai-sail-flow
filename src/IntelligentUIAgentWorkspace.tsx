@@ -277,7 +277,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const [bloubOpen, setBloubOpen] = useState(false);
   const bloubToggle = useRef<HTMLButtonElement>(null);
   const bloubPanel = useRef<HTMLDivElement>(null);
-  const workspaceLayout: WorkspaceLayoutMode = 'chat-left';
+  const workspaceLayout = 'chat-left' as WorkspaceLayoutMode;
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const layoutToggle = useRef<HTMLButtonElement>(null);
   const layoutPanel = useRef<HTMLDivElement>(null);

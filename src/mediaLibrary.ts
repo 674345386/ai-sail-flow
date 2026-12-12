@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js';
 import type { LibraryMedia, LibraryPage, LibraryQuery, MediaBackup } from '../shared/media-library';
+export type { LibraryMedia };
 import { api } from './api';
 import { publicAuthRequired, supabase } from './auth';
 

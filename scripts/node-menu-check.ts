@@ -15,6 +15,7 @@ function makeNode(overrides: Partial<ExperimentNode> & Pick<ExperimentNode, 'id'
     content: '',
     status: 'completed',
     inputs: [],
+    inputRevisions: {},
     position: { x: 0, y: 0 },
     revision: 1,
     ...overrides,
@@ -84,16 +85,20 @@ const graph: ExperimentGraph = {
   runs: [
     {
       id: 'run-1',
+      planId: '',
       stepId: 'step-1',
       method: { id: 'm-1', title: 'v1', description: '', prompt: 'night', inputs: [], referenceIds: [], model: 'gpt-image-2.6-flare', parameters: {} },
+      inputRevisions: {},
       status: 'completed',
       startedAt: '2026-12-11T00:00:00Z',
       artifactIds: ['art-img-1'],
     },
     {
       id: 'run-2',
+      planId: '',
       stepId: 'step-1',
       method: { id: 'm-2', title: 'v2', description: '', prompt: 'video', inputs: [], referenceIds: [], model: 'h3-video', parameters: {} },
+      inputRevisions: {},
       status: 'completed',
       startedAt: '2026-12-11T00:05:00Z',
       artifactIds: ['art-vid-1'],

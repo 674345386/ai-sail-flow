@@ -612,7 +612,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
         : (models.find(item => item.kind === kind)?.id || '');
     const title = kind === 'image' ? '图片创作' : kind === 'video-frames' ? '首尾帧视频' : kind === 'video' ? '视频创作' : '新的制作步骤';
     const methodTitle = kind === 'image' ? '图片创作' : kind === 'video-frames' ? '首尾帧视频' : kind === 'video' ? '视频创作' : '默认方法';
-    const defaultParams = kind === 'video-frames' ? { duration: 6, resolution: '720p', aspectRatio: '16:9' } : {};
+    const defaultParams: Record<string, string | number | boolean | null> = kind === 'video-frames' ? { duration: 6, resolution: '720p', aspectRatio: '16:9' } : {};
     const updated = await mutate({
       op: 'upsert',
       nodes: [{

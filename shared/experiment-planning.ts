@@ -241,7 +241,7 @@ export function resolveExecuteStepAction(graph: ExperimentGraph | undefined, ste
   const step = graph?.nodes.find(node => node.id === stepId && node.kind === 'step');
   if (!step) throw new ExperimentPlanningError('找不到对应的执行步骤，请刷新实验台后重试。');
   const plan = graph?.plans?.find(item => item.id === step.planId);
-  const proposal = plan?.proposalId ? graph?.proposals?.find(item => item.id === plan.proposalId) : activeExperimentProposal(graph);
+  const proposal = plan?.proposalId ? graph?.proposals?.find(item => item.id === plan.proposalId) : (graph ? activeExperimentProposal(graph) : undefined);
   const route = proposal?.routes.find(item => item.id === plan?.routeId);
   const method = step.methods?.find(item => item.id === step.activeMethodId) || step.methods?.[0];
   const title = `${retry ? '仅重试节点' : '仅执行节点'}：${step.title}`;

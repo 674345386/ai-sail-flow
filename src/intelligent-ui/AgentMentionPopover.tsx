@@ -5,6 +5,9 @@ import type { LibraryMedia } from '../../shared/media-library';
 import { api } from '../api';
 import { loadMediaLibrary } from '../mediaLibrary';
 
+export type MentionFilter = 'all' | 'skills';
+export type MentionSkill = SkillAssetSummary;
+
 export type AgentMentionPopoverHandle = {
   move: (delta: number) => void;
   selectActive: () => boolean;
@@ -101,7 +104,7 @@ function MentionMediaThumbnail({ item }: { item: LibraryMedia }) {
 export const AgentMentionPopover = forwardRef<AgentMentionPopoverHandle, {
   open: boolean;
   query: string;
-  filter?: 'all' | 'skills';
+  filter?: MentionFilter;
   mountedSkillIds: string[];
   attachedMediaKeys?: string[];
   onSelectSkill: (skill: SkillAssetSummary) => void;

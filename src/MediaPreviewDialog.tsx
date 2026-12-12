@@ -39,10 +39,10 @@ function PreviewImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-export function MediaPreviewDialog({ media, onClose }: { media: PreviewMedia; onClose: () => void }) {
+export function MediaPreviewDialog({ media, hint: hintProp, autoPlay = true, onClose }: { media: PreviewMedia; hint?: string; autoPlay?: boolean; onClose: () => void }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const hint = [media.model, media.meta].filter(Boolean).join(' · ');
+  const hint = hintProp || [media.model, media.meta].filter(Boolean).join(' · ');
   const isImage = media.kind === 'image';
 
   useEffect(() => {
@@ -95,7 +95,7 @@ export function MediaPreviewDialog({ media, onClose }: { media: PreviewMedia; on
               <button type="button" aria-label="关闭素材预览" onClick={onClose}>关闭</button>
             </div>
           </header>
-          <video key={media.url} src={media.url} poster={media.poster} controls autoPlay playsInline />
+          <video key={media.url} src={media.url} poster={media.poster} controls autoPlay={autoPlay} playsInline />
         </>
       )}
     </dialog>

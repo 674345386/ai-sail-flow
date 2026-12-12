@@ -695,8 +695,8 @@ function onSideChatNotification(id: string, state: AgentState, sideChat: SideCha
     const project = getProject(id);
     const newImages: SideChatImageOutput[] = baseline && project?.agentImages?.length
       ? project.agentImages
-          .filter(img => !baseline.has(img.id) && img.status === 'completed' && !!img.url)
-          .map(img => ({ id: img.id, url: img.url, filename: img.filename, prompt: img.prompt, model: img.model, createdAt: img.generatedAt || new Date().toISOString() }))
+          .filter((img): img is typeof img & { url: string } => !baseline.has(img.id) && img.status === 'completed' && !!img.url)
+          .map(img => ({ id: img.id, url: img.url, filename: img.filename, prompt: img.prompt, model: img.model, createdAt: img.createdAt || new Date().toISOString() }))
       : [];
     if (newImages.length) {
       const lastAssistant = [...sideChat.messages].reverse().find(m => m.role === 'assistant');
@@ -1015,7 +1015,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     const activeProposal = resolvedAction && state.experiment ? activeExperimentProposal(state.experiment) : undefined;
     const selectedRouteTools = activeProposal
       ? activeProposal.routes
-          .filter(route => resolvedAction?.action.routeIds.includes(route.id))
+          .filter(route => resolvedAction?.action.routeIds?.includes(route.id))
           .flatMap(route => route.steps.map(step => step.tool))
       : [];
     const instructionRoute = resolveInstructionRoute({

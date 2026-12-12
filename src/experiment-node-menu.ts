@@ -1,6 +1,6 @@
 import { experimentKindLabels, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
 import type { CanvasModel } from './experiment-canvas-model';
-import type { TurnCanvasItem, TurnCanvasTurn } from './experiment-turns';
+import type { TurnCanvasItem, CanvasTurn } from './experiment-turns';
 
 export type NodeMenuIconName =
   | 'play'
@@ -58,7 +58,7 @@ export type BuildNodeMenuInput = {
   graph: ExperimentGraph;
   canonicalId?: string;
   turnEntry?: TurnCanvasItem;
-  ownerTurn?: TurnCanvasTurn;
+  ownerTurn?: CanvasTurn;
   turnTargetOutputId?: string;
   bracketMode: boolean;
   busy: boolean;
