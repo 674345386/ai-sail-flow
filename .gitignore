@@ -40,3 +40,6 @@ ocean03us_7626956618244115725.mp4
 color-card-motion-capture.png
 video_representative_shots.jpg
 video_summary_4x4.jpg
+
+# Release archives staged by scripts/package-release.mjs
+release-*.tar.gz
