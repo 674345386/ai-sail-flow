@@ -41,7 +41,7 @@ const copy = {
 
 export default function LandingVideoShowcase() {
   const t = useDict(copy);
-  const titleId = useId();
+  const titleId = 'examples';
   const dialogTitleId = useId();
   const section = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);

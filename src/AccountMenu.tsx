@@ -22,6 +22,7 @@ export default function AccountMenu({
   user,
   avatarUrl,
   bloub,
+  animateTriggerAvatar = true,
   variant = 'workspace',
   theme = 'dark',
   busy = false,
@@ -37,6 +38,7 @@ export default function AccountMenu({
   user: User | null;
   avatarUrl: string;
   bloub?: BloubAvatarConfig | null;
+  animateTriggerAvatar?: boolean;
   variant?: 'workspace' | 'landing';
   theme?: 'dark' | 'light';
   busy?: boolean;
@@ -52,9 +54,20 @@ export default function AccountMenu({
   const t = useDict(AUTH_TEXT);
   const [open, setOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [triggerPulse, setTriggerPulse] = useState(0);
+  const [popoverPulse, setPopoverPulse] = useState(0);
+  const lastHoverPulseRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+
+  const nudgeTrigger = () => {
+    if (!animateTriggerAvatar) return;
+    const now = Date.now();
+    if (now - lastHoverPulseRef.current < 2600) return;
+    lastHoverPulseRef.current = now;
+    setTriggerPulse(count => count + 1);
+  };
 
   useEffect(() => {
     if (!user) {
@@ -98,7 +111,7 @@ export default function AccountMenu({
       );
     }
     return (
-      <button type="button" className="account-chip" onClick={onOpenAuth}>
+      <button type="button" className="account-chip" onClick={onOpenAuth} onMouseEnter={nudgeTrigger}>
         <span className={bloub ? 'account-menu-trigger-avatar' : undefined}>
           {bloub ? (
             <BloubAvatar
@@ -106,7 +119,10 @@ export default function AccountMenu({
               shape={bloub.shape}
               color={bloub.color}
               expression={bloub.expression}
-              frozenAt={0}
+              frozenAt={animateTriggerAvatar ? undefined : 0}
+              followPointer={animateTriggerAvatar}
+              ambient={animateTriggerAvatar ? 'subtle' : false}
+              ambientPulse={triggerPulse}
             />
           ) : (
             <Mail size={14} aria-hidden="true" />
@@ -139,6 +155,7 @@ export default function AccountMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         title={showEmail ? `${profileName} (${email})` : profileName}
+        onMouseEnter={nudgeTrigger}
         onClick={() => setOpen(current => !current)}
       >
         <span className="account-menu-trigger-avatar">
@@ -148,7 +165,10 @@ export default function AccountMenu({
               shape={bloub.shape}
               color={bloub.color}
               expression={bloub.expression}
-              frozenAt={0}
+              frozenAt={animateTriggerAvatar ? undefined : 0}
+              followPointer={animateTriggerAvatar}
+              ambient={animateTriggerAvatar ? 'subtle' : false}
+              ambientPulse={triggerPulse}
             />
           ) : (
             <img src={avatarUrl} alt="" />
@@ -170,7 +190,11 @@ export default function AccountMenu({
           aria-label={t.account}
         >
           <div className="account-menu-profile">
-            <div className="account-menu-avatar">
+            <div
+              className="account-menu-avatar"
+              onClick={bloub ? () => setPopoverPulse(count => count + 1) : undefined}
+              style={bloub ? { cursor: 'pointer' } : undefined}
+            >
               {bloub ? (
                 <BloubAvatar
                   size={46}
@@ -178,6 +202,8 @@ export default function AccountMenu({
                   color={bloub.color}
                   expression={bloub.expression}
                   followPointer
+                  ambient="expressive"
+                  ambientPulse={popoverPulse}
                   label={t.avatar}
                 />
               ) : (

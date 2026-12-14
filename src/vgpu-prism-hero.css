@@ -1,11 +1,15 @@
 /* The actual vgpu WebGPU scene, with AI Creative Lab's existing creation controls. */
-.landing-page.landing-vgpu-page { background: #000; color: #f5f5f5; }
-.landing-page.landing-vgpu-page > .landing-nav { background: #000; color: #f5f5f5; border: 0; backdrop-filter: none; }
+.landing-page.landing-vgpu-page {
+  --lp-content-width: clamp(1280px, 75%, 1560px);
+  --lp-gutter: max(6%, (100% - var(--lp-content-width)) / 2);
+  background: #000; color: #f5f5f5;
+}
+.landing-page.landing-dark.landing-prompt-page.landing-vgpu-page:not(.landing-light):not(.landing-atmosphere) > .landing-nav { background: #000; color: #f5f5f5; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .landing-page.landing-vgpu-page > .lp-prism-hero {
   display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
   height: calc(100svh - var(--lp-chrome-height, var(--lp-nav-height)));
   min-height: 680px; max-height: 1100px;
-  padding: 56px clamp(32px, 8vw, 168px) 96px;
+  padding: 56px var(--lp-gutter) 96px;
   overflow: hidden; isolation: isolate; color: #f7f7f7;
   --lp-ink: #f7f7f7; --lp-muted: #aaa;
 }
@@ -17,9 +21,35 @@
   mask-image: linear-gradient(to bottom, #000 var(--prism-fade-start), transparent);
 }
 .vgpu-prism-canvas { display: block; width: 100%; height: 100%; }
-.vgpu-prism-framing { position: absolute; top: 8%; right: 4%; bottom: 8%; left: 51%; }
+.vgpu-prism-framing { position: absolute; }
 .vgpu-prism-poster { position: absolute; inset: 0; z-index: 1; background: url('/vendor/vgpu/poster.webp') center / 100% 100% no-repeat; clip-path: inset(0 0 0 53%); opacity: 1; transition: opacity .35s ease; }
 .vgpu-prism[data-state="ready"] .vgpu-prism-poster { opacity: 0; }
+@media (width > 820px) {
+  .landing-page.landing-vgpu-page > .landing-nav { padding-inline: var(--lp-gutter); }
+  .lp-prism-hero > .vgpu-prism { container-type: size; }
+  /* Move the camera target and the fallback together, keeping the beam canvas full bleed. */
+  .vgpu-prism-framing, .vgpu-prism-poster {
+    inset: calc(50% - 32px) auto auto calc(50% + min(13%, 270px));
+  }
+  .vgpu-prism-framing { width: 36%; height: 73%; transform: translate(-50%, -50%); }
+  /* The prism in the 1200 × 630 poster is 420px wide and centered at (879, 303). */
+  .vgpu-prism-poster {
+    width: min(97%, 226cqh); aspect-ratio: 1200 / 630; transform: translate(-73.25%, -48%);
+    clip-path: none;
+    mask-image: linear-gradient(to right, transparent 45%, #000 55% 92%, transparent);
+  }
+}
+@media (width > 1100px) {
+  .landing-page.landing-vgpu-page > .landing-nav {
+    grid-template-columns: max-content 1fr auto;
+    column-gap: 28px;
+  }
+  .landing-vgpu-page .landing-nav .landing-links { gap: 24px; }
+  .landing-vgpu-page .landing-links a { font-size: 14px; }
+  /* Keep the links stationary while the wordmark folds into the sail. */
+  .landing-vgpu-page .landing-brand .landing-brand-logo { width: 24px; height: 24px; margin-right: 0; }
+  .landing-vgpu-page .landing-brand .scroll-brand { transform: translateX(calc(-34px * min(1, var(--sb-p) * 2.6))); }
+}
 .lp-prism-hero > .lp-body { position: relative; z-index: 1; width: min(43%, 620px); max-width: none; margin: 0; transform: none; }
 .lp-prism-hero .lp-marquee { max-width: 100%; margin: 0 0 36px; }
 .lp-prism-hero .lp-model-group { gap: 25px; padding-right: 25px; }
@@ -50,7 +80,6 @@
 .landing-vgpu-page > .lvs-showcase { padding: 32px 0 60px; color: #f5f5f5; }
 .landing-vgpu-page > .lvs-showcase .lvs-heading > div > span { color: #aaa; }
 @media (max-width: 1200px) {
-  .landing-page.landing-vgpu-page > .lp-prism-hero { padding-left: 6vw; padding-right: 6vw; }
   .lp-prism-hero > .lp-body { width: 46%; }
   .lp-prism-hero .lp-composer { padding: 20px 17px 16px; }
   .lp-prism-hero .lp-media-types { gap: 8px; }

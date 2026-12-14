@@ -7,13 +7,13 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg python3 bubblewrap ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
-# Dependencies and the Codex CLI live in their own layers: editing application source must not
-# trigger a 1.3 GB reinstall on a 2 vCPU host.
-COPY package.json package-lock.json ./
-RUN npm ci --include=dev
-
+# Dependencies and the Codex CLI live in their own layers: editing application source or
+# package.json scripts must not trigger reinstalling Codex CLI on a 2 vCPU host.
 ARG CODEX_VERSION=0.166.0
 RUN npm install --global @openai/codex@${CODEX_VERSION}
+
+COPY package.json package-lock.json ./
+RUN npm ci --include=dev
 
 COPY --chown=node:node . .
 

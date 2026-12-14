@@ -135,8 +135,8 @@ function AgentWorkSummaryInner({ work, userPrompt, priorContext, streamingReplyT
     const codingTurn = hasCodingTaskSignal(userPrompt, priorContext);
     for (let i = 0; i < normalizedSteps.length; i++) {
       const step = normalizedSteps[i];
-      // Skip intermediate "writing reply" placeholders between tool turns; keep only if active at the end.
-      if (step.kind === 'reply' && i < lastIndex) continue;
+      // Skip "writing reply" placeholders between tool turns and once the turn has finished.
+      if (step.kind === 'reply' && (i < lastIndex || !running)) continue;
       const headline = formatFeedHeadline(step, english, userPrompt, priorContext);
       if (!headline) continue;
       const prev = items.at(-1);

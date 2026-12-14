@@ -1,41 +1,77 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './landing-toc.css';
 import { useDict } from './i18n';
-import { LANDING } from './landing-i18n';
+import { LANDING, type LandingMessages } from './landing-i18n';
 
-const items = ['overview', 'tools', 'made', 'models', 'compare', 'creator', 'start'] as const;
-const NAV_OFFSET = 76;
+type SectionId = Exclude<keyof LandingMessages['toc'], 'title'>;
 
-/** "本页目录" — fixed left table of contents with scroll-spy. Visible after the hero. */
 export default function LandingToc() {
   const t = useDict(LANDING).toc;
-  const [active, setActive] = useState('overview');
-  const [pastHero, setPastHero] = useState(false);
+  const nav = useRef<HTMLElement>(null);
+  const [items, setItems] = useState<SectionId[]>([]);
+  const [active, setActive] = useState<SectionId>();
+  const [compact, setCompact] = useState(false);
 
   useEffect(() => {
-    const sections = items.map(id => document.getElementById(id)).filter((el): el is HTMLElement => !!el);
-    const spy = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) setActive(entry.target.id); }), { rootMargin: '-40% 0px -55% 0px' });
-    sections.forEach(section => spy.observe(section));
-    const hero = document.getElementById('overview');
-    const heroObserver = new IntersectionObserver(([entry]) => setPastHero(!entry.isIntersecting && entry.boundingClientRect.top < 0), { rootMargin: `-${NAV_OFFSET}px 0px 0px 0px` });
-    if (hero) heroObserver.observe(hero);
-    return () => { spy.disconnect(); heroObserver.disconnect(); };
-  }, []);
+    const page = nav.current?.parentElement;
+    if (!page) return;
+    const header = page.querySelector<HTMLElement>(':scope > .landing-nav');
+    const sections = Array.from(page.querySelectorAll<HTMLElement>(':scope > section')).flatMap(section => {
+      // Use the showcase heading as its anchor to preserve the editor's existing section path.
+      const id = section.id || section.querySelector('h2[id]')?.id;
+      if (!id || id === 'title' || !Object.hasOwn(t, id)) return [];
+      return [{ id: id as SectionId, section }];
+    });
 
-  const go = (id: string) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - NAV_OFFSET, behavior: reduced ? 'auto' : 'smooth' });
-    setActive(id);
-  };
-  const visible = pastHero;
+    let visible = sections;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const top = header?.getBoundingClientRect().bottom ?? 0;
+      const line = top + (window.innerHeight - top) * 0.3;
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      let current: SectionId | undefined;
+      for (const { id, section } of visible) {
+        if (!atEnd && section.getBoundingClientRect().top > line) break;
+        current = id;
+      }
+      setActive(current);
+      // Keep the full-width examples and scene previews clear of the text menu.
+      setCompact(window.innerWidth < 1680 || current === 'examples' || current === 'overview');
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    const refresh = () => {
+      visible = sections.filter(({ section }) => section.offsetHeight > 0);
+      setItems(visible.map(({ id }) => id));
+      schedule();
+    };
+    // Published editor settings can hide or restore sections after the first render.
+    const observer = new ResizeObserver(refresh);
+    sections.forEach(({ section }) => observer.observe(section));
+    if (header) observer.observe(header);
+    refresh();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [t]);
 
-  return <nav className={`landing-toc${visible ? ' is-visible' : ''}`} aria-label={t.title} aria-hidden={!visible} inert={!visible}>
+  return <nav ref={nav} className={`landing-toc${active ? ' is-visible' : ''}${compact ? ' is-compact' : ''}`} aria-label={t.title} aria-hidden={!active} inert={!active}>
     <p className="landing-toc-title">{t.title}</p>
     <ol>
       {items.map(id => <li key={id}>
-        <a href={`#${id}`} data-label={t[id]} aria-current={active === id ? 'location' : undefined} className={active === id ? 'is-active' : ''} onClick={event => { event.preventDefault(); go(id); }}>
+        <a href={`#${id}`} data-label={t[id]} aria-current={active === id ? 'location' : undefined} className={active === id ? 'is-active' : ''} onClick={event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          const target = document.getElementById(id);
+          if (!target) return;
+          event.preventDefault();
+          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          target.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
+        }}>
           <span>{t[id]}</span>
         </a>
       </li>)}

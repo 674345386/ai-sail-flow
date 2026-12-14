@@ -168,7 +168,7 @@ export default function AuthDialog({ open, onClose, auth, availability, googleBu
       <div className="auth-form-panel">
         <div className="auth-screen-content">
           {signedIn ? <div className="auth-account-view">
-            <h1 id="auth-screen-title">{t.account}</h1><div className="auth-account-icon">{bloub ? <BloubAvatar size={64} shape={bloub.shape} color={bloub.color} expression={bloub.expression} framed followPointer label={t.avatar} /> : <img src={avatarUrl} alt={t.avatar} />}</div>
+            <h1 id="auth-screen-title">{t.account}</h1><div className="auth-account-icon">{bloub ? <BloubAvatar size={64} shape={bloub.shape} color={bloub.color} expression={bloub.expression} framed followPointer ambient="expressive" label={t.avatar} /> : <img src={avatarUrl} alt={t.avatar} />}</div>
             <strong>{authDisplayName(auth.user)}</strong><span>{authEmail(auth.user) || t.account}</span><span className="auth-method-label">{t.method(authLoginMethod(auth.user))}</span>
             <small>{t.kept}</small>
             {auth.error && <div className="auth-error" role="alert">{auth.error}</div>}

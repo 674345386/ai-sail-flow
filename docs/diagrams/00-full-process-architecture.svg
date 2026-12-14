@@ -1,0 +1,138 @@
+<svg viewBox="0 0 1120 560" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: 'Google Sans Flex', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; stroke: none; }
+    .bg { fill: #ffffff; }
+    .top-box { fill: #ffffff; stroke: #d8e0ec; stroke-width: 1.5; }
+    .top-title { font-size: 16px; font-weight: 700; fill: #1e293b; }
+    .top-sub { font-size: 12.5px; font-weight: 400; fill: #64748b; }
+    .chip { fill: #ffffff; stroke: #dce4f0; stroke-width: 1.25; }
+    .chip-text { font-size: 13.5px; font-weight: 600; fill: #1e293b; }
+    .kpi-pill { fill: #1d4ed8; stroke: none; }
+    .kpi-text { font-size: 14px; font-weight: 600; fill: #ffffff; }
+
+    .mid-box { fill: #f5f8ff; stroke: #8fb4f4; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .mid-title { font-size: 15px; font-weight: 700; fill: #1d4ed8; }
+    .step-card { fill: #ffffff; stroke: #5b8ff9; stroke-width: 1.5; }
+    .step-card-focal { fill: #eaf2ff; stroke: #2563eb; stroke-width: 2; }
+    .step-title { font-size: 14px; font-weight: 700; fill: #1d4ed8; }
+    .step-body { font-size: 12px; font-weight: 400; fill: #475569; }
+    .step-tag { font-size: 11.5px; font-weight: 600; fill: #2563eb; }
+
+    .mint-box { fill: #ecfdf8; stroke: #34d399; stroke-width: 1.5; }
+    .mint-title { font-size: 15px; font-weight: 700; fill: #047857; }
+    .mint-body { font-size: 12.5px; font-weight: 400; fill: #065f46; }
+    .mint-foot { font-size: 12.5px; font-weight: 600; fill: #059669; }
+
+    .amber-box { fill: #fffbeb; stroke: #f59e0b; stroke-width: 1.5; }
+    .amber-title { font-size: 15px; font-weight: 700; fill: #b45309; }
+    .amber-body { font-size: 12.5px; font-weight: 400; fill: #92400e; }
+    .amber-foot { font-size: 12.5px; font-weight: 600; fill: #d97706; }
+
+    .arrow-blue { fill: none; stroke: #2563eb; stroke-width: 1.6; stroke-linecap: round; marker-end: url(#arr-blue); }
+    .arrow-mint { fill: none; stroke: #0d9488; stroke-width: 1.6; stroke-linecap: round; marker-end: url(#arr-mint); }
+    .arrow-amber { fill: none; stroke: #d97706; stroke-width: 1.6; stroke-linecap: round; marker-end: url(#arr-amber); }
+  </style>
+  <defs>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 Z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-mint" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 Z" fill="#0d9488"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 Z" fill="#d97706"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1120" height="560" rx="16"/>
+
+  <!-- Tier 1: Top Outcome Bar -->
+  <rect class="top-box" x="24" y="20" width="1072" height="84" rx="16"/>
+  <text class="top-title" x="48" y="52">端到端闭环交付成果</text>
+  <text class="top-sub" x="48" y="76">根因取证 · 架构解耦 · 资产沉淀</text>
+
+  <rect class="chip" x="266" y="40" width="122" height="44" rx="10"/>
+  <text class="chip-text" x="327" y="62" text-anchor="middle" dominant-baseline="central">12 个核心文件</text>
+
+  <rect class="chip" x="402" y="40" width="122" height="44" rx="10"/>
+  <text class="chip-text" x="463" y="62" text-anchor="middle" dominant-baseline="central">26 例路由回归</text>
+
+  <rect class="chip" x="538" y="40" width="126" height="44" rx="10"/>
+  <text class="chip-text" x="601" y="62" text-anchor="middle" dominant-baseline="central">3 张复盘架构图</text>
+
+  <rect class="chip" x="678" y="40" width="122" height="44" rx="10"/>
+  <text class="chip-text" x="739" y="62" text-anchor="middle" dominant-baseline="central">1 个通用 Skill</text>
+
+  <rect class="kpi-pill" x="820" y="37" width="252" height="50" rx="25"/>
+  <text class="kpi-text" x="946" y="62" text-anchor="middle" dominant-baseline="central">5 个小里程碑 · 100% 闭环落地</text>
+
+  <!-- Arrow Tier 2 -> Tier 1 -->
+  <line class="arrow-blue" x1="560" y1="132" x2="560" y2="108"/>
+
+  <!-- Tier 2: Main 5-Stage Engineering Pipeline -->
+  <rect class="mid-box" x="24" y="134" width="1072" height="192" rx="16"/>
+  <text class="mid-title" x="48" y="164">全链路工程排障与小里程碑修复流程（forensic-milestone-fix · 从提出问题到回归验收）</text>
+
+  <!-- Step 1 -->
+  <rect class="step-card" x="44" y="184" width="184" height="122" rx="12"/>
+  <text class="step-title" x="136" y="210" text-anchor="middle">1. 黑匣子取证</text>
+  <text class="step-body" x="136" y="236" text-anchor="middle">读取会话 JSON / Trace</text>
+  <text class="step-body" x="136" y="256" text-anchor="middle">还原 7 轮完整时间线</text>
+  <text class="step-tag" x="136" y="284" text-anchor="middle">锁定 Turn 1 误判 QA</text>
+
+  <line class="arrow-blue" x1="228" y1="245" x2="253" y2="245"/>
+
+  <!-- Step 2 -->
+  <rect class="step-card" x="256" y="184" width="184" height="122" rx="12"/>
+  <text class="step-title" x="348" y="210" text-anchor="middle">2. 假设证伪与对账</text>
+  <text class="step-body" x="348" y="236" text-anchor="middle">脚本复现 5/5 建站漏判</text>
+  <text class="step-body" x="348" y="256" text-anchor="middle">证实 A2UI 全域指令泄漏</text>
+  <text class="step-tag" x="348" y="284" text-anchor="middle">揪出图谱 planned 断层</text>
+
+  <line class="arrow-blue" x1="440" y1="245" x2="465" y2="245"/>
+
+  <!-- Step 3 (Focal) -->
+  <rect class="step-card-focal" x="468" y="184" width="184" height="122" rx="12"/>
+  <text class="step-title" x="560" y="210" text-anchor="middle">3. 小里程碑实现</text>
+  <text class="step-body" x="560" y="236" text-anchor="middle">M1 路由识别与 IUI 解耦</text>
+  <text class="step-body" x="560" y="256" text-anchor="middle">M2 双账本 · M3 Schema</text>
+  <text class="step-tag" x="560" y="284" text-anchor="middle">M4 2×2 对比与完成态</text>
+
+  <line class="arrow-blue" x1="652" y1="245" x2="677" y2="245"/>
+
+  <!-- Step 4 -->
+  <rect class="step-card" x="680" y="184" width="184" height="122" rx="12"/>
+  <text class="step-title" x="772" y="210" text-anchor="middle">4. 小里程碑回顾</text>
+  <text class="step-body" x="772" y="236" text-anchor="middle">M1 收紧防误伤顾问反例</text>
+  <text class="step-body" x="772" y="256" text-anchor="middle">M2 补采纳反向写回图谱</text>
+  <text class="step-tag" x="772" y="284" text-anchor="middle">M3 补全缺失导入引用</text>
+
+  <line class="arrow-blue" x1="864" y1="245" x2="889" y2="245"/>
+
+  <!-- Step 5 -->
+  <rect class="step-card" x="892" y="184" width="184" height="122" rx="12"/>
+  <text class="step-title" x="984" y="210" text-anchor="middle">5. 回归验收沉淀</text>
+  <text class="step-body" x="984" y="236" text-anchor="middle">写入永久路由与解耦单测</text>
+  <text class="step-body" x="984" y="256" text-anchor="middle">12 文件符号一致性校验</text>
+  <text class="step-tag" x="984" y="284" text-anchor="middle">沉淀 docs 复盘与 Skill</text>
+
+  <!-- Arrows Tier 3 -> Tier 2 -->
+  <line class="arrow-mint" x1="284" y1="354" x2="284" y2="330"/>
+  <line class="arrow-amber" x1="836" y1="354" x2="836" y2="330"/>
+
+  <!-- Tier 3 Left: Mint Foundation Pillar -->
+  <rect class="mint-box" x="24" y="356" width="520" height="182" rx="14"/>
+  <text class="mint-title" x="48" y="388">底层取证与架构解耦支撑（P0 根因彻底消除）</text>
+  <text class="mint-body" x="48" y="420">· 路由精准化：扩展中文/双语建站词表，新增 isCodingTask 独立判定通道</text>
+  <text class="mint-body" x="48" y="448">· A2UI 彻底解耦：coding 任务跳过 presentation 与 OpenUI 手册注入</text>
+  <text class="mint-body" x="48" y="476">· QA 只读沙箱：qaMode 强制 read-only，杜绝静默写盘产生孤儿文件</text>
+  <text class="mint-foot" x="48" y="512">保障 coding 任务首轮直达「多路线提案 → Code Lab → 实验图谱」闭环</text>
+
+  <!-- Tier 3 Right: Amber Governance Pillar -->
+  <rect class="amber-box" x="576" y="356" width="520" height="182" rx="14"/>
+  <text class="amber-title" x="600" y="388">步步回头看与客观裁判治理（防遗漏 · 防回归）</text>
+  <text class="amber-body" x="600" y="420">· 账本双向同步：publishCodingPreview 与 adoptCodingRun 双向回写画布</text>
+  <text class="amber-body" x="600" y="448">· Schema 容错与 UI 治理：放宽 harness、归一化提案字段、修复 2×2 对比裁切</text>
+  <text class="amber-body" x="600" y="476">· 每步三点自审：边界反例验证 · 反向状态对称性 · 导入与响应式完整性</text>
+  <text class="amber-foot" x="600" y="512">将单次排障经验固化为永久单测、docs 复盘架构图与通用 Skill</text>
+</svg>

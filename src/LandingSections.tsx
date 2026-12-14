@@ -19,7 +19,7 @@ function usePrefersReducedMotion() {
 }
 
 /** Muted, inline loop that only plays while on screen; reduced-motion users get the poster. */
-function LoopVideo({ name, label, className = '' }: { name: string; label: string; className?: string }) {
+function LoopVideo({ name, poster = name, label, className = '' }: { name: string; poster?: string; label: string; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const reduced = usePrefersReducedMotion();
   useEffect(() => {
@@ -29,9 +29,9 @@ function LoopVideo({ name, label, className = '' }: { name: string; label: strin
       if (entry.isIntersecting) { video.preload = 'auto'; void video.play().catch(() => {}); } else video.pause();
     }, { rootMargin: '120px 0px', threshold: 0.15 });
     observer.observe(video);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); video.pause(); };
   }, [reduced]);
-  return <video ref={ref} className={className} src={`${V2}/${name}.mp4`} poster={`${V2}/${name}.webp`} muted loop playsInline preload="none" aria-label={label || undefined} aria-hidden={label ? undefined : true} />;
+  return <video ref={ref} className={className} src={`${V2}/${name}.mp4`} poster={`${V2}/${poster}.webp`} muted loop playsInline preload="none" aria-label={label || undefined} aria-hidden={label ? undefined : true} />;
 }
 
 /** Adds .is-visible to children marked [data-reveal] once they scroll into view. */
@@ -217,9 +217,9 @@ function CompareSection() {
 
 /* ---------- 4 · Tools: two centred headlines, each over a 3-column grid ---------- */
 type ToolAction = 'enter' | 'made' | 'models' | 'creator' | 'pricing';
-type ToolColumn = { image: string; src?: string; video?: boolean; position?: string; actions: ToolAction[] };
+type ToolColumn = { image: string; src?: string; video?: string; position?: string; actions: ToolAction[] };
 const toolColumns: ToolColumn[] = [
-  { image: 'tool-create', video: true, actions: ['enter', 'models'] },
+  { image: 'tool-create', video: 'tool-create-lookbook', actions: ['enter', 'models'] },
   { image: 'stippling-lab-preview', src: '/assets/landing/stipple-lab-preview.jpg', actions: ['enter', 'models'] },
   { image: 'image-concept-crystal', src: '/assets/landing/image-concept-crystal.jpg', actions: ['enter', 'made'] },
 ];
@@ -266,7 +266,7 @@ function FeatureSection({ onEnter }: { onEnter: () => void }) {
         <div className="ls-tools-grid">
           {toolColumns.map((col, index) => { const copy = t.columns[index]; return <article className="ls-tool-col" key={col.image} aria-labelledby={`${blockId}-${index}`} data-reveal style={delay(index)}>
             <p className="ls-tool-label">{copy.label}</p>
-            <div className="ls-media ls-tool-media">{col.video ? <LoopVideo name={col.image} label={copy.alt} /> : <img src={col.src ?? `${V2}/${col.image}.webp`} alt={copy.alt} loading="lazy" decoding="async" style={col.position ? { objectPosition: col.position } : undefined} />}</div>
+            <div className="ls-media ls-tool-media">{col.video ? <LoopVideo name={col.video} poster={col.image} label={copy.alt} /> : <img src={col.src ?? `${V2}/${col.image}.webp`} alt={copy.alt} loading="lazy" decoding="async" style={col.position ? { objectPosition: col.position } : undefined} />}</div>
             <h3 id={`${blockId}-${index}`}>{copy.title}</h3>
             <p className="ls-tool-body">{copy.body}</p>
             <div className="ls-tool-actions">{col.actions.map((to, i) => <button key={i} className={i === 0 ? 'is-primary' : ''} onClick={() => run(to)}>{copy.actions[i]}</button>)}</div>

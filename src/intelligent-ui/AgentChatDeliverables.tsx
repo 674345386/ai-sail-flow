@@ -141,7 +141,7 @@ export function AgentChatDeliverables({
         <div className="iua-deliv-inline-bar">
           <span className="iua-deliv-inline-meta">共 {visiblePrimary.length} 条平行方案产物</span>
         </div>
-        <div className="iua-deliv-parallel">
+        <div className="iua-deliv-parallel" data-count={visiblePrimary.length}>
           {visiblePrimary.map(item => (
             <figure className="iua-deliv-parallel-card" key={item.id}>
               <div className={`iua-deliv-stage is-${item.kind}`}>

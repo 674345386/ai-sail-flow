@@ -52,9 +52,10 @@ export function AgentConversationText({
 }) {
   const rawText = message?.text ?? text ?? '';
   const isAssistant = message?.role === 'assistant';
+  const presentation = message?.presentation;
   const answer = useMemo(
-    () => (isAssistant ? parseAgentAnswer(rawText) : { conversation: rawText, panels: [] }),
-    [isAssistant, rawText],
+    () => (isAssistant ? parseAgentAnswer(rawText, presentation) : { conversation: rawText, panels: [] }),
+    [isAssistant, presentation, rawText],
   );
   const readable = useMemo(
     () => sanitizeVisibleAgentMarkdown(answer.conversation.replace(/\uE200cite\uE202.*?\uE201/g, '')),

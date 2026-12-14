@@ -1,17 +1,28 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { NOTIF_BLUE, type DotRender } from './bot/decor';
-import { BotEngine, type BotFrame } from './bot/engine';
+import { BotEngine, type BotFrame, type Look } from './bot/engine';
 import { DEFAULT_EXPRESSION, EXPRESSION_BY_ID, type ExpressionId } from './bot/expressions';
 import { clamp } from './bot/math';
 import { DEMI_VIEWBOX, RAYON } from './bot/repere';
 import { COLOR_BY_ID, DEFAULT_COLOR, DEFAULT_SHAPE, mixHex, SHAPE_BY_ID, type ColorId, type ShapeId } from './bot/skins';
 import type { StateId } from './bot/states';
 import { bloubPaperColor } from './bloubConfig';
+import { useAmbientBloub, type AmbientBloubMode } from './useAmbientBloub';
 
 const R = RAYON;
 const VB = DEMI_VIEWBOX;
 const VB_FRAMED_BODY = 120;
 const VB_UNFRAMED_BODY = 114;
+const BODY_ONLY_STATES = new Set<StateId>(['idle', 'wide', 'wink', 'sleep', 'egg', 'hexagon']);
+
+function frameNeedsOuterViewBox(frame: BotFrame, state: StateId): boolean {
+  return (
+    frame.arcs.length > 0 ||
+    frame.dots.length > 0 ||
+    Boolean(frame.notif) ||
+    !BODY_ONLY_STATES.has(state)
+  );
+}
 
 export interface BloubAvatarProps {
   size?: number;
@@ -24,6 +35,9 @@ export interface BloubAvatarProps {
   frameOutline?: boolean;
   frozenAt?: number;
   followPointer?: boolean;
+  look?: Look;
+  ambient?: boolean | AmbientBloubMode;
+  ambientPulse?: number;
   framed?: boolean;
   className?: string;
   label?: string;
@@ -56,6 +70,9 @@ export function BloubAvatar({
   frameOutline = true,
   frozenAt,
   followPointer = false,
+  look,
+  ambient = false,
+  ambientPulse = 0,
   framed = false,
   className,
   label,
@@ -65,7 +82,6 @@ export function BloubAvatar({
   const ink = COLOR_BY_ID.get(color)?.hex ?? COLOR_BY_ID.get(DEFAULT_COLOR)!.hex;
   const paper = paperProp ?? bloubPaperColor(color);
   const shapeObj = SHAPE_BY_ID.get(shape) ?? SHAPE_BY_ID.get(DEFAULT_SHAPE)!;
-  const exprObj = EXPRESSION_BY_ID.get(expression) ?? EXPRESSION_BY_ID.get(DEFAULT_EXPRESSION)!;
 
   const [reducedMotion, setReducedMotion] = useState(false);
   useEffect(() => {
@@ -78,35 +94,55 @@ export function BloubAvatar({
   }, []);
 
   const isStatic = frozenAt !== undefined || reducedMotion;
+  const ambientMode: AmbientBloubMode = ambient === 'expressive' ? 'expressive' : 'subtle';
+  const ambientEnabled = Boolean(ambient) && !isStatic && state === 'idle';
+  const { state: activeState, expression: activeExpression } = useAmbientBloub({
+    enabled: ambientEnabled,
+    mode: ambientMode,
+    baseState: state,
+    baseExpression: expression,
+    pulse: ambientPulse,
+  });
+
+  const exprObj = EXPRESSION_BY_ID.get(activeExpression) ?? EXPRESSION_BY_ID.get(DEFAULT_EXPRESSION)!;
+  const activeStateRef = useRef<StateId>(activeState);
+  activeStateRef.current = activeState;
+  const framedRef = useRef(framed);
+  framedRef.current = framed;
 
   const staticFrame = useMemo<BotFrame | null>(() => {
     if (!isStatic) return null;
-    const staticEngine = new BotEngine(R, state, shapeObj.radii, exprObj);
+    const staticEngine = new BotEngine(R, activeState, shapeObj.radii, exprObj);
     return staticEngine.sample(frozenAt ?? 0);
-  }, [isStatic, frozenAt, state, shapeObj, exprObj]);
+  }, [isStatic, frozenAt, activeState, shapeObj, exprObj]);
 
   const engineRef = useRef<BotEngine | null>(null);
   const timeRef = useRef(0);
-  const [liveFrame, setLiveFrame] = useState<BotFrame>(() => {
-    const initial = new BotEngine(R, state, shapeObj.radii, exprObj);
-    return initial.sample(0);
+  const initialVb = framed ? VB_FRAMED_BODY : VB_UNFRAMED_BODY;
+  const viewBoxRef = useRef(BODY_ONLY_STATES.has(activeState) ? initialVb : VB);
+  const [liveRender, setLiveRender] = useState<{ frame: BotFrame; viewBoxHalf: number }>(() => {
+    const initial = new BotEngine(R, activeState, shapeObj.radii, exprObj);
+    const sampled = initial.sample(0);
+    const vb = frameNeedsOuterViewBox(sampled, activeState) ? VB : initialVb;
+    viewBoxRef.current = vb;
+    return { frame: sampled, viewBoxHalf: vb };
   });
 
   useEffect(() => {
     if (isStatic) return;
     if (!engineRef.current) {
-      engineRef.current = new BotEngine(R, state, shapeObj.radii, exprObj);
+      engineRef.current = new BotEngine(R, activeState, shapeObj.radii, exprObj);
     }
     const engine = engineRef.current;
-    engine.setState(state, timeRef.current);
+    engine.setState(activeState, timeRef.current);
     engine.setShape(shapeObj.radii, timeRef.current);
     engine.setExpression(exprObj, timeRef.current);
-  }, [isStatic, state, shapeObj, exprObj]);
+  }, [isStatic, activeState, shapeObj, exprObj]);
 
   useEffect(() => {
     if (isStatic) return;
     if (!engineRef.current) {
-      engineRef.current = new BotEngine(R, state, shapeObj.radii, exprObj);
+      engineRef.current = new BotEngine(R, activeStateRef.current, shapeObj.radii, exprObj);
     }
     const engine = engineRef.current;
     let raf = 0;
@@ -117,7 +153,16 @@ export function BloubAvatar({
       last = now;
       if (!document.hidden) {
         timeRef.current += dt;
-        setLiveFrame(engine.sample(timeRef.current));
+        const sampled = engine.sample(timeRef.current);
+        const bodyVb = framedRef.current ? VB_FRAMED_BODY : VB_UNFRAMED_BODY;
+        const targetVb = frameNeedsOuterViewBox(sampled, activeStateRef.current) ? VB : bodyVb;
+        const diff = targetVb - viewBoxRef.current;
+        if (Math.abs(diff) < 0.25) {
+          viewBoxRef.current = targetVb;
+        } else {
+          viewBoxRef.current += diff * Math.min(1, dt * 11);
+        }
+        setLiveRender({ frame: sampled, viewBoxHalf: viewBoxRef.current });
       }
       raf = window.requestAnimationFrame(tick);
     };
@@ -126,7 +171,12 @@ export function BloubAvatar({
   }, [isStatic]);
 
   useEffect(() => {
-    if (isStatic || !followPointer) return;
+    if (isStatic) return;
+    if (look) {
+      engineRef.current?.setLook(look, timeRef.current);
+      return () => engineRef.current?.setLook(null, timeRef.current);
+    }
+    if (!followPointer) return;
     const onMove = (event: PointerEvent) => {
       const el = svgRef.current;
       const engine = engineRef.current;
@@ -161,16 +211,13 @@ export function BloubAvatar({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerleave', onLeave);
     };
-  }, [isStatic, followPointer]);
+  }, [isStatic, followPointer, look]);
 
-  const frame = staticFrame ?? liveFrame;
+  const frame = staticFrame ?? liveRender.frame;
   const maskId = `bloub-mask-${uid}`;
-  const hasOuterDecor =
-    frame.arcs.length > 0 ||
-    frame.dots.length > 0 ||
-    Boolean(frame.notif) ||
-    (state !== 'idle' && state !== 'wide' && state !== 'sleep');
-  const viewBoxHalf = hasOuterDecor ? VB : framed ? VB_FRAMED_BODY : VB_UNFRAMED_BODY;
+  const viewBoxHalf = staticFrame
+    ? (frameNeedsOuterViewBox(staticFrame, activeState) ? VB : framed ? VB_FRAMED_BODY : VB_UNFRAMED_BODY)
+    : liveRender.viewBoxHalf;
   const viewBox = `${-viewBoxHalf} ${-viewBoxHalf} ${viewBoxHalf * 2} ${viewBoxHalf * 2}`;
 
   const svg = (

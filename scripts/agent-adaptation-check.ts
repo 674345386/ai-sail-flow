@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENT_ADAPTATIONS, DEFAULT_AGENT_ADAPTATION, normalizeAgentAdaptation } from '../shared/agent-adaptation';
+import { parseAgentAnswer } from '../shared/agent-answer';
 import { agentInstructionsFor } from '../server/creative-agent-instructions';
 import { AGENT_PRESENTATIONS, normalizeAgentPresentation } from '../shared/agent-presentation';
 
@@ -11,6 +12,7 @@ import { AGENT_PRESENTATIONS, normalizeAgentPresentation } from '../shared/agent
 const temp = await mkdtemp(path.join(os.tmpdir(), 'sop-agent-adaptation-'));
 const requests = path.join(temp, 'requests.jsonl');
 const fixture = path.join(temp, 'codex-fixture');
+const reply = '结果\n\n```openui\nroot = Text("结果")\n```';
 await writeFile(fixture, `#!${process.execPath}
 const fs = require('node:fs');
 const readline = require('node:readline');
@@ -24,7 +26,15 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (request.method === 'thread/start') result = { thread: { id: 'thread-' + ++thread } };
   if (request.method === 'turn/start') result = { turn: { id: 'turn-' + ++turn } };
   process.stdout.write(JSON.stringify({ id: request.id, result }) + '\\n');
-  if (request.method === 'turn/start') setTimeout(() => process.stdout.write(JSON.stringify({ method: 'turn/completed', params: { turn: { id: result.turn.id, status: 'completed' } } }) + '\\n'), 20);
+  if (request.method === 'turn/start') setTimeout(() => {
+    const turnId = result.turn.id;
+    const itemId = turnId + '-answer';
+    const text = ${JSON.stringify(reply)};
+    const notify = (method, params) => process.stdout.write(JSON.stringify({ method, params: { threadId: request.params.threadId, turnId, ...params } }) + '\\n');
+    notify('item/agentMessage/delta', { itemId, delta: text });
+    notify('item/completed', { item: { id: itemId, type: 'agentMessage', text } });
+    notify('turn/completed', { turn: { id: turnId, status: 'completed' } });
+  }, 20);
 });
 `, { mode: 0o700 });
 process.env.SOP_DATA_DIR = temp;
@@ -49,15 +59,16 @@ try {
   const versions = new Set<string>();
   let previousThread: string | undefined;
   const variants = AGENT_ADAPTATIONS.flatMap(adaptation => AGENT_PRESENTATIONS.map(presentation => ({ adaptation, presentation })));
+  const expectedInstructions: string[] = [];
   for (const { adaptation: option, presentation } of variants) {
-    const profile = agentInstructionsFor(option.value, presentation.value);
+    const profile = agentInstructionsFor(option.value, presentation.value, false, false, 'qa');
     versions.add(profile.instructionsVersion);
+    expectedInstructions.push(profile.developerInstructions);
     if (option.value === 0) {
       assert(!profile.developerInstructions.includes('Keep conversational replies concise'));
       assert(!profile.developerInstructions.includes('Match the depth'));
     }
-    assert.equal(profile.developerInstructions.includes('<ui_component_manual>'), presentation.value !== 'html');
-    assert(profile.developerInstructions.includes('Only submit video generation when the user explicitly requests'));
+    assert.equal(profile.developerInstructions.includes('<ui_component_manual>'), presentation.value === 'auto' || presentation.value === 'openui');
     setAgentAdaptation(id, option.value);
     setAgentPresentation(id, presentation.value);
     assert.equal(state.adaptation, option.value, 'presentation must not change adaptation');
@@ -80,18 +91,24 @@ try {
   assert.equal(versions.size, variants.length);
   assert.equal(state.messages.filter(message => message.role === 'user').length, variants.length)
   assert(state.messages.every(message => !message.text.includes('[本次结果呈现：')), 'saved user text must remain unchanged');
+  const replies = state.messages.filter(message => message.role === 'assistant');
+  assert.deepEqual(replies.map(message => message.presentation), variants.map(({ presentation }) => presentation.value));
+  assert.deepEqual(replies.map(message => parseAgentAnswer(message.text, message.presentation).panels.length),
+    variants.map(({ presentation }) => presentation.value === 'text' ? 0 : 1));
   const calls = (await readFile(requests, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   const starts = calls.filter(call => call.method === 'thread/start');
   const turns = calls.filter(call => call.method === 'turn/start');
   assert.equal(starts.length, variants.length);
   assert.equal(turns.length, variants.length);
-  for (const [index, call] of starts.entries()) assert.equal(call.params.developerInstructions, agentInstructionsFor(variants[index].adaptation.value, variants[index].presentation.value).developerInstructions);
+  for (const [index, call] of starts.entries()) {
+    assert(call.params.developerInstructions === expectedInstructions[index], `turn ${index + 1} must use the selected QA instructions`);
+  }
   for (const [index, call] of turns.entries()) {
     assert.equal(call.params.model, 'gpt-6.1-terra'); assert.equal(call.params.effort, 'high');
     assert(call.params.input[0].text.includes(`[本次结果呈现：${variants[index].presentation.label}]`));
   }
   assert(turns[1].params.input[0].text.includes('Question at level 0'), 'context must carry over when switching');
-  console.log('Agent preferences check passed: 12 combinations, presentation suffixes, request parameters, persistence, context switching, isolation and busy/invalid guards.');
+  console.log(`Agent preferences check passed: ${variants.length} combinations, text-only rendering, persistence, context switching, isolation and busy/invalid guards.`);
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

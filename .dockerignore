@@ -9,19 +9,18 @@ caddy
 .venv
 __pycache__
 *.py[cod]
-kvcache-dreamops/.env
-kvcache-dreamops/.venv
-kvcache-dreamops/.pytest_cache
-kvcache-dreamops/runtime_data
-kvcache-dreamops/vendor/deepseek-harness
+kvcache-dreamops
 .DS_Store
 *.log
+*.tsbuildinfo
 assets/*
 !assets/system-skills/
 output
-# Scratch directories and reference material that never run in the container (~170 MB).
+# Scratch directories and reference material that never run in the container.
 work
 docs
+.site-atlas
+tmp-backup-*
 landing-hero-previews
 .tmp-shots
 video_representative_frames
@@ -31,6 +30,21 @@ person-turntable-remotion
 hypit_projects
 productions
 flow-google-about-download
+/TikTok_7620666205006777614.mp4
+/color-card-motion-from-html.mp4
+/ocean03us_7626956618244115725.mp4
+/agui-redesign-preview.html
+/ai-creative-lab-landing.html
+/ai-overseas-tool-functions.html
+/bracket-canvas-demos.html
+/color-card-motion.html
+/color-card-motion-capture.png
+/generating-breath.html
+/generating-breath-preview.html
+/header-compact-demos.html
+/launchpad-preview.html
+/video_representative_shots.jpg
+/video_summary_4x4.jpg
 # Demo media is served from SOP_LANDING_MEDIA_DIR, not from the image (see vite.config.ts).
 public/assets
 public/previews

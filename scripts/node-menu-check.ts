@@ -4,8 +4,8 @@ import { resolve } from 'node:path';
 import { buildNodeContextMenuSpec } from '../src/experiment-node-menu';
 import { emptyExperiment, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
 
-const FORBIDDEN_IDS = new Set(['open-composer', 'qc-node', 'focus-node']);
-const FORBIDDEN_LABELS = ['在创作面板中编辑', '发起 VLM 画面质检', '重新 VLM 画面质检', '聚焦该节点'];
+const FORBIDDEN_IDS = new Set(['open-composer', 'qc-node', 'focus-node', 'open-inspector']);
+const FORBIDDEN_LABELS = ['在创作面板中编辑', '发起 VLM 画面质检', '重新 VLM 画面质检', '聚焦该节点', '节点详情与参数'];
 
 function makeNode(overrides: Partial<ExperimentNode> & Pick<ExperimentNode, 'id' | 'kind' | 'title'>): ExperimentNode {
   return {
@@ -108,22 +108,28 @@ const graph: ExperimentGraph = {
 
 const allModels = [{ kind: 'image' as const }, { kind: 'video' as const }];
 
-// 1. Completed image artifact (exact scenario in screenshots 1-3)
+// 1. Completed terminal leaf image in the turn canvas (must be deletable even with run history)
 const imgSpec = buildNodeContextMenuSpec({
   graph,
   canonicalId: imageArtifact.id,
+  turnEntry: {
+    id: 'turn-1-output', turnId: 'turn-1', stepId: stepNode.id, canonicalId: imageArtifact.id,
+    role: 'output', item: imageArtifact, position: imageArtifact.position, width: 180, ratio: 9 / 16,
+  },
+  ownerTurn: {
+    id: 'turn-1', title: stepNode.title, index: 1, stepId: stepNode.id, runId: imageArtifact.runId,
+    nodeIds: ['turn-1-output'], method: graph.runs![0].method,
+  },
   bracketMode: false,
   busy: false,
   hasVideoContext: true,
   models: allModels,
-  isNodeProtected: id => id === imageArtifact.id || id === stepNode.id,
 });
 assertCleanSpec('image-artifact', imgSpec);
 const imgItemIds = imgSpec.items.filter(e => e.kind === 'item').map(e => e.id);
 assert.deepEqual(imgItemIds, [
   'preview-node',
   'open-side-chat',
-  'open-inspector',
   'regen-branch',
   'next-image',
   'next-video',
@@ -139,6 +145,10 @@ const nextImgItem = imgSpec.items.find(e => e.kind === 'item' && e.id === 'next-
 assert.ok(nextImgItem && nextImgItem.kind === 'item');
 assert.equal(nextImgItem.label, '基于此编辑 / 继续创作图片');
 assert.equal(nextImgItem.hint, '基于当前结果继续修改或二次创作');
+const imgDeleteItem = imgSpec.items.find(e => e.kind === 'item' && e.id === 'delete-node');
+assert.ok(imgDeleteItem && imgDeleteItem.kind === 'item');
+assert.equal(imgDeleteItem.disabled, false, 'terminal leaf output with execution record must be deletable');
+assert.equal(imgDeleteItem.disabledReason, undefined);
 
 // 2. Completed video artifact: edit intent attaches to video option
 const vidSpec = buildNodeContextMenuSpec({
@@ -148,7 +158,6 @@ const vidSpec = buildNodeContextMenuSpec({
   busy: false,
   hasVideoContext: true,
   models: allModels,
-  isNodeProtected: () => true,
 });
 assertCleanSpec('video-artifact', vidSpec);
 const nextVidItem = vidSpec.items.find(e => e.kind === 'item' && e.id === 'next-video');
@@ -164,7 +173,6 @@ const assetNoModelsSpec = buildNodeContextMenuSpec({
   busy: false,
   hasVideoContext: false,
   models: [],
-  isNodeProtected: () => false,
 });
 assertCleanSpec('asset-no-models', assetNoModelsSpec);
 const assetIds = assetNoModelsSpec.items.filter(e => e.kind === 'item').map(e => e.id);
@@ -180,9 +188,9 @@ const bracketSpec = buildNodeContextMenuSpec({
   busy: false,
   hasVideoContext: true,
   models: allModels,
-  isNodeProtected: () => true,
 });
 assertCleanSpec('bracket-mode', bracketSpec);
+assert.ok(bracketSpec.items.some(entry => entry.id === 'bracket-to-turns'));
 
 // 5. Static source audit: zero leftover nextMenu or .lab-next-menu dead code
 const workbenchSrc = readFileSync(resolve('src/ExperimentWorkbench.tsx'), 'utf8');
@@ -190,8 +198,13 @@ assert.ok(!workbenchSrc.includes('nextMenu'), 'ExperimentWorkbench.tsx must not 
 assert.ok(!workbenchSrc.includes('lab-next-menu'), 'ExperimentWorkbench.tsx must not render .lab-next-menu');
 assert.ok(!workbenchSrc.includes('在创作面板中编辑'), 'ExperimentWorkbench.tsx must not contain deleted composer menu item');
 assert.ok(!workbenchSrc.includes('聚焦该节点'), 'ExperimentWorkbench.tsx must not contain deleted focus-node menu item');
+for (const removed of ['添加制作路径（配方）', '新建制作方案', '打开创作面板', 'lab-open-composer']) {
+  assert.ok(!workbenchSrc.includes(removed), `Removed canvas entry still present: ${removed}`);
+}
+assert.ok(workbenchSrc.includes("id: 'open-skill', label: '导入 GitHub Skill'"), 'Canvas menu keeps GitHub Skill import');
 
 const v2Css = readFileSync(resolve('src/experiment-canvas-v2.css'), 'utf8');
+assert.ok(!v2Css.includes('.lab-open-composer'), 'Removed composer button must have no leftover styles');
 assert.ok(!v2Css.includes('.lab-next-menu'), 'experiment-canvas-v2.css must not contain dead .lab-next-menu rules');
 
 const themeCss = readFileSync(resolve('src/experiment-theme.css'), 'utf8');

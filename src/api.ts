@@ -2,6 +2,8 @@ import type { Session } from '@supabase/supabase-js';
 import { publicAuthRequired, supabase } from './auth';
 import { AGENT_FAILURE_MESSAGE } from '../shared/intelligent-ui';
 
+export const INVITE_REQUIRED_EVENT = 'sop:invite-required';
+
 type CachedAuth = {
   initialized: boolean;
   session: Session | null;
@@ -73,6 +75,9 @@ export async function api<T>(url: string, options: RequestInit & { timeoutMs?: n
   assertSameAccountSync(session?.user.id);
   if (data === undefined && response.status !== 204) throw new Error(agentRequest ? AGENT_FAILURE_MESSAGE : `服务响应异常（HTTP ${response.status}），请稍后重试。`);
   if (!response.ok) {
+    if (response.status === 403 && data?.code === 'INVITE_REQUIRED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(INVITE_REQUIRED_EVENT));
+    }
     const fallback = agentRequest ? AGENT_FAILURE_MESSAGE : `请求失败 (${response.status})`;
     throw new Error((typeof data?.error === 'string' ? data.error : '') || fallback);
   }
@@ -107,7 +112,13 @@ export async function apiBlob(url: string): Promise<Blob> {
       response = await fetchWithSession(session);
     }
   }
-  if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || '交付包下载失败，请重试。'); }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 403 && body?.code === 'INVITE_REQUIRED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(INVITE_REQUIRED_EVENT));
+    }
+    throw new Error(body.error || '交付包下载失败，请重试。');
+  }
   const blob = await response.blob();
   assertSameAccountSync(session?.user.id);
   return blob;

@@ -400,6 +400,51 @@
   height: 22px;
 }
 
+.workspace-project-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--iui-border-strong, var(--line));
+  border-radius: 9px;
+  background: var(--iui-canvas, var(--surface, #fff));
+  color: var(--sb-ink);
+  box-shadow: var(--iui-shadow, 0 6px 18px #0002);
+}
+
+.workspace-project-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+}
+
+.workspace-project-menu > button:hover:not(:disabled),
+.workspace-project-menu > button:focus-visible {
+  background: var(--sb-hover);
+}
+
+.workspace-project-menu > .workspace-project-menu-delete {
+  color: var(--iui-danger, #c93431);
+}
+
+.btn.workspace-project-delete-confirm {
+  border-color: #b42318;
+  background: #b42318;
+  color: #fff;
+}
+
+.btn.workspace-project-delete-confirm:hover:not(:disabled) {
+  background: #912018;
+}
+
 /* Unified floating tooltip for sidebar header and workspace row actions */
 .sidebar-action-tooltip {
   position: fixed;

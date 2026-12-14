@@ -3,7 +3,7 @@ import { Background, BackgroundVariant, Handle, MiniMap, Position, ReactFlow, ap
 import { AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookOpen, Boxes, Check, CheckCheck, ChevronDown, ChevronRight, Clapperboard, Code2, Copy, Crosshair, Ellipsis, ExternalLink, Eye, FileText, Film, GitBranch, GitFork as Github, Image, LayoutGrid, Link2, LoaderCircle, Map as MapIcon, Maximize2, MessagesSquare, Minus, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Unlink, Upload, Workflow, X, XCircle } from 'lucide-react';
 import type { Project } from '../shared/domain';
 import { minimaxResolution } from '../shared/minimax-video';
-import { activeExperimentMethod, assetRoleLabels, assetRoles, emptyExperiment, normalizeExperimentGraph, experimentKindLabels, experimentRecipes, experimentStatusLabels, type AssetRole, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
+import { activeExperimentMethod, assetRoleLabels, assetRoles, emptyExperiment, evaluateExperimentNodeDeletion, normalizeExperimentGraph, experimentKindLabels, experimentRecipes, experimentStatusLabels, type AssetRole, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { ExperimentComparisons, ExperimentMethodEditor, ExperimentPlanEditor, ExperimentRunDetails, type WorkbenchSource } from './ExperimentPlans';
 import { api, downloadBlob } from './api';
 import '@xyflow/react/dist/style.css';
@@ -392,7 +392,6 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           onNextMenu: (_id: string, point: { x: number; y: number }) => { setActiveTurnId(entry.turnId); setSelectedInstance(entry.id); if (entry.canonicalId || entry.role === 'output') setSelectedId(entry.canonicalId || entry.stepId); canvasActions.current.menu({ flowNodeId: entry.id, canonicalId: entry.canonicalId || (entry.role === 'output' ? entry.stepId : undefined), turnEntry: entry }, point); },
           onMediaSize: (_id: string, width: number, height: number) => { canvasActions.current.size(entry.id, width, height); canvasActions.current.size(entry.item.sourceId || entry.item.id, width, height); },
           onResize: (_id: string, width: number, ratio: number, position: { x: number; y: number }) => setTurnPositions(current => ({ ...current, [entry.id]: { ...position, width, ratio } })),
-          onSettings: entry.role === 'output' ? () => { setSelectedId(entry.canonicalId || entry.stepId); setSelectedInstance(entry.id); setInspectorOpen(true); setComposerOpen(false); setDrawer(null); } : undefined,
           methodTitle: entry.role === 'output'
             ? filteredTurnCanvas.turns.find(turn => turn.id === entry.turnId)?.method.title
             : entry.item.runId
@@ -591,12 +590,6 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const branchPlan = async () => { if (!plan) return; const updated = await mutate({ op: 'branch-plan', planId: plan.id }); if (updated) { setPlanId(updated.plans!.at(-1)!.id); setSelectedId(undefined); setDrawer('plan'); setNotice('已创建尚未执行的备选方案，原方案与已有结果保留。'); } };
   const addPlan = async () => { const updated = await mutate({ op: 'plan', title: '新的制作方案', goal: '' }); if (updated) { setPlanId(updated.plans!.at(-1)!.id); setSelectedId(undefined); setDrawer('plan'); } };
   const fit = () => void flow.current?.fitView({ padding: 0.18, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240, maxZoom: 1 });
-  const isNodeProtected = useCallback((nodeId: string, currentGraph = graphRef.current) => {
-    const node = currentGraph.nodes.find(n => n.id === nodeId);
-    if (!node) return false;
-    if (node.runId) return true;
-    return !!currentGraph.runs?.some(r => r.stepId === nodeId || r.artifactIds.includes(nodeId) || r.method.inputs.includes(nodeId));
-  }, []);
   const focusFlowNode = useCallback((flowNodeId: string) => {
     if (!flow.current) return;
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
@@ -672,49 +665,17 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   };
   const removeCanvasNode = async (nodeId: string, turnEntry?: TurnCanvasItem) => {
     const current = graphRef.current;
-    const idsToRemove: string[] = [];
-    if (turnEntry?.role === 'output') {
-      const ownerTurn = turnCanvas.turns.find(t => t.id === turnEntry.turnId);
-      const stepId = turnEntry.stepId;
-      if (ownerTurn?.runId || isNodeProtected(stepId, current)) {
-        setNotice('该节点已有执行记录，保留以追溯产物；可右键「重新生成」或创建备选方案。');
-        return;
-      }
-      if (turnEntry.canonicalId && current.nodes.some(n => n.id === turnEntry.canonicalId) && !isNodeProtected(turnEntry.canonicalId, current)) {
-        idsToRemove.push(turnEntry.canonicalId);
-      }
-      const otherOutputs = current.nodes.filter(n => n.kind === 'artifact' && n.inputs.includes(stepId) && !idsToRemove.includes(n.id));
-      if (otherOutputs.length === 0 && current.nodes.some(n => n.id === stepId) && !isNodeProtected(stepId, current)) {
-        idsToRemove.push(stepId);
-      }
-    } else {
-      const target = current.nodes.find(n => n.id === nodeId);
-      if (!target) return;
-      if (isNodeProtected(nodeId, current)) {
-        setNotice('该节点已有执行记录，保留以追溯产物；可右键「重新生成」或创建备选方案。');
-        return;
-      }
-      if (target.kind === 'step') {
-        for (const child of current.nodes) {
-          if (child.kind === 'artifact' && !child.runId && child.inputs.length === 1 && child.inputs[0] === nodeId && !isNodeProtected(child.id, current)) {
-            idsToRemove.push(child.id);
-          }
-        }
-      }
-      idsToRemove.push(nodeId);
+    const targetId = turnEntry?.role === 'output' ? (turnEntry.canonicalId || turnEntry.stepId) : nodeId;
+    const pruneEmptyStep = turnEntry?.role === 'output';
+    const decision = evaluateExperimentNodeDeletion(current, targetId, { pruneEmptyStep });
+    if (!decision.deletable) {
+      setNotice(decision.reasonCode === 'has-dependents' ? `${decision.reason}；可右键「重新生成」或创建备选方案。` : decision.reason);
+      return;
     }
-    if (!idsToRemove.length) return;
-    const removed = await run(async () => {
-      let last: ExperimentGraph | undefined;
-      for (const id of idsToRemove) {
-        if (graphRef.current.nodes.some(n => n.id === id)) {
-          last = await saveOperation({ op: 'remove', id });
-        }
-      }
-      return last;
-    });
+    const removed = await mutate({ op: 'remove', id: targetId, ...(pruneEmptyStep ? { pruneEmptyStep: true } : {}) });
     if (removed) {
-      if (selectedId && idsToRemove.includes(selectedId)) {
+      const removedIds = new Set(decision.cascadeNodeIds);
+      if (selectedId && removedIds.has(selectedId)) {
         setSelectedId(undefined);
         setInspectorOpen(false);
       }
@@ -1232,16 +1193,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
               menuItems.push({ kind: 'divider', id: 'div-workflow' });
               menuItems.push({ kind: 'label', id: 'sec-workflow', text: '流程与方法' });
               menuItems.push({
-                kind: 'item', id: 'open-recipes', label: '添加制作路径（配方）', icon: <Workflow size={14} />, disabled: busy,
-                onSelect: () => setDrawer('recipes'),
-              });
-              menuItems.push({
                 kind: 'item', id: 'open-skill', label: '导入 GitHub Skill', icon: <Github size={14} />, disabled: busy,
                 onSelect: () => { setDrawer('skill'); setChoices([]); setSkillPath(''); },
-              });
-              menuItems.push({
-                kind: 'item', id: 'new-plan', label: '新建制作方案', icon: <GitBranch size={14} />, disabled: busy,
-                onSelect: () => void addPlan(),
               });
               menuItems.push({ kind: 'divider', id: 'div-view' });
             } else {
@@ -1311,14 +1264,12 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
               busy,
               hasVideoContext,
               models,
-              isNodeProtected,
             });
             const renderNodeMenuIcon = (icon: NodeMenuIconName): ReactNode => {
               switch (icon) {
                 case 'play': return <Play size={14} />;
                 case 'eye': return <Eye size={14} />;
                 case 'side-chat': return <MessagesSquare size={14} />;
-                case 'sliders': return <SlidersHorizontal size={14} />;
                 case 'layout-grid': return <LayoutGrid size={14} />;
                 case 'rotate-ccw': return <RotateCcw size={14} />;
                 case 'image': return <Image size={14} />;
@@ -1344,13 +1295,6 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
                   if (target) openSideChatForNode(target);
                   break;
                 }
-                case 'open-inspector':
-                  setSelectedId(action.nodeId);
-                  if (action.turnInstanceId) setSelectedInstance(action.turnInstanceId);
-                  setInspectorOpen(true);
-                  setComposerOpen(false);
-                  setDrawer(null);
-                  break;
                 case 'bracket-to-turns':
                   initialTurnFit.current = false;
                   setCanvasMode('turns');
@@ -1421,7 +1365,6 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           );
         })()}
         {!bracketMode && selected && composerOpen && !inspectorOpen && !drawer && <ExperimentCanvasComposer projectId={project.id} selected={selected} step={composerTarget} graph={graph} sources={sources} models={models} busy={busy || !!graph.runs?.some(run => run.stepId === composerTarget?.id && run.status === 'running')} dropped={droppedReference} mutate={mutate} onExecute={(id, updated) => requestStep(false, id, updated)} onDetails={() => { setInspectorOpen(true); setComposerOpen(false); }} onPreview={selected.url ? () => setPreview(selectedInstance || selected.id) : undefined} onPreviewReference={setPreview} onClose={() => setComposerOpen(false)} onNext={(id, kind) => void nextFrom(id, kind)} onUpload={uploadReference} onReplaceAsset={replaceAsset} onSelectArtifact={id => { selectNode(id); setSelectedInstance(''); }} onRepairQualityCheck={repairFromQualityCheck} onDirty={setMethodDirty} />}
-        {!bracketMode && selected && !composerOpen && !inspectorOpen && <button type="button" className="lab-open-composer" onClick={() => setComposerOpen(true)}><Sparkles size={14} />打开创作面板</button>}
       </div>
       {selected && inspectorOpen && <aside className="lab-inspector" aria-label="节点详情">
         <header><span>{experimentKindLabels[selected.kind]}</span><button type="button" className="lab-icon-button" onClick={() => { setInspectorOpen(false); setComposerOpen(true); }}>回到创作</button><button type="button" className="lab-icon-button" onClick={() => setInspectorOpen(false)} aria-label="关闭节点详情"><X size={17} /></button></header>
@@ -1472,7 +1415,10 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           {selected.kind !== 'compare' && selected.kind !== 'skill' && !!selected.content && !selected.sourceId && selected.status !== 'completed' && <button type="button" disabled={busy || dirty} onClick={() => void mutate({ op: 'patch', id: selected.id, changes: { status: 'completed' } })}><CheckCheck size={14} />确认这份文本输入 / 结果</button>}
           {selected.kind === 'step' && <section className="lab-step-results"><div className="lab-section-title"><h3>执行记录与独立产物</h3><button type="button" onClick={() => setDrawer('methods')}>比较方法<ArrowRight size={13} /></button></div>{(graph.runs || []).filter(run => run.stepId === selected.id).slice().reverse().map(run => <div className="lab-run-row" key={run.id}><div><strong>{run.method.title}</strong><span className={`lab-status lab-status-${run.status}`}>{experimentStatusLabels[run.status]}</span></div><small>{new Date(run.startedAt).toLocaleString('zh-CN')}</small>{run.artifactIds.map(id => { const output = graph.nodes.find(node => node.id === id); return output && <button type="button" key={id} onClick={() => selectNode(id)}>{output.url && output.mediaType === 'image' && <img src={output.url} alt="" />}<span>{output.title}</span><ArrowRight size={12} /></button>; })}{run.error && <p className="lab-help">{run.error}</p>}</div>)}{!graph.runs?.some(run => run.stepId === selected.id) && <p className="lab-help">每次执行都会保存当时的方法与参考图，产物单独成节点。</p>}</section>}
           {selected.kind === 'step' && <div className="lab-step-actions"><button type="button" disabled={busy || dirty || methodDirty} onClick={() => void branchPlan()}><GitBranch size={14} />创建整套备选方案</button><button type="button" disabled={busy || dirty || methodDirty} onClick={() => { setSkillPath(''); setChoices([]); setDrawer('skill'); }}><Github size={14} />为此步骤连接 Skill</button></div>}
-          <button type="button" className="lab-remove" disabled={busy || !!selected.runId || graph.runs?.some(run => run.stepId === selected.id || run.method.inputs.includes(selected.id))} title={selected.runId || graph.runs?.some(run => run.stepId === selected.id || run.method.inputs.includes(selected.id)) ? '保留有执行记录的节点以追溯产物' : undefined} onClick={async () => { const updated = await mutate({ op: 'remove', id: selected.id }); if (updated) setSelectedId(undefined); }}><Trash2 size={13} />移除此节点</button>
+          {(() => {
+            const inspectorDelete = evaluateExperimentNodeDeletion(graph, selected.id);
+            return <button type="button" className="lab-remove" disabled={busy || !inspectorDelete.deletable} title={!inspectorDelete.deletable ? inspectorDelete.reason : undefined} onClick={async () => { const updated = await mutate({ op: 'remove', id: selected.id }); if (updated) setSelectedId(undefined); }}><Trash2 size={13} />移除此节点</button>;
+          })()}
         </div>
         <footer className="lab-inspector-footer">节点 v{selected.revision} · {selected.id.slice(0, 12)}</footer>
       </aside>}

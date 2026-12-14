@@ -16,6 +16,7 @@ export * from './router';
 
 export interface AgentInstructionsOptions {
   policy?: ExperimentPolicy;
+  isCodingTask?: boolean;
   includeReferenceVideo?: boolean;
   videoAnalysisOnly?: boolean;
   includeSkillAssets?: boolean;
@@ -24,6 +25,7 @@ export interface AgentInstructionsOptions {
 export interface AgentInstructionProfile {
   developerInstructions: string;
   instructionsVersion: string;
+  openUiTier: OpenUiManualTier;
 }
 
 const profiles = new Map<string, AgentInstructionProfile>();
@@ -46,6 +48,7 @@ export function agentInstructionsFor(
       ? (!!options?.includeReferenceVideo || nativeReference)
       : false;
   const videoAnalysisOnly = includeReferenceVideo ? !!options?.videoAnalysisOnly : false;
+  const isCodingTask = effectiveMode === 'workspace' && !!options?.isCodingTask && !includeReferenceVideo;
   const includeSkillAssets = official || effectiveMode === 'creative' || !!options?.includeSkillAssets;
   const includeVideoSkills = !official && includeReferenceVideo && !videoAnalysisOnly;
   const skillIndex = includeVideoSkills ? videoSkillRoutingIndex() : '';
@@ -54,7 +57,7 @@ export function agentInstructionsFor(
     ? (options.policy.enabled ? `${options.policy.level}:${options.policy.decision}` : 'fast')
     : 'all';
 
-  const openUiTier: OpenUiManualTier = presentation === 'html'
+  const openUiTier: OpenUiManualTier = isCodingTask || presentation === 'html' || presentation === 'text'
     ? 'none'
     : presentation === 'openui'
       ? 'full'
@@ -64,8 +67,9 @@ export function agentInstructionsFor(
 
   const key = [
     effectiveMode,
+    isCodingTask ? 'coding' : 'general',
     adaptation,
-    presentation,
+    isCodingTask ? 'codelab' : presentation,
     official,
     nativeReference,
     policyKey,
@@ -123,10 +127,15 @@ export function agentInstructionsFor(
 
   parts.push(...adaptationNotes(adaptation, effectiveMode));
 
-  const openUiManual = buildOpenUiManual(presentation, openUiTier);
-  if (openUiManual) parts.push(openUiManual);
-
-  parts.push(presentationInstructions[presentation]);
+  if (isCodingTask) {
+    parts.push(
+      'Coding & interactive web deliverable rule: The Intelligent UI (A2UI) presentation toggle applies ONLY to non-coding Q&A/analysis tasks and does NOT govern coding tasks. Always follow the Experiment Proposal + Code Lab (publish_coding_preview) workflow regardless of whether Intelligent UI is enabled or disabled—never suppress Code Lab HTML previews when Intelligent UI is off, and never dump raw html or openui fenced blocks in chat to bypass Code Lab. Provide clear Markdown explanation/comparison in chat and publish actual code previews strictly via publish_coding_preview.',
+    );
+  } else {
+    const openUiManual = buildOpenUiManual(presentation, openUiTier);
+    if (openUiManual) parts.push(openUiManual);
+    parts.push(presentationInstructions[presentation]);
+  }
 
   if (includeReferenceVideo) {
     parts.push('A saved reference scene table is already rendered by the workspace. For that artifact, give a short chat summary and point to the saved table in every presentation mode.');
@@ -134,7 +143,7 @@ export function agentInstructionsFor(
 
   const developerInstructions = parts.join('\n\n');
   const instructionsVersion = createHash('sha256').update(developerInstructions).digest('hex').slice(0, 16);
-  const profile = { developerInstructions, instructionsVersion };
+  const profile = { developerInstructions, instructionsVersion, openUiTier };
   profiles.set(key, profile);
   return profile;
 }

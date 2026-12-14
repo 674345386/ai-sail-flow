@@ -1,11 +1,13 @@
 import { intelligentUIResponse } from './intelligent-ui';
+import type { AgentPresentation } from './agent-presentation';
 
 export type AgentAnswerPanel = { format: 'openui' | 'html'; source: string; complete: boolean };
 export type AgentAnswer = { conversation: string; panels: AgentAnswerPanel[] };
 
 // Recognise renderable fences without inspecting fences nested inside other
 // code blocks. Incomplete HTML is collected but never executed by the view.
-export function parseAgentAnswer(text: string): AgentAnswer {
+export function parseAgentAnswer(text: string, presentation?: AgentPresentation): AgentAnswer {
+  if (presentation === 'text') return { conversation: text, panels: [] };
   const panels: AgentAnswerPanel[] = [];
   const prose: string[] = [];
   const opening = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?\n/gm;

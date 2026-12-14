@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, ExternalLink, GitBranch, History, LoaderCircle, Play, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ExternalLink, GitBranch, History, LoaderCircle, Play, RefreshCw, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { AgentMessageAction } from '../shared/agent-message';
 import type { ExperimentGraph, ExperimentOperation } from '../shared/experiment';
 import { activeExperimentProposal, defaultExperimentPolicy, experimentLevel, experimentLevels, experimentRoutePrompt, normalizeExperimentPolicy, routeReadinessLabels, type AgentTurnAction, type ExperimentPolicy, type ExperimentProposal, type ExperimentRoute } from '../shared/experiment-planning';
@@ -78,26 +78,44 @@ function RouteCard({ route, proposal, selected, focused, busy, limitReached, onT
   </article>;
 }
 
-export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onExecuteAction, onExecution, focusProposalId, focusRouteId, embedded }: {
+type ExperimentRoutesProps = {
   graph: ExperimentGraph; busy: boolean; mutate: Mutate; onDraft: (text: string) => void;
   onExecute?: (text: string) => void; onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void; onExecution: () => void;
   focusProposalId?: string; focusRouteId?: string; embedded?: boolean;
-}) {
-  const boardRef = useRef<HTMLDivElement>(null);
+};
+
+export function ExperimentRoutes(props: ExperimentRoutesProps) {
+  const { graph, focusProposalId } = props;
   const proposal = (focusProposalId ? graph.proposals?.find(item => item.id === focusProposalId) : undefined) || activeExperimentProposal(graph);
-  const [selected, setSelected] = useState<string[]>(proposal?.selectedRouteIds || []);
+  if (proposal) return <ExperimentRouteBoard {...props} proposal={proposal} />;
+
+  const { enabled } = normalizeExperimentPolicy(graph.policy);
+  return <div className="lab-routes-empty">
+    <GitBranch size={30} strokeWidth={1.4} aria-hidden="true" />
+    <h2>{enabled ? '先拆解路线，再动手创作' : '方向明确，直接开始'}</h2>
+    <p>{enabled
+      ? '在左侧说出你的想法，或直接附上参考素材。Agent 会整理出不同方向的方案、预期效果与取舍，方便你单选或并行对比。'
+      : '在左侧输入需求或上传参考素材，Agent 会跳过路线对比，直接进入生成与执行。'}</p>
+    <span>{enabled
+      ? '例如：「给凌晨书店做两版海报，一版街头纪实，一版双色版画」'
+      : '如需先对比多套方案，可在右上角开启「科学探索」。'}</span>
+  </div>;
+}
+
+function ExperimentRouteBoard({ graph, busy, mutate, onDraft, onExecute, onExecuteAction, onExecution, proposal, focusRouteId, embedded }: ExperimentRoutesProps & { proposal: ExperimentProposal }) {
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<string[]>(proposal.selectedRouteIds);
   const [submitting, setSubmitting] = useState(false);
   const [promptExpanded, setPromptExpanded] = useState(false);
   const submittingRef = useRef(false);
-  const selectionKey = proposal?.selectedRouteIds.join(',');
-  useEffect(() => setSelected(proposal?.selectedRouteIds || []), [proposal?.id, selectionKey]);
-  useEffect(() => setPromptExpanded(false), [proposal?.id]);
+  const selectionKey = proposal.selectedRouteIds.join(',');
+  useEffect(() => setSelected(proposal.selectedRouteIds), [proposal.id, selectionKey]);
+  useEffect(() => setPromptExpanded(false), [proposal.id]);
   useEffect(() => {
     if (!focusRouteId || !boardRef.current) return;
     const target = boardRef.current.querySelector<HTMLElement>(`[data-route-id="${focusRouteId.replace(/"/g, '\\"')}"]`);
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [focusRouteId, proposal?.id]);
-  if (!proposal) return <div className="lab-routes-empty"><GitBranch size={30} strokeWidth={1.4} /><h2>让灵感，先做一次实验。</h2><p>在左侧描述想做的事，并添加参考素材。Agent 会按实验深度，提出适合这个目标的制作路线。</p><span>先看预期效果与所需条件，再决定从哪条路线开始。</span></div>;
+  }, [focusRouteId, proposal.id]);
   const completedRouteIds = new Set(
     proposal.routes
       .filter(route => {
@@ -161,7 +179,12 @@ export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onEx
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selected.length, locked]);
-  const explore = () => onDraft(`请基于这次目标继续探索路线（proposalId：${proposal.id}）。\n原始要求：${proposal.brief.originalPrompt}\n读取当前空间的实验设置，从目标与约束出发，补充与现有方案有实质差异的方法。优先复用当前空间 Skill 与成功案例，存在缺口再检索相关 GitHub Skill 或开源项目，记录真实来源、素材和环境条件。使用 propose-routes 保存完整的新提案，等待我选择，不提交生成。`);
+  const explore = () => {
+    const existingTitles = proposal.routes.map(route => route.title).join('、');
+    const prompt = `请为这次目标换一批更有差异化的路线方案（proposalId：${proposal.id}）。\n原始要求：${proposal.brief.originalPrompt}${existingTitles ? `\n当前已有方案（请避免重复相似方向）：${existingTitles}` : ''}\n读取当前空间的实验设置，从目标与约束出发，提出与现有方案在构图、风格或方法上有实质差异的新路线。优先复用当前空间 Skill 与成功案例，存在缺口再检索相关 GitHub Skill 或开源项目，记录真实来源、素材和环境条件。使用 propose-routes 保存完整的新提案，等待我选择，不提交生成。`;
+    if (onExecute) onExecute(prompt);
+    else onDraft(prompt);
+  };
   const primaryLabel = allSelectedCompleted
     ? '查看已完成成品'
     : onExecute || onExecuteAction
@@ -209,7 +232,7 @@ export function ExperimentRoutes({ graph, busy, mutate, onDraft, onExecute, onEx
         )}
       </div>
       <div className="lab-routes-brief-actions">
-        <button type="button" disabled={locked} onClick={explore}><GitBranch size={13} />继续探索</button>
+        <button type="button" className="lab-primary" disabled={locked} onClick={explore}><RefreshCw size={13} aria-hidden="true" /><span>换一批方案</span></button>
         {!embedded && selected.length > 0 && <button type="button" className="lab-primary" disabled={locked} onClick={() => void start()} title={`${primaryLabel}（⌘↵）`}>{submitting ? <LoaderCircle size={14} className="lab-spin" /> : allSelectedCompleted ? <ArrowRight size={14} /> : <Play size={14} />}<span>{primaryLabel}</span>{primaryHint && <span className="lab-btn-hint" aria-hidden="true">{primaryHint}</span>}</button>}
       </div>
       {(proposal.brief.assumptions.length > 0 || proposal.brief.constraints.length > 0) && <details><summary>当前理解与创作约束<ChevronDown size={12} /></summary>{proposal.brief.assumptions.length > 0 && <div><strong>当前理解</strong><ul>{proposal.brief.assumptions.map((value, index) => <li key={index}>{value}</li>)}</ul></div>}{proposal.brief.constraints.length > 0 && <div><strong>创作约束</strong><ul>{proposal.brief.constraints.map((value, index) => <li key={index}>{value}</li>)}</ul></div>}<button type="button" disabled={locked} onClick={() => onDraft(`我想调整这次路线提案的目标或约束（proposalId：${proposal.id}）。\n原始要求：${proposal.brief.originalPrompt}\n调整为：`)}>调整理解</button></details>}

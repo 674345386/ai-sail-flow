@@ -45,6 +45,7 @@ export const BUILTIN_ROUTE_TOOLS = [
   'inspect_artifact_quality',
   'compose_video',
   'ffmpeg_skill',
+  'publish_coding_preview',
   'programmatic',
   'agent',
   'manual',
@@ -56,6 +57,45 @@ export const routeStepSchema = z.object({
   tool: routeToolSchema, model: z.string().max(120).default(''), referenceIds: z.array(id).max(20).default([]),
   parameters: z.record(z.string().max(120), z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.null()])).default({}),
 });
+const VALID_SOURCE_KINDS = new Set(['agent', 'builtin-skill', 'space-skill', 'platform-skill', 'github-skill', 'repository', 'documentation']);
+export function normalizeProposeRoutesInput(raw: Record<string, unknown>): Record<string, unknown> {
+  if (raw.op !== 'propose-routes') return raw;
+  const briefRaw = (raw.brief && typeof raw.brief === 'object' ? { ...(raw.brief as Record<string, unknown>) } : {}) as Record<string, unknown>;
+  if (!briefRaw.goal && typeof raw.goal === 'string' && raw.goal.trim()) {
+    briefRaw.goal = raw.goal.trim();
+  }
+  const familiesRaw = Array.isArray(raw.families)
+    ? raw.families.map(item => {
+        if (!item || typeof item !== 'object') return item;
+        const f = { ...(item as Record<string, unknown>) };
+        if (!f.title && typeof f.name === 'string' && f.name.trim()) f.title = f.name.trim();
+        return f;
+      })
+    : raw.families;
+  const routesRaw = Array.isArray(raw.routes)
+    ? raw.routes.map(item => {
+        if (!item || typeof item !== 'object') return item;
+        const r = { ...(item as Record<string, unknown>) };
+        if (!r.familyId && typeof r.family === 'string' && r.family.trim()) r.familyId = r.family.trim();
+        if (Array.isArray(r.sources)) {
+          r.sources = r.sources.map(src => {
+            if (!src || typeof src !== 'object') return src;
+            const s = { ...(src as Record<string, unknown>) };
+            const rawKind = typeof s.kind === 'string' ? s.kind.trim().toLowerCase() : '';
+            if (!VALID_SOURCE_KINDS.has(rawKind)) {
+              if (/doc|mdn|spec|guide/i.test(rawKind)) s.kind = 'documentation';
+              else if (/repo|github/i.test(rawKind)) s.kind = 'repository';
+              else s.kind = 'agent';
+            }
+            if (!s.title && typeof s.name === 'string' && s.name.trim()) s.title = s.name.trim();
+            return s;
+          });
+        }
+        return r;
+      })
+    : raw.routes;
+  return { ...raw, brief: briefRaw, families: familiesRaw, routes: routesRaw };
+}
 export const experimentRouteSchema = z.object({
   id, familyId: id, title: text(120), description: text(2000), expectedOutcome: text(2000), tradeoff: z.string().max(2000).default(''),
   recommended: z.boolean().default(false), readiness: z.enum(['ready', 'needs-input', 'needs-setup', 'unverified', 'unavailable']),

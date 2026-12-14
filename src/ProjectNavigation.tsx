@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, Folder, FolderOpen, LoaderCircle, MessageSquare, Pencil, Pin, Plus, Search } from 'lucide-react';
-import type { ProjectSummary, WorkspaceProject } from '../shared/domain';
+import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, Folder, FolderOpen, LoaderCircle, MessageSquare, Pencil, Pin, Plus, Search, Trash2 } from 'lucide-react';
+import { defaultProjectId, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { agentActivityTime, type AgentActivities, type AgentActivity } from '../shared/agent-activity';
 
 const RECENT_LIMIT = 8;
@@ -268,9 +268,63 @@ function MorePopover({
   </div>;
 }
 
-export default function ProjectNavigation({ groups, creatives, currentId, currentParentId, busy, running, showArchived, onShowArchived, onNewProject, onRenameProject, onNewCreative, onSelect, onArchive, onSearch, collapsed = false, onExpand, agentActivities, unreadIds }: {
+function WorkspaceProjectActions({ group, busy, onRename, onDelete }: {
+  group: WorkspaceProject;
+  busy: boolean;
+  onRename: (group: WorkspaceProject) => void;
+  onDelete: (group: WorkspaceProject) => void;
+}) {
+  const menuId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = () => menuRef.current?.hidePopover();
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [open]);
+
+  const placeMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const menu = menuRef.current;
+    const row = event.currentTarget.parentElement;
+    if (!menu || !row) return;
+    const rect = row.getBoundingClientRect();
+    const edge = 8;
+    const width = Math.min(176, window.innerWidth - edge * 2);
+    const maxLeft = window.innerWidth - width - edge;
+    const fitsRight = rect.right + 6 <= maxLeft;
+    const left = fitsRight ? rect.right + 6 : Math.min(maxLeft, rect.right - width);
+    const top = fitsRight ? rect.top : rect.bottom + 4;
+    menu.style.width = `${width}px`;
+    menu.style.left = `${Math.max(edge, left)}px`;
+    menu.style.top = `${Math.max(edge, Math.min(top, window.innerHeight - 84))}px`;
+  };
+
+  const choose = (action: (group: WorkspaceProject) => void) => {
+    menuRef.current?.hidePopover();
+    action(group);
+  };
+
+  return <>
+    <button type="button" className="project-tree-action" title="工作空间操作" aria-label={`工作空间操作：${group.title}`} aria-expanded={open} popoverTarget={menuId} disabled={busy} onClick={placeMenu}>
+      <Ellipsis size={14} strokeWidth={1.7} aria-hidden="true" />
+    </button>
+    <div id={menuId} ref={menuRef} className="workspace-project-menu" popover="auto" role="group" aria-label={`${group.title}的操作`} onToggle={event => setOpen(event.newState === 'open')}>
+      <button type="button" disabled={busy} autoFocus onClick={() => choose(onRename)}><Pencil size={14} aria-hidden="true" />重命名</button>
+      {group.id !== defaultProjectId && <button type="button" className="workspace-project-menu-delete" disabled={busy} onClick={() => choose(onDelete)}><Trash2 size={14} aria-hidden="true" />删除工作空间</button>}
+    </div>
+  </>;
+}
+
+export default function ProjectNavigation({ groups, creatives, currentId, currentParentId, busy, running, showArchived, onShowArchived, onNewProject, onRenameProject, onDeleteProject, onNewCreative, onSelect, onArchive, onSearch, collapsed = false, onExpand, agentActivities, unreadIds }: {
   groups: WorkspaceProject[]; creatives: ProjectSummary[]; currentId: string; currentParentId?: string; busy: boolean; running: boolean; showArchived: boolean;
   onShowArchived: (value: boolean) => void; onNewProject: () => void; onRenameProject: (group: WorkspaceProject) => void;
+  onDeleteProject: (group: WorkspaceProject) => void;
   onNewCreative: (parentId: string) => void; onSelect: (id: string) => void; onArchive: (id: string, archived: boolean) => void;
   collapsed?: boolean; onExpand?: () => void;
   onSearch: () => void;
@@ -355,7 +409,7 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
             <span className="project-tree-indicator"><WorkspaceFolderIcon open={open} current={isCurrentProject} /></span>
             <span>{group.title}</span>
           </button>
-          <SidebarTooltipButton className="project-tree-action" label="重命名工作空间" ariaLabel={`重命名工作空间：${group.title}`} disabled={busy} onClick={event => { event.stopPropagation(); onRenameProject(group); }}><Pencil size={13} strokeWidth={1.6} aria-hidden="true" /></SidebarTooltipButton>
+          <WorkspaceProjectActions group={group} busy={busy} onRename={onRenameProject} onDelete={onDeleteProject} />
           <SidebarTooltipButton className="project-tree-action project-tree-new-creative" label="新建会话" ariaLabel={`在${group.title}下新建会话`} disabled={busy} onClick={event => { event.stopPropagation(); onNewCreative(group.id); }}><Plus size={14} strokeWidth={1.85} aria-hidden="true" /></SidebarTooltipButton>
         </div>
         {open && <div className="project-tree-children">

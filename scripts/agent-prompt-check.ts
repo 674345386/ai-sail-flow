@@ -11,9 +11,9 @@ import {
   resolveInstructionRoute,
 } from '../server/creative-agent-instructions';
 
-assert.equal(DEFAULT_AGENT_ADAPTATION, 1, 'default adaptation should be 1 (轻适配)');
+assert.equal(DEFAULT_AGENT_ADAPTATION, 3, 'default adaptation should be 3 (创作优先)');
 
-// 1. All 12 (adaptation x presentation) combinations produce unique versions & uphold contract assertions.
+// 1. Adaptation and presentation combinations produce distinct instruction versions.
 const versions = new Set<string>();
 for (const adaptation of AGENT_ADAPTATIONS) {
   for (const presentation of AGENT_PRESENTATIONS) {
@@ -23,11 +23,11 @@ for (const adaptation of AGENT_ADAPTATIONS) {
       assert(!profile.developerInstructions.includes('Keep conversational replies concise'));
       assert(!profile.developerInstructions.includes('Match the depth'));
     }
-    assert.equal(profile.developerInstructions.includes('<ui_component_manual>'), presentation.value !== 'html');
+    assert.equal(profile.developerInstructions.includes('<ui_component_manual>'), presentation.value === 'auto' || presentation.value === 'openui');
     assert(profile.developerInstructions.includes('Only submit video generation when the user explicitly requests'));
   }
 }
-assert.equal(versions.size, AGENT_ADAPTATIONS.length * AGENT_PRESENTATIONS.length, 'all 12 combinations must be distinct');
+assert.equal(versions.size, AGENT_ADAPTATIONS.length * AGENT_PRESENTATIONS.length, 'all combinations must be distinct');
 
 const qaVersions = new Set(AGENT_ADAPTATIONS.map(a => agentInstructionsFor(a.value, 'auto', false, false, 'qa').instructionsVersion));
 assert.equal(qaVersions.size, AGENT_ADAPTATIONS.length, 'all 4 adaptations must be distinct in qa mode');
@@ -217,6 +217,33 @@ if (fs.existsSync(sessionsDir)) {
   }
   corpusSummary = `${totalTurns} turns / ${files.length} sessions -> ${JSON.stringify(counts)}`;
 }
+
+// 5b. Coding task routing & Intelligent UI (A2UI) decoupling regression assertions.
+const codingPrompts = [
+  '弄一个个人网站落地页，科学研究风格，表达我的个人科研思想是第一性原理、深度和广度遍历的思想，得出设计开发这个个人网站的指导prompt，再进行开发',
+  '弄一个个人网站落地页',
+  '帮我搭建一个个人主页官网',
+  '开发一个 SaaS landing page',
+  '构建一个交互式数据大屏',
+];
+for (const query of codingPrompts) {
+  const r = resolveInstructionRoute({ prompt: query });
+  assert.equal(r.mode, 'workspace', `coding request must route to workspace: ${query}`);
+  assert.equal(r.isCodingTask, true, `coding request must set isCodingTask=true: ${query}`);
+  assert.equal(r.includeReferenceVideo, false);
+}
+for (const query of ['我要生成几张图片，帮我出几个prompt', '我要做个个人网站，先帮我出几个文案思路']) {
+  const r = resolveInstructionRoute({ prompt: query });
+  assert.equal(r.mode, 'qa', `advisory-only request must stay in qa: ${query}`);
+  assert.equal(r.isCodingTask, false);
+}
+const codingAuto = agentInstructionsFor(3, 'auto', false, false, 'workspace', { policy: l1Policy, isCodingTask: true });
+const codingText = agentInstructionsFor(3, 'text', false, false, 'workspace', { policy: l1Policy, isCodingTask: true });
+assert.equal(codingAuto.instructionsVersion, codingText.instructionsVersion, 'Intelligent UI toggle must not alter coding instructions');
+assert.equal(codingAuto.openUiTier, 'none', 'coding tasks must not load OpenUI manual');
+assert(!codingAuto.developerInstructions.includes('<ui_component_manual>'));
+assert(!codingText.developerInstructions.includes('Do not generate Open Intelligent UI or HTML previews'));
+assert(codingText.developerInstructions.includes('publish_coding_preview'));
 
 // 6. Print measured sizes.
 const rows = [

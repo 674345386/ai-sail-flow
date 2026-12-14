@@ -144,7 +144,7 @@ export function collectAgentArtifacts(project: Project, messages: AgentMessage[]
     createdAt: project.videoProductionPlan.updatedAt, productionPlan: project.videoProductionPlan, origin: 'output', status: 'completed' });
   for (const message of messages) {
     if (message.role !== 'assistant') continue;
-    parseAgentAnswer(message.text).panels.forEach((panel, index) => {
+    parseAgentAnswer(message.text, message.presentation).panels.forEach((panel, index) => {
       const title = panel.format === 'html' ? htmlPageTitle(panel.source)
         : intelligentUIConversationText(panel.source).split('\n').find(line => line.trim())?.replace(/^\*\*|\*\*$/g, '') || '交互界面';
       artifacts.push({ id: agentPanelId(message.id, index), kind: 'ui', origin: 'interface', title, ...panel, createdAt: message.createdAt, status: panel.complete ? 'completed' : 'running' });

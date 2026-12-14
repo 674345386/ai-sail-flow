@@ -272,6 +272,7 @@ export type StoryboardGrid = {
   included?: boolean;
 };
 export const defaultWorkspace = { id: 'default', title: '我的工作空间' } as const;
+export const defaultProjectId = '00000000-0000-4000-8000-000000000001';
 export type WorkspaceProject = { id: string; workspaceId: string; title: string; createdAt: string; updatedAt: string; revision: number };
 export type AgentImage = {
   id: string; prompt: string; aspectRatio?: string; size?: string;
@@ -305,7 +306,7 @@ export type Project = {
   remix?: RemixWorkflow;
   agentImages?: AgentImage[];
 };
-export type ProjectSummary = Pick<Project, 'id' | 'title' | 'parentProjectId' | 'createdAt' | 'updatedAt' | 'isDemo' | 'archivedAt'> & { stage: number; inProgressCount?: number };
+export type ProjectSummary = Pick<Project, 'id' | 'title' | 'parentProjectId' | 'createdAt' | 'updatedAt' | 'isDemo' | 'archivedAt'> & { stage: number; inProgressCount?: number; emptySession?: boolean };
 export const emptyProduct: Product = { name: '', category: '家居生活', facts: '', audience: '', price: '', currency: 'USD', offer: '', landingUrl: '' };
 export const defaultMarket: Market = { country: 'US', language: 'en-US', platform: 'tiktok', destination: 'website', cta: '', tone: 'natural', duration: 'original', people: 'preserve', keepStructure: true, subtitles: true, aspectRatio: '9:16' };
 export const defaultReplication: Replication = {
@@ -313,6 +314,16 @@ export const defaultReplication: Replication = {
   change: '按本项目的产品资料和参考图替换指定主体或物品；人物面孔与少量配色可按项目要求调整。',
   level: 'exact',
 };
+export function emptyProject(id: string, parentProjectId: string, title?: string): Project {
+  const now = new Date().toISOString();
+  return {
+    id, parentProjectId, title: title || '未命名创意', createdAt: now, updatedAt: now, revision: 0, isDemo: false,
+    product: { ...emptyProduct }, market: { ...defaultMarket }, replication: { ...defaultReplication }, assets: [], analysis: null, rewrite: null,
+    rewriteStale: false, generatedVideos: [], composedVideos: [], productionMode: 'veo-native', promptFlow: 'localized', ttsVoice: '', job: null, usage: { input: 0, output: 0 },
+    breakdownType: 'shot', storyboardGridSize: 3, storyboardGrids: [],
+  };
+}
+
 export function stageOf(project: Pick<Project, 'assets' | 'analysis' | 'rewrite' | 'rewriteStale'>) {
   return project.analysis ? 3 : project.assets.some(a => a.kind === 'video') ? 2 : 1;
 }

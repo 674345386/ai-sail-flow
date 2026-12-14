@@ -1,3 +1,5 @@
+import type { AgentPresentation } from './agent-presentation';
+
 export type AgentMessageImage = { id: string; name: string; url: string; filename?: string; mime?: string };
 export type AgentMessageVideo = AgentMessageImage & { thumbnail?: string };
 export type AgentMessageAudio = AgentMessageImage & { duration?: number; localPath?: string };
@@ -31,6 +33,7 @@ export type AgentMessage = {
   itemId?: string;
   role: 'user' | 'assistant' | 'event';
   text: string;
+  presentation?: AgentPresentation;
   action?: AgentMessageAction;
   phase?: 'commentary' | 'partial_answer' | 'final_answer';
   createdAt: string;

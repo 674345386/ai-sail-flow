@@ -11,7 +11,7 @@ export type ExperimentCanvasFlowNode = Node<{
   onOpenCompleted: (id: string) => void; onRetryStep?: () => void; onNextMenu: (id: string, point: { x: number; y: number }) => void;
   onPreview: (id: string) => void; onMediaSize: (id: string, width: number, height: number) => void;
   onResize: (id: string, width: number, ratio: number, position: { x: number; y: number }) => void;
-  role?: 'input' | 'output' | 'heading'; inputKind?: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame'; referenceId?: string; onSettings?: () => void;
+  role?: 'input' | 'output' | 'heading'; inputKind?: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame'; referenceId?: string;
   retryAttempt?: number; retryOfTurnIndex?: number;
 }, 'experiment'>;
 const kindIcons = { asset: Image, step: Workflow, skill: Github, artifact: Film, compare: GitBranch };
@@ -151,7 +151,11 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
   return <article className={`lab-node lab-node-${n.kind}${hasMedia ? ' has-media' : ''}${visual ? ' has-media-ratio' : ''}${isTextCard ? ' is-text-card' : ''}${isGeneratingPlaceholder ? ' is-generating-placeholder' : ''}${data.inputKind === 'upstream' ? ' is-upstream-input' : ''}${selected ? ' is-selected' : ''}${data.dimmed ? ' is-dimmed' : ''}${data.related ? ' is-related' : ''}`}
     data-status={displayStatus} data-canvas-node={id} style={{ '--lab-node-ratio': data.ratio } as CSSProperties} aria-label={`${data.role === 'input' ? (data.inputKind === 'reference' ? `${refLabel}输入` : '上游输入') : data.role === 'output' ? '本轮输出' : experimentKindLabels[n.kind]}：${n.title}，${data.presentation.label}`}>
     <NodeResizer isVisible={!!selected && visual} keepAspectRatio minWidth={160} maxWidth={720} minHeight={40} maxHeight={7200} color="#c7dce9" onResizeEnd={(_, params) => data.onResize(n.id, params.width, data.ratio, { x: params.x, y: params.y })} />
-    <div className="lab-node-caption">{roleLabel && <span className={`lab-turn-role${data.inputKind === 'upstream' ? ' is-upstream' : ''}`}>{roleLabel}</span>}<Icon size={13} strokeWidth={1.6} /><h3 title={n.title}>{n.title}</h3>{data.onSettings && <button type="button" className="lab-turn-settings nodrag" onClick={event => { event.stopPropagation(); data.onSettings!(); }}>参数</button>}</div>
+    <div className="lab-node-caption">
+      {roleLabel && <span className={`lab-turn-role${data.inputKind === 'upstream' ? ' is-upstream' : ''}`}>{roleLabel}</span>}
+      <Icon size={13} strokeWidth={1.6} />
+      <h3 title={n.title}>{n.title}</h3>
+    </div>
     {data.role !== 'input' && <Handle type="target" position={Position.Left} className="lab-node-port" aria-label="上游输入连接点" title="拖动连接上游输入"><Plus size={12} strokeWidth={1.7} /></Handle>}
     <div className="lab-node-surface">
       {!isGeneratingPlaceholder && <div className="lab-node-badges">{data.retryAttempt ? <span className="lab-retry-badge" title={`本节点已原地重试 ${data.retryAttempt} 次（上限 2 次）`}><RotateCw size={10} strokeWidth={2} />原地重试 {data.retryAttempt}/2</span> : null}{n.assetRole && <span className="lab-asset-role" title={`Asset Bible · ${assetRoleLabels[n.assetRole]}`}><Bookmark size={10} />{assetRoleLabels[n.assetRole]}</span>}{n.qualityCheck && <span className={`lab-qc-badge is-${n.qualityCheck.status}`} title={`${n.qualityCheck.summary}${n.qualityCheck.suggestion ? ` · 建议：${n.qualityCheck.suggestion}` : ''}`}>{n.qualityCheck.status === 'pass' ? <ShieldCheck size={11} /> : n.qualityCheck.status === 'warn' ? <AlertTriangle size={11} /> : <XCircle size={11} />}质检 {Math.round(n.qualityCheck.score)}</span>}{data.adopted && <span className="lab-adopted"><Check size={11} />已采用</span>}<span className={`lab-status lab-status-${displayStatus}`} title={data.presentation.hint}>{n.status === 'running' ? <LoaderCircle size={11} className="lab-spin" /> : n.status === 'completed' ? <Check size={11} /> : <span className="lab-node-state-dot" />}{data.presentation.label}</span></div>}

@@ -88,26 +88,9 @@ export function ProviderModelIcon({ modelId, provider, size = 16 }: { modelId: s
 export function GaugeMeterIcon({ size = 15, color = 'currentColor', className, ...props }: SVGProps<SVGSVGElement> & { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true" {...props}>
-      <path
-        d="M3.6 14.2A7.2 7.2 0 1 1 16.4 14.2"
-        stroke={color}
-        strokeWidth="1.65"
-        strokeLinecap="round"
-      />
-      <path
-        d="M4.6 14.8H15.4"
-        stroke={color}
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        opacity="0.72"
-      />
-      <path
-        d="M10 12.4L13.5 8.1"
-        stroke={color}
-        strokeWidth="1.75"
-        strokeLinecap="round"
-      />
-      <circle cx="10" cy="12.6" r="1.35" fill={color} />
+      <circle cx="10" cy="10" r="7.6" stroke={color} strokeWidth="1.65" />
+      <path d="M10 10.8L13.5 6.8" stroke={color} strokeWidth="1.75" strokeLinecap="round" />
+      <circle cx="10" cy="10.8" r="1.35" fill={color} />
     </svg>
   );
 }

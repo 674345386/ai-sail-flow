@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, ImagePlus, LoaderCircle, Maximize2, MoreHorizontal, Plus, RefreshCw, Save, Search, Sparkles, Star, Upload, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, LoaderCircle, Maximize2, MoreHorizontal, Plus, RefreshCw, Save, Search, Sparkles, Star, Upload, X, XCircle } from 'lucide-react';
 import { activeExperimentMethod, experimentMethodInput, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { diagnoseFailureReason, MAX_IN_PLACE_RETRIES } from '../shared/failure-diagnostics';
 import { imageRequestSize } from '../shared/image-generation-options';
@@ -337,7 +337,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
       ? `基于 v${currentVersionNumber} 修改 · 保留原图`
       : dirty
         ? '已修改'
-        : savedHint || (isArtifactOrigin ? `v${currentVersionNumber} 配方` : '就绪');
+        : savedHint;
 
   return <div className={`lab-floating-composer${collapsed ? ' is-collapsed' : ''}${isSourceCard ? ' is-source-card' : ''}${dragOver ? ' is-drag-over' : ''}`} ref={panel} data-composer-step={step?.id} role="region" aria-label={isSourceCard ? '素材快捷面板' : '画布创作面板'}
     style={offset ? { left: offset.left, top: offset.top, right: 'auto', bottom: 'auto' } : undefined}
@@ -347,8 +347,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
     onDrop={event => { event.preventDefault(); event.stopPropagation(); setDragOver(false); const nodeId = event.dataTransfer.getData(CANVAS_REFERENCE_MIME); if (nodeId) { const reference = canvasReference(graph, nodeId, availableSources); if (reference) addReference(reference.source, reference.node); else setError('只能引用已完成的图片。'); } else if (event.dataTransfer.files.length) void uploadFiles(event.dataTransfer.files); }}>
     <header onPointerDown={moveStart} onPointerMove={movePanel} onPointerUp={finishMove} onPointerCancel={finishMove} onLostPointerCapture={() => { drag.current = null; }}>
       <GripHorizontal size={15} /><strong>{step ? step.title : selected.title}</strong>
-      <span className={`lab-composer-save-state${isSourceCard ? ` is-status-${selected.status}` : dirty && isArtifactOrigin ? ' is-branching' : ''}`}>{headerStatusText}</span>
-      {!isSourceCard && <button type="button" title="节点详情与执行记录" aria-label="节点详情与执行记录" onClick={onDetails}><MoreHorizontal size={17} /></button>}
+      {headerStatusText && <span className={`lab-composer-save-state${isSourceCard ? ` is-status-${selected.status}` : dirty && isArtifactOrigin ? ' is-branching' : ''}`}>{headerStatusText}</span>}
       <button type="button" title={collapsed ? '展开面板' : '收起面板'} aria-label={collapsed ? '展开面板' : '收起面板'} onClick={() => setCollapsed(value => !value)}>{collapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
       <button type="button" title="关闭面板" aria-label="关闭面板" onClick={onClose}><X size={15} /></button>
     </header>
@@ -403,7 +402,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         </div>
       )}
 
-      <div className="lab-composer-reference-toolbar"><button type="button" disabled={uploading} onClick={() => { setPicker(value => !value); setQuery(''); }}><ImagePlus size={13} />引用素材<span>@</span></button>{onUpload && <button type="button" disabled={uploading} onClick={() => file.current?.click()}>{uploading ? <LoaderCircle size={13} className="lab-spin" /> : <Upload size={13} />}{uploading ? '上传中…' : '上传图片'}</button>}<small>支持上传、粘贴或拖入图片，输入 @ 引用</small></div>
+      <small className="lab-composer-reference-hint">支持上传、粘贴或拖入图片，输入 @ 引用</small>
       {!!draft.referenceIds.length && <div className="lab-composer-references" aria-label="本次生成的输入参考素材">
         {draft.referenceIds.map((id, index) => {
           const source = availableSources.find(item => item.id === id);

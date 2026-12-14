@@ -125,19 +125,97 @@ export async function publishCodingPreview(
     orca.codingRuns = [...orca.codingRuns.slice(-23), artifact];
   }
 
-  if (input.stepId && judge && state.experiment) {
-    const target = state.experiment.nodes.find(n => n.id === input.stepId || n.inputs.includes(input.stepId!));
-    if (target) {
-      target.qualityCheck = {
-        status: judge.status,
-        score: judge.score,
-        summary: judge.summary,
-        issues: judge.checks.filter(c => c.status !== 'pass').map(c => `${c.name}: ${c.summary}`),
-        suggestion: judge.status === 'fail' ? '请根据客观裁判的语法/运行时诊断修复代码后重新发布预览。' : '',
-        checkedAt: judge.checkedAt,
-        frameUrls: [],
-      };
+  const validRunIds = new Set(orca.codingRuns.map(item => item.runId));
+  const currentCompare = (orca.activeCompareRunIds || []).filter(id => validRunIds.has(id));
+  if (!currentCompare.includes(runId)) {
+    orca.activeCompareRunIds = [...currentCompare, runId].slice(-4);
+  } else {
+    orca.activeCompareRunIds = currentCompare;
+  }
+
+  if (input.stepId && state.experiment) {
+    const graph = state.experiment;
+    const stepNode = graph.nodes.find(n => n.id === input.stepId && n.kind === 'step');
+    const artifactNodes = graph.nodes.filter(n => n.kind === 'artifact' && n.inputs.includes(input.stepId!));
+    const qualityCheck = judge ? {
+      status: judge.status,
+      score: judge.score,
+      summary: judge.summary,
+      issues: judge.checks.filter(c => c.status !== 'pass').map(c => `${c.name}: ${c.summary}`),
+      suggestion: judge.status === 'fail' ? '请根据客观裁判的语法/运行时诊断修复代码后重新发布预览。' : '',
+      checkedAt: judge.checkedAt,
+      frameUrls: [],
+    } : undefined;
+    const runPassed = !judge || judge.status !== 'fail';
+    const nextStatus = runPassed ? 'completed' as const : 'failed' as const;
+    const failureText = runPassed ? undefined : (judge?.summary || 'Objective Judge 校验未通过');
+
+    if (stepNode) {
+      stepNode.status = nextStatus;
+      stepNode.runId = runId;
+      stepNode.error = failureText;
+      if (qualityCheck) stepNode.qualityCheck = qualityCheck;
+      stepNode.revision = (stepNode.revision || 0) + 1;
     }
+
+    const artifactSummary = [
+      input.title,
+      input.approach,
+      judge ? `Objective Judge: ${judge.score}/100 (${judge.status}) · ${judge.summary}` : '',
+      `Code Lab Run: ${isolated.relativeRunPath}/${artifact.entryPath}`,
+    ].filter(Boolean).join('\n');
+
+    for (const artNode of artifactNodes) {
+      artNode.status = nextStatus;
+      artNode.runId = runId;
+      artNode.mediaType = 'text';
+      artNode.content = artifactSummary;
+      artNode.error = failureText;
+      if (qualityCheck) artNode.qualityCheck = qualityCheck;
+      artNode.revision = (artNode.revision || 0) + 1;
+    }
+
+    if (stepNode) {
+      const plan = graph.plans?.find(pl => pl.id === stepNode.planId);
+      const activeMethod = stepNode.methods?.find(m => m.id === stepNode.activeMethodId) || stepNode.methods?.[0] || {
+        id: `method-${runId}`,
+        title: input.title.slice(0, 120),
+        description: input.approach || '',
+        prompt: stepNode.prompt || '',
+        inputs: stepNode.inputs || [],
+        referenceIds: [],
+        model,
+        harness: harness.slice(0, 60),
+        parameters: { tool: 'publish_coding_preview' },
+      };
+      const runs = graph.runs || [];
+      const existingRunIdx = runs.findIndex(r => r.id === runId || (r.stepId === stepNode.id && r.workspaceRelPath === isolated.relativeRunPath));
+      const runRecord = {
+        id: runId,
+        stepId: stepNode.id,
+        planId: stepNode.planId || '',
+        method: activeMethod,
+        inputRevisions: { ...(stepNode.inputRevisions || {}) },
+        artifactIds: artifactNodes.map(a => a.id),
+        status: nextStatus,
+        startedAt: artifact.createdAt,
+        finishedAt: now,
+        error: failureText,
+        harness: harness.slice(0, 60),
+        workspaceRelPath: isolated.relativeRunPath,
+        proposalId: plan?.proposalId,
+        routeId: plan?.routeId,
+      };
+      if (existingRunIdx >= 0) {
+        runs[existingRunIdx] = runRecord;
+      } else {
+        runs.push(runRecord);
+      }
+      graph.runs = runs;
+    }
+
+    graph.revision = (graph.revision || 0) + 1;
+    graph.updatedAt = now;
   }
 
   persist();
@@ -229,10 +307,31 @@ export async function adoptCodingRun(
   if (target.status !== 'completed') throw new Error('只能采纳已完成的编码实验产物。');
 
   const merged = await adoptRunWorkspace(projectId, runId);
+  const now = new Date().toISOString();
   for (const run of orca.codingRuns) {
     run.adopted = run.runId === runId;
   }
-  target.updatedAt = new Date().toISOString();
+  target.updatedAt = now;
+
+  if (target.stepId && state.experiment) {
+    const graph = state.experiment;
+    const stepNode = graph.nodes.find(n => n.id === target.stepId);
+    const artifactNode = graph.nodes.find(n => n.kind === 'artifact' && (n.runId === runId || n.inputs.includes(target.stepId!)));
+    const targetPlanId = stepNode?.planId || artifactNode?.planId;
+    if (targetPlanId && graph.plans?.length) {
+      for (const plan of graph.plans) {
+        if (plan.id === targetPlanId) {
+          plan.adopted = true;
+          if (artifactNode) plan.selectedArtifactId = artifactNode.id;
+        } else if (plan.adopted) {
+          plan.adopted = false;
+        }
+      }
+      graph.revision = (graph.revision || 0) + 1;
+      graph.updatedAt = now;
+    }
+  }
+
   persist();
   return { artifact: target, copiedFiles: merged.copiedFiles };
 }

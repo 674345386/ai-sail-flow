@@ -15,6 +15,7 @@ import { H3_MAX_SECONDS, H3_MIN_SECONDS, OMNI_FLASH_12, OMNI_FLASH_12_SECONDS, p
 import { ffmpegSkillInput } from '../shared/ffmpeg-skill';
 import { aiFocusPoints } from '../shared/focus';
 import { createSessionVerifier } from './session-verifier';
+import { createInviteGate } from './invite-gate';
 import { setShotMediaCacheHeaders } from './media-cache';
 import { GET as getIntelligentWiki } from './intelligent-ui/wiki';
 import { GET as getIntelligentImages } from './intelligent-ui/image-search';
@@ -24,7 +25,7 @@ import { isAgentAdaptation } from '../shared/agent-adaptation';
 import { isAgentPresentation } from '../shared/agent-presentation';
 import { MINIMAX_RESOLUTIONS, minimaxVideoRecoverable, videoFailureMessage, VIDEO_GENERATION_FAILED } from '../shared/minimax-video';
 import { applyExperimentOperation, emptyExperiment, experimentAgentContext, experimentOperation, ExperimentError } from '../shared/experiment';
-import { agentTurnActionSchema, assertExperimentRouteExecution, ExperimentPlanningError, normalizeExperimentPolicy } from '../shared/experiment-planning';
+import { agentTurnActionSchema, assertExperimentRouteExecution, ExperimentPlanningError, normalizeExperimentPolicy, normalizeProposeRoutesInput } from '../shared/experiment-planning';
 import { prepareExperimentProposal } from './experiment-planner';
 import { importExperimentSkillInput, bindExperimentInput, readGitHubSkill, attachExperimentSkill, bindExperimentSource, experimentSources, syncExperimentSources } from './experiment-workbench';
 import { skillSelectionSchema } from '../shared/skill-assets';
@@ -46,7 +47,7 @@ if (process.env.NODE_USE_ENV_PROXY === '1') {
   setProxy?.(process.env);
 }
 // Load storage after .env so an optional data-directory override takes effect.
-const { createProject, getProject, listProjects, listProjectIds, saveProject, subscribeProject, defaultProjectId, createWorkspaceProject, getWorkspaceProject, listWorkspaceProjects, saveWorkspaceProject } = await import('./store');
+const { createProject, getProject, listProjects, listProjectIds, saveProject, subscribeProject, defaultProjectId, createWorkspaceProject, deleteWorkspaceProject, getWorkspaceProject, listWorkspaceProjects, saveWorkspaceProject } = await import('./store');
 const { workspaceUploadDir, workspaceUploadPath, workspaceAccountId, withWorkspaceAccount, isWorkspaceAccountId, workspaceAccounts, accountWorkspacesEnabled } = await import('./workspace-storage');
 const { workspaceUploader } = await import('./workspace-upload');
 const { generateLlm, llmStatus } = await import('./llm');
@@ -62,7 +63,7 @@ const { ffmpegSkillAvailable, ffmpegSkillSource, renderFFmpegSkill } = await imp
 const { composeSelectedVideo, productionImages, productionSceneImage, productionScopeImages, saveVideoProductionPlan, startProductionVideo } = await import('./video-production');
 const { buildProductionStoryboard } = await import('./storyboard-grid');
 const { agentProvider, creativeAgentEnabled: agentEnabled } = await import('./agent-provider');
-const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentInputError, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, getAgentOrcaOverview, publishAgentCodingPreview, reportAgentCodingRuntimeErrors, rerunAgentCodingJudge, adoptAgentCodingRun, launchAgentOrcaBakeoff, proposeAgentOrcaRoutes, launchAgentOrcaPipeline, reviewAgentCodingRunWithLlm, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment, prewarmAgentClient } = await import('./creative-agent');
+const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, isEmptySession, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentInputError, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, getAgentOrcaOverview, publishAgentCodingPreview, reportAgentCodingRuntimeErrors, rerunAgentCodingJudge, adoptAgentCodingRun, launchAgentOrcaBakeoff, proposeAgentOrcaRoutes, launchAgentOrcaPipeline, reviewAgentCodingRunWithLlm, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment, prewarmAgentClient } = await import('./creative-agent');
 const { createSideChat, updateSideChat, deleteSideChat, sendSideChatMessage, interruptSideChat } = await import('./side-chat');
 const { programmaticEnabled, experimentWorkspace, publishExperimentFile, publishExperimentFileInput } = await import('./experiment-runtime');
 const { registerSkillInternalRoutes, registerSkillExperimentRoutes, registerSkillAssetRoutes, applyInitialSkills, prepareSkillSelections, verifySkillAsset } = await import('./skill-asset-routes');
@@ -298,7 +299,7 @@ function registerExperimentRoutes(prefix: string) {
     const p = writable(req), { expectedRevision, ...input } = req.body || {};
     const graph = getAgentState(p.id).experiment || emptyExperiment();
     if (expectedRevision !== undefined && expectedRevision !== graph.revision) throw new HttpError(409, '实验台已被 Agent 或其他窗口更新，请重新查看后再保存。');
-    let operation = experimentOperation.parse(input);
+    let operation = experimentOperation.parse(normalizeProposeRoutesInput(input));
     const internal = prefix.startsWith('/api/agent-internal/');
     if (internal && operation.op === 'policy') throw new HttpError(403, '实验设置由用户在空间中调整。');
     if (internal && operation.op === 'select-routes') {
@@ -399,6 +400,7 @@ app.post('/api/agent-internal/:id/canvas-components', (req, res) => {
 app.post('/api/agent-internal/:id/intelligent-ui', (req, res) => {
   const p = record(req);
   if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+  if (getAgentState(p.id).presentation === 'text') throw new HttpError(409, '当前创意已设置为仅文本，请在聊天中直接回答。');
   const { title, source } = z.object({ title: z.string().trim().min(1).max(100), source: z.string().min(1).max(120000) }).parse(req.body);
   res.json(showAgentIntelligentUI(p.id, title, source));
 });
@@ -776,7 +778,27 @@ app.get('/api/langfuse/dashboard', (_req, res) => {
   const allProjects = listProjects().filter(p => !officialJobFor(p.id)).map(p => getProject(p.id)).filter((p): p is Project => Boolean(p));
   res.json(buildLangfuseDevDashboard(allProjects, getAgentState));
 });
-app.get('/api/status', (_req, res) => res.json({ model: agentProvider.model, configured: agentEnabled, llm: llmStatus(), imageGeneration: imageGenerationStatus(), concurrency: generationConcurrencyConfig(), local: !publicAuthEnabled, maxVideoMB: 250, maxImageMB: 10, videoAnalysis: { provider: agentProvider.id, defaultModel: agentProvider.model, transport: 'agent-frames', enabled: agentEnabled }, minimaxVideoGeneration: minimaxVideoStatus(), keyframeStorage: keyframeStorageStatus(), videoGeneration: { provider: OMNI_FLASH_12, configured: omniConfigured(), resolution: '720p', durations: OMNI_FLASH_12_SECONDS } }));
+const landingEditorUsers = new Set((process.env.SOP_LANDING_EDITOR_USER_IDS || '').split(',').map(value => value.trim()).filter(Boolean));
+const inviteGate = createInviteGate({
+  dataDir: path.resolve(process.env.SOP_DATA_DIR || path.join(root, 'data')),
+  resolveAccountId: async (req) => {
+    if (!publicAuthEnabled) return false;
+    const bearer = bearerToken(req);
+    if (bearer) {
+      const id = await verifiedSessions.isAllowed(bearer);
+      if (id) return id;
+    }
+    for (const token of cookieTokens(req)) {
+      if (token === bearer) continue;
+      const id = await verifiedSessions.isAllowed(token);
+      if (id) return id;
+    }
+    return false;
+  },
+  isAdmin: (req, accountId) => (!publicAuthEnabled && loopbackAddress(req.socket.remoteAddress)) || (Boolean(accountId) && landingEditorUsers.has(String(accountId))),
+});
+inviteGate.registerRoutes(app);
+app.get('/api/status', (_req, res) => res.json({ model: agentProvider.model, effort: agentProvider.effort, configured: agentEnabled, llm: llmStatus(), imageGeneration: imageGenerationStatus(), concurrency: generationConcurrencyConfig(), local: !publicAuthEnabled, maxVideoMB: 250, maxImageMB: 10, inviteGate: { enabled: inviteGate.enabled }, videoAnalysis: { provider: agentProvider.id, defaultModel: agentProvider.model, transport: 'agent-frames', enabled: agentEnabled }, minimaxVideoGeneration: minimaxVideoStatus(), keyframeStorage: keyframeStorageStatus(), videoGeneration: { provider: OMNI_FLASH_12, configured: omniConfigured(), resolution: '720p', durations: OMNI_FLASH_12_SECONDS } }));
 app.post('/api/auth/session', async (req, res) => {
   if (!publicAuthEnabled) return res.sendStatus(204);
   const token = bearerToken(req);
@@ -798,23 +820,25 @@ app.delete('/api/auth/session', (req, res) => {
   res.sendStatus(204);
 });
 app.use('/api', async (req, res, next) => {
-  if (!publicAuthEnabled) return next();
+  if (!publicAuthEnabled) return inviteGate.middleware(req, res, next);
   try {
     const started = performance.now();
     const token = bearerToken(req);
     const accountId = await verifiedSessions.isAllowed(token);
     res.setHeader('Server-Timing', `auth;dur=${(performance.now() - started).toFixed(1)}`);
     if (!accountId) return res.status(401).json({ error: '请先登录，或重新登录后继续。' });
+    if (!inviteGate.isRequestAuthorized(req, accountId)) {
+      return res.status(403).json({ error: '需要有效邀请码才能访问工作台。', code: 'INVITE_REQUIRED' });
+    }
     refreshMediaSessionCookie(req, res, token);
     res.locals.skillOwnerId = accountId;
     return withWorkspaceAccount(accountId, next);
   } catch { return res.status(503).json({ error: '登录服务暂时不可用，请稍后重试。' }); }
 });
-const landingEditorUsers = new Set((process.env.SOP_LANDING_EDITOR_USER_IDS || '').split(',').map(value => value.trim()).filter(Boolean));
 registerLandingPageWriteRoutes(app, landingPageStore, (_req, res) => !publicAuthEnabled || landingEditorUsers.has(String(res.locals.skillOwnerId || '')));
 app.post('/api/llm/responses', async (req, res) => { res.json(await generateLlm(req.body)); });
 app.use('/media', async (req, res, next) => {
-  if (!publicAuthEnabled) return next();
+  if (!publicAuthEnabled) return inviteGate.middleware(req, res, next);
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     const started = performance.now();
@@ -831,6 +855,9 @@ app.use('/media', async (req, res, next) => {
     }
     res.setHeader('Server-Timing', `auth;dur=${(performance.now() - started).toFixed(1)}`);
     if (!accountId) return res.status(401).json({ error: '请先登录后查看此素材。' });
+    if (!inviteGate.isRequestAuthorized(req, accountId)) {
+      return res.status(403).json({ error: '需要有效邀请码才能查看此素材。', code: 'INVITE_REQUIRED' });
+    }
     return withWorkspaceAccount(accountId, next);
   } catch { return res.status(503).json({ error: '登录服务暂时不可用，请稍后重试。' }); }
 });
@@ -858,6 +885,10 @@ app.get('/api/projects/:id/agent/videos/:videoId/details', async (req, res, next
   catch (failure) { next(failure); }
 });
 registerExperimentRoutes('/api/projects/:id/agent');
+app.get('/api/agent/models', async (_req, res) => {
+  if (!agentEnabled) return res.status(503).json({ error: '创作 Agent 当前仅开放内部体验。' });
+  res.json(await listAgentModels());
+});
 app.get('/api/projects/:id/agent/models', async (req, res) => {
   res.json(await listAgentModels(String(req.params.id)));
 });
@@ -1246,15 +1277,27 @@ app.put('/api/workspace/projects/:id', (req, res) => {
   if (revision !== project.revision) throw new HttpError(409, '项目名称已更新，请刷新后再编辑。');
   res.json(saveWorkspaceProject({ ...project, title }));
 });
+app.delete('/api/workspace/projects/:id', (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const { revision } = z.object({ revision: z.number().int().nonnegative() }).parse(req.body);
+  if (id === defaultProjectId) throw new HttpError(409, '默认项目用于存放工作空间中的会话，无法删除。');
+  const project = getWorkspaceProject(id);
+  if (project && revision !== project.revision) throw new HttpError(409, '工作空间已更新，请重新打开后再删除。');
+  if (project) deleteWorkspaceProject(id);
+  res.sendStatus(204);
+});
+function sessionSummary(summary: ReturnType<typeof listProjects>[number]) {
+  return isEmptySession(getProject(summary.id)!) ? { ...summary, emptySession: true } : summary;
+}
 app.get('/api/workspace/projects/:id/creatives', (req, res) => {
   const id = String(req.params.id);
   if (!getWorkspaceProject(id)) throw new HttpError(404, '找不到这个项目。');
-  res.json(listProjects().filter(creative => creative.parentProjectId === id));
+  res.json(listProjects().filter(creative => creative.parentProjectId === id).map(sessionSummary));
 });
 // Existing production endpoints continue to address individual creatives.
 app.get('/api/projects', (_req, res) => {
   if (agentEnabled) prewarmAgentClient();
-  res.json(listProjects().filter(project => !officialJobFor(project.id)));
+  res.json(listProjects().filter(project => !officialJobFor(project.id)).map(sessionSummary));
 });
 app.get('/api/generation-tasks', (req, res) => res.json(generationTaskList(typeof req.query.q === 'string' ? req.query.q.slice(0, 500) : '')));
 app.get('/api/generation-tasks/:taskId', (req, res) => {
@@ -1273,8 +1316,8 @@ app.post('/api/generation-tasks/:taskId/recover', (req, res) => {
 });
 app.post('/api/projects', async (req, res) => {
   const { parentProjectId, title, skills } = z.object({ parentProjectId: z.uuid().default(defaultProjectId), title: z.string().trim().min(1).max(120).optional(), skills: z.array(skillSelectionSchema).max(8).default([]) }).parse(req.body || {});
-  if (!getWorkspaceProject(parentProjectId)) throw new HttpError(404, '所属项目不存在。');
   const preparedSkills = await prepareSkillSelections(skills, String(res.locals.skillOwnerId || 'local'));
+  if (!getWorkspaceProject(parentProjectId)) throw new HttpError(404, '所属项目不存在。');
   const created = createProject(parentProjectId, title);
   applyInitialSkills(created.id, preparedSkills, String(res.locals.skillOwnerId || 'local'), skillAgentAccess);
   for (const selection of preparedSkills) {

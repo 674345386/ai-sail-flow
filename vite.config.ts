@@ -39,6 +39,8 @@ function stripBundledLandingMedia(): Plugin {
   };
 }
 
+const includeComponentLibrary = process.env.SOP_SKIP_COMPONENT_LIBRARY !== 'true';
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), stripBundledLandingMedia()],
   resolve: {
@@ -50,6 +52,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    rolldownOptions: { input: { app: 'index.html', componentLibrary: 'component-library.html' } },
+    rolldownOptions: {
+      input: includeComponentLibrary
+        ? { app: 'index.html', componentLibrary: 'component-library.html' }
+        : { app: 'index.html' },
+    },
   },
 });

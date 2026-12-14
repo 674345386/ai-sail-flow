@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Code Lab 全链路治理与取证式里程碑修复架构图</title>
+  <style>
+    :root {
+      --bg-page: #ffffff;
+      --ink-primary: #1e293b;
+      --ink-secondary: #64748b;
+      --border-neutral: #cbd5e1;
+
+      --blue-strong: #1d4ed8;
+      --blue-accent: #2563eb;
+      --blue-border: #60a5fa;
+      --blue-dashed: #93c5fd;
+      --blue-soft: #eff6ff;
+      --blue-tint: #f8fbff;
+
+      --teal-bg: #ecfdf5;
+      --teal-border: #34d399;
+      --teal-title: #047857;
+      --teal-text: #065f46;
+
+      --amber-bg: #fffbeb;
+      --amber-border: #f59e0b;
+      --amber-title: #b45309;
+      --amber-text: #92400e;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 36px 28px;
+    }
+
+    .diagram {
+      width: 100%;
+      max-width: 1280px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ================= Tier 1: Top Outcome Bar ================= */
+    .tier-top {
+      background: #ffffff;
+      border: 1.5px solid var(--border-neutral);
+      border-radius: 14px;
+      padding: 20px 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .top-heading {
+      flex-shrink: 0;
+    }
+
+    .top-heading h1 {
+      font-size: 20px;
+      font-weight: 700;
+      color: #0f172a;
+      letter-spacing: 0.2px;
+      line-height: 1.35;
+    }
+
+    .top-heading p {
+      margin-top: 4px;
+      font-size: 13.5px;
+      color: var(--ink-secondary);
+      letter-spacing: 0.2px;
+    }
+
+    .top-chips {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .chip {
+      background: #ffffff;
+      border: 1.2px solid #cbd5e1;
+      border-radius: 9px;
+      padding: 10px 18px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #1e293b;
+      white-space: nowrap;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+
+    .kpi-pill {
+      flex-shrink: 0;
+      background: var(--blue-strong);
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 12px 26px;
+      font-size: 15.5px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(29, 78, 216, 0.22);
+    }
+
+    /* ================= Vertical Upward Connectors ================= */
+    .connector-row {
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .connector-row.dual {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+
+    .connector-cell {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100%;
+    }
+
+    .arrow-up {
+      position: relative;
+      width: 2px;
+      height: 22px;
+      background: var(--arrow-color, var(--blue-accent));
+      margin-top: 4px;
+    }
+
+    .arrow-up::before {
+      content: "";
+      position: absolute;
+      top: -6px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-left: 5.5px solid transparent;
+      border-right: 5.5px solid transparent;
+      border-bottom: 8px solid var(--arrow-color, var(--blue-accent));
+    }
+
+    /* ================= Tier 2: Dashed 5-Stage Pipeline ================= */
+    .tier-middle {
+      background: var(--blue-tint);
+      border: 1.8px dashed var(--blue-dashed);
+      border-radius: 14px;
+      padding: 20px 24px 24px;
+    }
+
+    .middle-header {
+      font-size: 17px;
+      font-weight: 700;
+      color: #1e3a8a;
+      margin-bottom: 18px;
+      letter-spacing: 0.2px;
+    }
+
+    .pipeline {
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .stage-card {
+      flex: 1;
+      min-width: 0;
+      background: #ffffff;
+      border: 1.6px solid var(--blue-border);
+      border-radius: 11px;
+      padding: 18px 14px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 7px;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.05);
+    }
+
+    .stage-card.active {
+      background: var(--blue-soft);
+      border: 2px solid var(--blue-accent);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
+    }
+
+    .stage-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: #1e293b;
+      line-height: 1.3;
+    }
+
+    .stage-card.active .stage-title {
+      color: var(--blue-strong);
+    }
+
+    .stage-sub {
+      font-size: 12.8px;
+      color: var(--ink-secondary);
+      line-height: 1.45;
+    }
+
+    .stage-card.active .stage-sub {
+      color: var(--blue-accent);
+      font-weight: 500;
+    }
+
+    .arrow-right-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      width: 26px;
+    }
+
+    .arrow-right {
+      position: relative;
+      width: 18px;
+      height: 2px;
+      background: var(--blue-accent);
+    }
+
+    .arrow-right::after {
+      content: "";
+      position: absolute;
+      right: -5px;
+      top: 50%;
+      transform: translateY(-50%);
+      border-top: 5px solid transparent;
+      border-bottom: 5px solid transparent;
+      border-left: 7.5px solid var(--blue-accent);
+    }
+
+    /* ================= Tier 3: Bottom Foundation Pillars ================= */
+    .tier-bottom {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+
+    .pillar {
+      border-radius: 14px;
+      padding: 22px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .pillar.teal {
+      background: var(--teal-bg);
+      border: 1.6px solid var(--teal-border);
+    }
+
+    .pillar.amber {
+      background: var(--amber-bg);
+      border: 1.6px solid var(--amber-border);
+    }
+
+    .pillar-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .pillar.teal .pillar-title {
+      color: var(--teal-title);
+    }
+
+    .pillar.amber .pillar-title {
+      color: var(--amber-title);
+    }
+
+    .pillar-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .pillar-list li {
+      position: relative;
+      padding-left: 14px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .pillar-list li::before {
+      content: "·";
+      position: absolute;
+      left: 0;
+      top: 0;
+      font-weight: 900;
+      font-size: 16px;
+      line-height: 1.45;
+    }
+
+    .pillar.teal .pillar-list li {
+      color: var(--teal-text);
+    }
+
+    .pillar.amber .pillar-list li {
+      color: var(--amber-text);
+    }
+
+    .pillar-list strong {
+      font-weight: 700;
+    }
+
+    .pillar-footnote {
+      margin-top: 2px;
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .pillar.teal .pillar-footnote {
+      color: var(--teal-title);
+    }
+
+    .pillar.amber .pillar-footnote {
+      color: var(--amber-title);
+    }
+
+    /* ================= Responsive ================= */
+    @media (max-width: 1024px) {
+      .tier-top {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .pipeline {
+        flex-direction: column;
+      }
+      .arrow-right-wrap {
+        width: 100%;
+        height: 22px;
+      }
+      .arrow-right {
+        width: 2px;
+        height: 14px;
+      }
+      .arrow-right::after {
+        right: auto;
+        top: auto;
+        bottom: -5px;
+        left: 50%;
+        transform: translateX(-50%);
+        border-left: 5px solid transparent;
+        border-right: 5px solid transparent;
+        border-top: 7.5px solid var(--blue-accent);
+        border-bottom: none;
+      }
+      .tier-bottom,
+      .connector-row.dual {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="diagram" aria-label="Code Lab 全链路治理与取证式里程碑修复架构图">
+    <!-- Tier 1: Top Outcome Bar -->
+    <section class="tier-top">
+      <div class="top-heading">
+        <h1>Code Lab 全链路治理成果</h1>
+        <p>路由解耦 · 账本同步 · 工程闭环</p>
+      </div>
+
+      <div class="top-chips">
+        <span class="chip">12 个核心文件</span>
+        <span class="chip">5 大里程碑</span>
+        <span class="chip">3 处回头自检</span>
+        <span class="chip">4 项永久资产</span>
+      </div>
+
+      <div class="kpi-pill">26/26 回归用例全通过</div>
+    </section>
+
+    <!-- Upward Arrow: Tier 2 -> Tier 1 -->
+    <div class="connector-row" aria-hidden="true">
+      <div class="arrow-up" style="--arrow-color: #2563eb;"></div>
+    </div>
+
+    <!-- Tier 2: Middle Dashed 5-Stage Pipeline -->
+    <section class="tier-middle">
+      <div class="middle-header">取证式里程碑修复闭环（SOP / AI Creative Lab · 一步一复盘）</div>
+
+      <div class="pipeline">
+        <article class="stage-card">
+          <div class="stage-title">1. 现场取证</div>
+          <div class="stage-sub">Session 与 7 条 Trace 还原</div>
+        </article>
+
+        <div class="arrow-right-wrap" aria-hidden="true">
+          <div class="arrow-right"></div>
+        </div>
+
+        <article class="stage-card">
+          <div class="stage-title">2. 根因拆解</div>
+          <div class="stage-sub">路由漏判 · IUI 耦合 · 账本断链</div>
+        </article>
+
+        <div class="arrow-right-wrap" aria-hidden="true">
+          <div class="arrow-right"></div>
+        </div>
+
+        <article class="stage-card active">
+          <div class="stage-title">3. 里程碑修复</div>
+          <div class="stage-sub">M1 路由 → M2 同步 → M3-M5</div>
+        </article>
+
+        <div class="arrow-right-wrap" aria-hidden="true">
+          <div class="arrow-right"></div>
+        </div>
+
+        <article class="stage-card">
+          <div class="stage-title">4. 回头自检</div>
+          <div class="stage-sub">每步停顿复盘 · 拦截 3 处隐患</div>
+        </article>
+
+        <div class="arrow-right-wrap" aria-hidden="true">
+          <div class="arrow-right"></div>
+        </div>
+
+        <article class="stage-card">
+          <div class="stage-title">5. 资产沉淀</div>
+          <div class="stage-sub">单测 · 复盘文档 · 通用 Skill</div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Upward Arrows: Tier 3 -> Tier 2 -->
+    <div class="connector-row dual" aria-hidden="true">
+      <div class="connector-cell">
+        <div class="arrow-up" style="--arrow-color: #10b981;"></div>
+      </div>
+      <div class="connector-cell">
+        <div class="arrow-up" style="--arrow-color: #d97706;"></div>
+      </div>
+    </div>
+
+    <!-- Tier 3: Bottom Foundation Pillars -->
+    <section class="tier-bottom">
+      <article class="pillar teal">
+        <h2 class="pillar-title">核心架构修复体系（M1–M4 分步落地）</h2>
+        <ul class="pillar-list">
+          <li><strong>M1 路由与解耦：</strong>Coding 意图独立识别，与 Intelligent UI 彻底解耦，QA 强制只读沙箱防静默写盘</li>
+          <li><strong>M2 双向账本同步：</strong>Code Lab 预览发布与采纳胜出自动回写实验台，维护 4 路对比队列</li>
+          <li><strong>M3–M4 容错与体验：</strong>放宽 Schema 校验、入参自动归一化，修复 2×2 对比网格截断与滞留文案</li>
+        </ul>
+        <p class="pillar-footnote">打通「多路线提案 → 选路执行 → Code Lab 评审 → 实验台回写」完整 SOP</p>
+      </article>
+
+      <article class="pillar amber">
+        <h2 class="pillar-title">质量门禁与资产沉淀（M5 + 复盘闭环）</h2>
+        <ul class="pillar-list">
+          <li><strong>三次回头自检拦截：</strong>收紧媒体执行正则防误判、补齐采纳回写逻辑、补全服务端关键导入</li>
+          <li><strong>自动化回归守门：</strong>26/26 对抗用例与 agent-prompt-check 永久写入，杜绝路由与解耦回归</li>
+          <li><strong>方法论与文档沉淀：</strong>输出 docs 复盘架构文档，提炼 forensic-milestone-fix 通用排障 Skill</li>
+        </ul>
+        <p class="pillar-footnote">把单次线上排障升级为可复用、可验证、防回归的长期工程资产</p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

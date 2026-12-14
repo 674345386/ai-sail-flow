@@ -56,8 +56,9 @@ function fileKind(file: File): Asset['kind'] | null {
   return kind === 'image' ? 'product' : kind;
 }
 
-export function useAgentPromptMedia({ project, messages, disabled, onProjectUpdate, onError }: {
+export function useAgentPromptMedia({ project, saveDraft, messages, disabled, onProjectUpdate, onError }: {
   project: Project; messages: AgentMessage[]; disabled: boolean;
+  saveDraft?: (draft: Project) => Promise<Project>;
   onProjectUpdate: (project: Project) => void; onError: (message: string) => void;
 }) {
   const [working, setWorking] = useState(false);
@@ -121,11 +122,12 @@ export function useAgentPromptMedia({ project, messages, disabled, onProjectUpda
     });
     setPending(previews);
     void change(async signal => {
-      let previousIds = new Set(project.assets.map(asset => asset.id));
+      const session = saveDraft ? await saveDraft(project) : project;
+      let previousIds = new Set(session.assets.map(asset => asset.id));
       for (const [index, { file, kind }] of entries.entries()) {
         if (signal.aborted) return;
         const body = new FormData(); body.append('file', file);
-        const updated = await api<Project>(`/api/projects/${project.id}/assets/${kind}`, { method: 'POST', body, signal });
+        const updated = await api<Project>(`/api/projects/${session.id}/assets/${kind}`, { method: 'POST', body, signal });
         if (signal.aborted) return;
         const matched = updated.assets.find(asset => !previousIds.has(asset.id) && asset.kind === kind)
           || [...updated.assets].reverse().find(asset => asset.kind === kind && asset.name === file.name && asset.size === file.size);

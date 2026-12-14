@@ -1,4 +1,4 @@
-import { experimentKindLabels, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
+import { evaluateExperimentNodeDeletion, experimentKindLabels, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
 import type { CanvasModel } from './experiment-canvas-model';
 import type { TurnCanvasItem, CanvasTurn } from './experiment-turns';
 
@@ -6,7 +6,6 @@ export type NodeMenuIconName =
   | 'play'
   | 'eye'
   | 'side-chat'
-  | 'sliders'
   | 'layout-grid'
   | 'rotate-ccw'
   | 'image'
@@ -22,7 +21,6 @@ export type NodeMenuAction =
   | { type: 'run-step'; stepId: string }
   | { type: 'preview-node'; targetId: string }
   | { type: 'open-side-chat'; nodeId: string }
-  | { type: 'open-inspector'; nodeId: string; turnInstanceId?: string }
   | { type: 'bracket-to-turns'; nodeId: string }
   | { type: 'regen-branch'; stepId?: string; canonicalId?: string; recordedRunId?: string }
   | { type: 'next-from'; nodeId: string; kind: 'image' | 'video' | 'step' }
@@ -64,7 +62,6 @@ export type BuildNodeMenuInput = {
   busy: boolean;
   hasVideoContext: boolean;
   models: Pick<CanvasModel, 'kind'>[];
-  isNodeProtected: (nodeId: string) => boolean;
 };
 
 function normalizeDividers(entries: NodeMenuEntrySpec[]): NodeMenuEntrySpec[] {
@@ -95,7 +92,6 @@ export function buildNodeContextMenuSpec({
   busy,
   hasVideoContext,
   models,
-  isNodeProtected,
 }: BuildNodeMenuInput): NodeMenuSpec {
   const canonicalNode: ExperimentNode | undefined = canonicalId
     ? graph.nodes.find(n => n.id === canonicalId)
@@ -115,11 +111,11 @@ export function buildNodeContextMenuSpec({
     (!ownerTurn?.runId || stepForNode.status === 'planned' || stepForNode.status === 'stale' || stepForNode.status === 'failed') &&
     !graph.runs?.some(r => r.stepId === stepForNode.id && r.status === 'running');
   const deleteTargetId = canonicalId || turnEntry?.stepId;
-  const deleteProtected = turnEntry?.role === 'output'
-    ? !!ownerTurn?.runId || isNodeProtected(turnEntry.stepId)
-    : deleteTargetId
-      ? isNodeProtected(deleteTargetId)
-      : true;
+  const deleteDecision = deleteTargetId
+    ? evaluateExperimentNodeDeletion(graph, deleteTargetId, { pruneEmptyStep: turnEntry?.role === 'output' })
+    : undefined;
+  const deleteProtected = !deleteDecision?.deletable;
+  const deleteDisabledReason = deleteDecision && !deleteDecision.deletable ? deleteDecision.reason : undefined;
 
   const title = displayNode?.title ? displayNode.title.slice(0, 22) : '节点操作';
   const subtitle = turnEntry
@@ -171,22 +167,7 @@ export function buildNodeContextMenuSpec({
     });
   }
 
-  if (canonicalNode && !bracketMode) {
-    items.push({
-      kind: 'item',
-      id: 'open-inspector',
-      label: '节点详情与参数',
-      icon: 'sliders',
-      action: { type: 'open-inspector', nodeId: canonicalNode.id, turnInstanceId: turnEntry?.id },
-    });
-  } else if (bracketMode && canonicalNode) {
-    items.push({
-      kind: 'item',
-      id: 'bracket-inspector',
-      label: '打开节点详情',
-      icon: 'sliders',
-      action: { type: 'open-inspector', nodeId: canonicalNode.id },
-    });
+  if (bracketMode && canonicalNode) {
     items.push({
       kind: 'item',
       id: 'bracket-to-turns',
@@ -315,7 +296,7 @@ export function buildNodeContextMenuSpec({
         icon: 'trash',
         danger: true,
         disabled: busy || deleteProtected,
-        disabledReason: deleteProtected ? '已有执行记录，保留以追溯产物' : undefined,
+        disabledReason: deleteDisabledReason,
         action: { type: 'delete-node', targetId: deleteTargetId },
       });
     }

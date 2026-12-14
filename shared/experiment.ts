@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { activeExperimentMethod, normalizeExperimentGraph, methodMatchesRun } from './experiment-organization';
+import { evaluateExperimentNodeDeletion, type NodeDeletionBlockReason, type NodeDeletionDecision, type NodeDeletionOptions } from './experiment-deletion';
 import { environmentSchema, type SkillEnvironment, type SkillReference } from './skill-assets';
 import { applyExperimentPlanning, assertExperimentRouteExecution, defaultExperimentPolicy, experimentPlanningOperations, normalizeExperimentPolicy, type ExperimentPolicy, type ExperimentProposal } from './experiment-planning';
 import { experimentReviewInput, type ExperimentReview } from './experiment-review';
 export { activeExperimentMethod, normalizeExperimentGraph, methodMatchesRun } from './experiment-organization';
+export { evaluateExperimentNodeDeletion, type NodeDeletionBlockReason, type NodeDeletionDecision, type NodeDeletionOptions } from './experiment-deletion';
 
 export const experimentKinds = ['asset', 'step', 'skill', 'artifact', 'compare'] as const;
 export const experimentStatuses = ['planned', 'running', 'completed', 'failed', 'stale'] as const;
@@ -87,7 +89,7 @@ export const experimentOperation = z.discriminatedUnion('op', [
   z.object({ op: z.literal('move'), positions: z.array(z.object({ id: nodeId, position })).max(160) }),
   z.object({ op: z.literal('resize'), id: nodeId, width: z.number().finite().min(160).max(720), aspectRatio: z.number().finite().min(0.1).max(10).optional(), position: position.optional() }),
   z.object({ op: z.literal('canvas-next'), sourceId: nodeId, kind: z.enum(['image', 'video', 'step']), model: z.string().max(120).default(''), aspectRatio: z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/).optional() }),
-  z.object({ op: z.literal('remove'), id: nodeId }),
+  z.object({ op: z.literal('remove'), id: nodeId, pruneEmptyStep: z.boolean().optional() }),
   z.object({ op: z.literal('branch'), id: nodeId }),
   z.object({ op: z.literal('plan'), id: nodeId.optional(), title: z.string().trim().min(1).max(120), goal: z.string().max(2000) }),
   z.object({ op: z.literal('assign-plan'), planId: nodeId, nodeIds: z.array(nodeId).min(1).max(160) }),
@@ -287,9 +289,56 @@ export function applyExperimentOperation(graph: ExperimentGraph, operation: Expe
     nodes.push({ ...base, id: stepId, planId, kind: 'step', title: goal, inputs: [source.id], methods: [method], activeMethodId: method.id, method: method.title, mediaType: media, position: { x, y } },
       { ...base, id: outputId, planId, kind: 'artifact', title: `${name} · 结果`, inputs: [stepId], mediaType: media, position: { x: x + 390, y } });
   } else if (operation.op === 'remove') {
-    find(operation.id);
-    if (runs.some(run => run.stepId === operation.id || run.artifactIds.includes(operation.id) || run.method.inputs.includes(operation.id))) throw new ExperimentError('这个节点已有执行记录，请保留它以追溯产物；可以创建备选方案继续。');
-    nodes = invalidateExperimentNodes(nodes, new Set([operation.id])).filter(n => n.id !== operation.id).map(n => ({ ...n, selectedInput: n.selectedInput === operation.id ? undefined : n.selectedInput, inputs: n.inputs.filter(id => id !== operation.id), methods: n.methods?.map(method => ({ ...method, inputs: method.inputs.filter(id => id !== operation.id) })) }));
+    const decision = evaluateExperimentNodeDeletion({ ...graph, nodes, plans, runs }, operation.id, { pruneEmptyStep: operation.pruneEmptyStep });
+    if (!decision.deletable) throw new ExperimentError(decision.reason);
+    const removedNodeIds = new Set(decision.cascadeNodeIds);
+    const removedRunIds = new Set(decision.pruneRunIds);
+    const touchedStepIds = new Set<string>();
+    for (const run of runs) {
+      if (removedRunIds.has(run.id) || run.artifactIds.some(id => removedNodeIds.has(id))) {
+        touchedStepIds.add(run.stepId);
+      }
+    }
+    nodes = invalidateExperimentNodes(nodes, removedNodeIds)
+      .filter(n => !removedNodeIds.has(n.id))
+      .map(n => ({
+        ...n,
+        selectedInput: n.selectedInput && removedNodeIds.has(n.selectedInput) ? undefined : n.selectedInput,
+        inputs: n.inputs.filter(id => !removedNodeIds.has(id)),
+        methods: n.methods?.map(method => ({ ...method, inputs: method.inputs.filter(id => !removedNodeIds.has(id)) })),
+      }));
+    runs = runs
+      .filter(run => !removedRunIds.has(run.id) && !removedNodeIds.has(run.stepId))
+      .map(run => ({
+        ...run,
+        artifactIds: run.artifactIds.filter(id => !removedNodeIds.has(id)),
+      }));
+    for (const step of nodes) {
+      if (step.kind !== 'step' || !touchedStepIds.has(step.id)) continue;
+      const previous = [...runs].reverse().find(run => run.stepId === step.id && methodMatchesRun(step, run, nodes));
+      step.status = previous ? previous.status : 'planned';
+      step.error = previous?.error;
+    }
+    plans = plans.map(plan => plan.selectedArtifactId && removedNodeIds.has(plan.selectedArtifactId)
+      ? { ...plan, adopted: false, selectedArtifactId: undefined }
+      : plan);
+    if (graph.review) {
+      if (removedNodeIds.has(graph.review.finalArtifactId)) {
+        graph = { ...graph, review: undefined };
+      } else {
+        graph = {
+          ...graph,
+          review: {
+            ...graph.review,
+            stages: graph.review.stages.map(stage => ({
+              ...stage,
+              stepIds: stage.stepIds.filter(id => !removedNodeIds.has(id)),
+              previewNodeIds: stage.previewNodeIds.filter(id => !removedNodeIds.has(id)),
+            })),
+          },
+        };
+      }
+    }
   } else if (operation.op === 'plan') {
     if (operation.id) { const plan = findPlan(operation.id); plans = plans.map(item => ({ ...item, ...(item.goalId === plan.goalId ? { goal: operation.goal } : {}), ...(item.id === plan.id ? { title: operation.title } : {}) })); }
     else { const id = uid(); plans.push({ id, title: operation.title, goal: operation.goal, goalId: id }); }

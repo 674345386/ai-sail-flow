@@ -1296,7 +1296,7 @@ export default function OrcaCodeLabPanel({
               );
             })}
           </div>
-          <div className="orca-compare-grid">
+          <div className="orca-compare-grid" data-count={effectiveCompareIds.length}>
             {effectiveCompareIds.map(id => {
               const run = runs.find(item => item.runId === id);
               if (!run) return null;
@@ -1305,7 +1305,7 @@ export default function OrcaCodeLabPanel({
                   <header className="orca-compare-card-head">
                     <div className="orca-compare-card-title">
                       <strong title={run.title}>{run.title}</strong>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                         {run.adopted && <span className="orca-adopted-tag"><Check size={11} /> 已采纳</span>}
                         {run.status === 'running' ? (
                           <span className="orca-score-badge is-warn"><LoaderCircle size={11} className="spin" /> 运行中</span>
@@ -1322,9 +1322,11 @@ export default function OrcaCodeLabPanel({
                       <span>·</span>
                       <code>{run.model}</code>
                       {run.mcpMounted && <span className="orca-meta-chip is-mcp">MCP</span>}
-                      {run.approach && <><span>·</span><span>{run.approach}</span></>}
                       {run.durationMs ? <><span>·</span><span>{formatDuration(run.durationMs)}</span></> : null}
                     </div>
+                    {run.approach && (
+                      <p className="orca-compare-approach" title={run.approach}>{run.approach}</p>
+                    )}
                   </header>
                   <div className="orca-compare-frame-wrap">
                     <OrcaLiveFrame artifact={run} reloadKey={reloadKey} />

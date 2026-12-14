@@ -1,10 +1,10 @@
-import { Component, Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
-import { Activity, ArrowRight, Check, ChevronDown, ChevronRight, Code2, CornerUpRight, Film, FlaskConical, FolderOpen, GitBranch, History, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, MessagesSquare, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, SlidersHorizontal, Sparkles, Square, X } from 'lucide-react';
+import { Activity, ArrowRight, ChevronDown, Code2, CornerUpRight, Film, FlaskConical, FolderOpen, GitBranch, History, ImagePlus, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, MessagesSquare, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, Sparkles, Square, X } from 'lucide-react';
 import type { SideChatSession, SideChatTarget } from '../shared/side-chat';
 import AgentSideChatPane from './AgentSideChatPane';
 import { BloubAvatar } from './bloub/BloubAvatar';
+import { ComposerBloub } from './bloub/ComposerBloub';
 import { BloubCustomizer } from './bloub/BloubCustomizer';
 import { DEFAULT_BLOUB_CONFIG, readStoredBloubConfig, resolveAgentBloubState, writeStoredBloubConfig, type BloubAvatarConfig } from './bloub/bloubConfig';
 import type { GeneratedVideo, Project } from '../shared/domain';
@@ -16,14 +16,12 @@ import type { AgentState } from '../shared/intelligent-ui';
 import { agentPanelId, htmlPageTitle, parseAgentAnswer, type AgentAnswerPanel } from '../shared/agent-answer';
 import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL } from '../shared/agent-models';
 import { PLATFORM_TOOL_PREFIXES } from '../shared/agent-tools';
-import { AGENT_ADAPTATIONS, normalizeAgentAdaptation, type AgentAdaptation } from '../shared/agent-adaptation';
-import { AGENT_PRESENTATIONS, normalizeAgentPresentation, type AgentPresentation } from '../shared/agent-presentation';
+import { normalizeAgentPresentation } from '../shared/agent-presentation';
 import type { SkillAssetSummary } from '../shared/skill-assets';
 import type { LibraryMedia } from '../shared/media-library';
 import type { ExperimentGraph } from '../shared/experiment';
 import type { AgentTurnAction, ExperimentProposal, ExperimentRoute } from '../shared/experiment-planning';
 import { api } from './api';
-import { openComponentLibrary, routePath } from './useUrlSync';
 import { libraryFile, mediaChanged } from './mediaLibrary';
 import { AgentMessageAttachments, AgentPromptMedia, promptMediaAccept, useAgentPromptMedia } from './AgentPromptMedia';
 import { clipboardMediaFiles } from '../shared/prompt-media';
@@ -38,12 +36,10 @@ import { agentContrastColor } from './intelligent-ui/theme';
 import { AgentWorkSummary } from './intelligent-ui/AgentWorkSummary';
 import { AgentConversationText } from './intelligent-ui/AgentConversationText';
 import { AgentChatDeliverables } from './intelligent-ui/AgentChatDeliverables';
-import { AgentAdaptationControl } from './intelligent-ui/AgentAdaptationControl';
-import { AgentPresentationControl } from './intelligent-ui/AgentPresentationControl';
 import { AgentMentionPopover, type AgentMentionPopoverHandle } from './intelligent-ui/AgentMentionPopover';
 import { AgentModelMenu, formatEffortLabel } from './intelligent-ui/AgentModelMenu';
 import { AgentSlashMenu, type AgentSlashMenuHandle, type SlashActionId } from './intelligent-ui/AgentSlashMenu';
-import { FrostCornerFiligree, GaugeMeterIcon, LiveWaveSparkleIcon, ProviderModelIcon, ShieldAlertOutlineIcon } from './intelligent-ui/AgentComposerIcons';
+import { FrostCornerFiligree, GaugeMeterIcon, LiveWaveSparkleIcon, ProviderModelIcon } from './intelligent-ui/AgentComposerIcons';
 import { AgentSeasonalSnow, useSeasonalSnow } from './intelligent-ui/AgentSeasonalSnow';
 import { LAUNCHPAD_BG_STORAGE_KEY, LaunchpadColorPlayground } from './intelligent-ui/LaunchpadColorPlayground';
 import { loadActiveBackgroundBase } from './landing-background-config';
@@ -79,7 +75,6 @@ const workspaceTabs = [
   { id: 'lab', title: '创作实验台', icon: FlaskConical },
   { id: 'code', title: 'Code Lab', icon: Code2 },
   { id: 'assets', title: '资产中心', icon: Layers },
-  { id: 'ui', title: '生成结果', icon: LayoutDashboard },
   { id: 'langfuse', title: 'Trajectory', icon: Activity },
 ] as const;
 const isWorkspaceTab = (tab: string) => workspaceTabs.some(item => item.id === tab);
@@ -130,19 +125,15 @@ const LAUNCHPAD_STARTERS: Record<SessionMode, { icon: 'film' | 'image' | 'sparkl
   ],
 };
 
-const EXECUTION_MODES: { id: 'turbo' | 'balanced' | 'guided' | 'native'; label: string; desc: string; adaptation: AgentAdaptation }[] = [
-  { id: 'turbo', label: 'Turbo', desc: '自动编排与高速创作优先执行', adaptation: 3 },
-  { id: 'balanced', label: 'Balanced', desc: '充分解释背景、方案与执行步骤', adaptation: 2 },
-  { id: 'guided', label: 'Guided', desc: '轻适配语境，保持自然节奏', adaptation: 1 },
-  { id: 'native', label: 'Native', desc: '原生模型默认表达与行为', adaptation: 0 },
-];
 
 
-
-export default function IntelligentUIAgentWorkspace({ theme, workspaceBackgroundAvailable = false, project, disabled, steerDisabled = disabled, onProjectUpdate, onActivity, liveAgent, cachedAgent, canvasStatus, connected, historyError, taskAssetsOpen: taskAssetsRequested, onOpenTaskAssets, onCloseTaskAssets, onTaskAssetCountChange, entryDraft, onEntryDraftConsumed, bloubConfig, onBloubChange, onOpenLangfuseDev, onOpenAssetLibrary, onFirstMessageSent, onLaunchpadChange, onRightWorkbenchChange }: {
+export default function IntelligentUIAgentWorkspace({ theme, workspaceBackgroundAvailable = false, project, saveDraft, onDraftChange, focusRequest, disabled, steerDisabled = disabled, onProjectUpdate, onActivity, liveAgent, cachedAgent, canvasStatus, connected, historyError, taskAssetsOpen: taskAssetsRequested, onOpenTaskAssets, onCloseTaskAssets, onTaskAssetCountChange, entryDraft, onEntryDraftConsumed, bloubConfig, onBloubChange, onOpenLangfuseDev, onOpenAssetLibrary, onFirstMessageSent, onLaunchpadChange, onRightWorkbenchChange }: {
   theme: AgentThemeController;
   workspaceBackgroundAvailable?: boolean;
   project: Project; disabled: boolean; steerDisabled?: boolean;
+  saveDraft?: (draft: Project) => Promise<Project>;
+  onDraftChange?: (draft: Project, agent: AgentState) => void;
+  focusRequest?: number;
   onProjectUpdate: (project: Project) => void;
   onActivity?: (id: string, activity: AgentActivity) => void;
   liveAgent?: AgentState; cachedAgent?: AgentState; canvasStatus?: CanvasStatus; connected?: boolean; historyError?: string;
@@ -253,12 +244,6 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     try { localStorage.setItem('sail-agent-orchestrator-enabled', String(next)); } catch { /* ignore */ }
   }, []);
   const [seasonalSnow, setSeasonalSnow] = useSeasonalSnow();
-  const [turboMenuOpen, setTurboMenuOpen] = useState(false);
-  const [executionMode, setExecutionMode] = useState<'turbo' | 'balanced' | 'guided' | 'native'>('turbo');
-  const turboPickerRef = useRef<HTMLDivElement>(null);
-  const turboToggleRef = useRef<HTMLButtonElement>(null);
-  const turboPopoverRef = useRef<HTMLDivElement>(null);
-  const [turboMenuPos, setTurboMenuPos] = useState<{ top?: number; bottom?: number; right: number }>({ top: 0, right: 0 });
   const [listening, setListening] = useState(false);
   const speechRef = useRef<{ stop: () => void } | null>(null);
   const modelMenuId = useId();
@@ -268,12 +253,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const contextPickerRef = useRef<HTMLDivElement>(null);
   const contextToggleRef = useRef<HTMLButtonElement>(null);
-  const [adaptationSaving, setAdaptationSaving] = useState(false);
   const [presentationSaving, setPresentationSaving] = useState(false);
-  const [preferencesOpen, setPreferencesOpen] = useState(false);
-  const preferencesId = useId();
-  const preferencesToggle = useRef<HTMLButtonElement>(null);
-  const preferencesPanel = useRef<HTMLDivElement>(null);
   const [bloubOpen, setBloubOpen] = useState(false);
   const bloubToggle = useRef<HTMLButtonElement>(null);
   const bloubPanel = useRef<HTMLDivElement>(null);
@@ -314,6 +294,9 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const mediaInput = useRef<HTMLInputElement>(null);
   const composerText = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    if (focusRequest) composerText.current?.focus({ preventScroll: true });
+  }, [focusRequest]);
+  useEffect(() => {
     if (!entryDraft) return;
     setDraft(entryDraft.text);
     composerText.current?.focus({ preventScroll: true });
@@ -332,60 +315,48 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   }));
   const currentModelEntry = modelOptions.find(model => model.model === currentModel);
   const currentModelLabel = currentModelEntry?.label || currentModel;
-  const adaptation = normalizeAgentAdaptation(agent.adaptation);
-  useEffect(() => {
-    if (adaptation === 3) setExecutionMode('turbo');
-    else if (adaptation === 2) setExecutionMode('balanced');
-    else if (adaptation === 1) setExecutionMode('guided');
-    else if (adaptation === 0) setExecutionMode('native');
-  }, [adaptation]);
-
-  useLayoutEffect(() => {
-    if (!turboMenuOpen) return;
-    const updatePosition = () => {
-      const rect = turboToggleRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const right = Math.max(12, Math.round(window.innerWidth - rect.right));
-      const spaceBelow = window.innerHeight - rect.bottom;
-      if (spaceBelow >= 290) {
-        setTurboMenuPos({ top: Math.round(rect.bottom + 10), right });
-      } else {
-        setTurboMenuPos({ bottom: Math.round(window.innerHeight - rect.top + 10), right });
-      }
-    };
-    updatePosition();
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
-    return () => {
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
-    };
-  }, [turboMenuOpen]);
   const presentation = normalizeAgentPresentation(agent.presentation);
-  const preferencesTitle = `结果呈现：${AGENT_PRESENTATIONS.find(option => option.value === presentation)!.label}；创作适配：${AGENT_ADAPTATIONS[adaptation].label}`;
-  const media = useAgentPromptMedia({ project, messages: agent.messages, disabled: disabled || running || !historyLoaded, onProjectUpdate, onError: setError });
+  const intelligentUiEnabled = presentation !== 'text';
+  const toggleIntelligentUi = useCallback(async () => {
+    if (preferenceSavingRef.current || sendingRef.current || agent.status === 'running') return;
+    const next = intelligentUiEnabled ? 'text' : 'auto';
+    if (onDraftChange) {
+      const updated: AgentState = { ...agent, presentation: next };
+      onDraftChange(project, updated);
+      setAgent(updated);
+      return;
+    }
+    preferenceSavingRef.current = true; setPresentationSaving(true); setError('');
+    try {
+      const state = await api<AgentState>(`/api/projects/${project.id}/agent/presentation`, { method: 'POST', body: JSON.stringify({ presentation: next }) });
+      setAgent(current => ({ ...current, presentation: state.presentation }));
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Intelligent UI 开关未能保存，请重试。'); }
+    finally { preferenceSavingRef.current = false; setPresentationSaving(false); }
+  }, [intelligentUiEnabled, agent, project, onDraftChange]);
+  const media = useAgentPromptMedia({ project, saveDraft, messages: agent.messages, disabled: disabled || running || !historyLoaded, onProjectUpdate, onError: setError });
   const mediaDisabled = disabled || running || media.working || !historyLoaded;
-  const queueDisabled = steerDisabled || sending || queueSaving || !historyLoaded || media.working || adaptationSaving || presentationSaving || modelSaving;
-  const sendDisabled = (steering ? steerDisabled : disabled) || sending || queueSaving || !historyLoaded || media.working || adaptationSaving || presentationSaving || modelSaving || (steering && !agent.turnId);
+  const queueDisabled = steerDisabled || sending || queueSaving || !historyLoaded || media.working || presentationSaving || modelSaving;
+  const sendDisabled = (steering ? steerDisabled : disabled) || sending || queueSaving || !historyLoaded || media.working || presentationSaving || modelSaving || (steering && !agent.turnId);
   const messages = useMemo(() => pendingUser && !agent.messages.slice(pendingUser.afterCount).some(message => message.role === 'user' && (message.text === pendingUser.text || (!!pendingUser.action?.proposalId && message.action?.proposalId === pendingUser.action.proposalId)))
     ? [...agent.messages, pendingUser] : agent.messages, [agent.messages, pendingUser]);
-  const [sessionMode, setSessionModeState] = useState<SessionMode>(() => {
+  const [sessionMode, setSessionMode] = useState<SessionMode>(() => {
     try {
       const saved = localStorage.getItem(`sail-agent-session-mode:${project.id}`);
       if (saved === 'chat' || saved === 'task') return saved;
     } catch { /* ignore */ }
     return 'task';
   });
-  const setSessionMode = useCallback((mode: SessionMode) => {
-    setSessionModeState(mode);
-    try { localStorage.setItem(`sail-agent-session-mode:${project.id}`, mode); } catch { /* ignore */ }
-  }, [project.id]);
+  useEffect(() => {
+    if (!saveDraft) {
+      try { localStorage.setItem(`sail-agent-session-mode:${project.id}`, sessionMode); } catch { /* ignore */ }
+    }
+  }, [project.id, sessionMode, saveDraft]);
   const [rightPaneOpen, setRightPaneOpen] = useState<boolean>(() => sessionMode === 'task');
   const turnTouchedWorkbenchRef = useRef(false);
   const initialPaneSyncedRef = useRef(false);
   const prevRunningRef = useRef(running);
   const isLaunchpad = historyLoaded && !historyError && messages.length === 0 && !running;
-  const isSingleColumn = isLaunchpad || (!rightPaneOpen && !taskAssetsOpen);
+  const isSingleColumn = !!saveDraft || isLaunchpad || (!rightPaneOpen && !taskAssetsOpen);
   const [launchpadBaseColor, setLaunchpadBaseColor] = useState(() => loadActiveBackgroundBase(LAUNCHPAD_BG_STORAGE_KEY));
   const launchpadIsLight = agentContrastColor(launchpadBaseColor) === '#000000';
   useEffect(() => {
@@ -416,6 +387,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const [slashRange, setSlashRange] = useState<{ start: number; end: number } | null>(null);
   const slashRef = useRef<AgentSlashMenuHandle>(null);
   const composerFormRef = useRef<HTMLFormElement>(null);
+  const launchpadTitle = useRef<HTMLHeadingElement>(null);
   const syncMentionFromText = useCallback((text: string, caret: number | null) => {
     const pos = caret ?? text.length;
     const prefix = text.slice(0, pos);
@@ -509,20 +481,9 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     switch (actionId) {
       case 'model':
         setModelMenu(true);
-        setTurboMenuOpen(false);
-        setPreferencesOpen(false);
         break;
       case 'orchestrator':
         setOrchestratorEnabled(!orchestratorEnabled);
-        break;
-      case 'turbo':
-        setTurboMenuOpen(true);
-        setModelMenu(false);
-        break;
-      case 'settings':
-        setPreferencesOpen(true);
-        setModelMenu(false);
-        setTurboMenuOpen(false);
         break;
       case 'assets':
         if (onOpenAssetLibrary) onOpenAssetLibrary();
@@ -566,14 +527,15 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       return;
     }
     try {
+      const session = saveDraft ? await saveDraft(project) : project;
       let updated: Project;
       if (item.filename) {
-        updated = await api<Project>(`/api/projects/${project.id}/library-assets`, { method: 'POST', body: JSON.stringify({ mediaId: item.id }) });
+        updated = await api<Project>(`/api/projects/${session.id}/library-assets`, { method: 'POST', body: JSON.stringify({ mediaId: item.id }) });
       } else {
         const file = await libraryFile(item);
         const kind = item.kind === 'video' ? 'video' : 'product';
         const form = new FormData(); form.append('file', file);
-        updated = await api<Project>(`/api/projects/${project.id}/assets/${kind}?source=library`, { method: 'POST', body: form });
+        updated = await api<Project>(`/api/projects/${session.id}/assets/${kind}?source=library`, { method: 'POST', body: form });
       }
       onProjectUpdate(updated);
       mediaChanged();
@@ -581,7 +543,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       setError(failure instanceof Error ? failure.message : '素材引用失败，请重试。');
     }
     composerText.current?.focus({ preventScroll: true });
-  }, [stripMentionToken, mediaDisabled, media.attachments, project.id, onProjectUpdate]);
+  }, [stripMentionToken, mediaDisabled, media.attachments, project, saveDraft, onProjectUpdate]);
   const { deliverablesByMessage, imageUrlsByMessage } = useMemo(() => groupAgentDeliverables(messages, project.agentImages || [], project.generatedVideos, project.composedVideos || [], agent.experiment), [messages, project.agentImages, project.generatedVideos, project.composedVideos, agent.experiment]);
   const workHistory = useMemo(() => agentWorkHistory(messages, running), [messages, running]);
   const artifacts = useMemo(() => collectAgentArtifacts(project, agent.messages, agent.intelligentPanel, agent.experiment, agent.orca), [project.assets, project.agentImages, project.generatedVideos, project.composedVideos, project.referenceSceneTable, project.productionStoryboards, project.videoProductionPlan, agent.messages, agent.intelligentPanel, agent.experiment, agent.orca]);
@@ -673,7 +635,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
         const target = event.target;
         const isEditable = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
         if (!isEditable) {
-          const digitMatch = /^Digit([1-5])$/.exec(event.code);
+          const digitMatch = /^Digit([1-4])$/.exec(event.code);
           if (digitMatch) {
             const targetTab = coreTabs[Number(digitMatch[1]) - 1];
             if (targetTab) { event.preventDefault(); activate(targetTab.id); return; }
@@ -686,13 +648,10 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       if (event.key !== 'Escape') return;
       if (layoutMenuOpen) { setLayoutMenuOpen(false); layoutToggle.current?.focus(); return; }
       if (bloubOpen) { setBloubOpen(false); bloubToggle.current?.focus(); return; }
-      if (turboMenuOpen) { setTurboMenuOpen(false); turboToggleRef.current?.focus(); return; }
       if (contextMenuOpen) { setContextMenuOpen(false); contextToggleRef.current?.focus(); return; }
       if (modelMenu) { setModelMenu(false); modelToggle.current?.focus(); return; }
-      if (preferencesOpen) { setPreferencesOpen(false); preferencesToggle.current?.focus(); return; }
       if (taskAssetsOpen) { closeTaskAssets.current(); return; }
       setModelMenu(false);
-      setTurboMenuOpen(false);
       setContextMenuOpen(false);
       setTabMenu(false);
       if (summaryOpen) { setSummaryOpen(false); summaryToggle.current?.focus(); }
@@ -700,9 +659,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const onOutsideInteraction = (event: PointerEvent | FocusEvent) => {
       if (layoutMenuOpen && event.target instanceof Node && !layoutPanel.current?.contains(event.target) && !layoutToggle.current?.contains(event.target)) setLayoutMenuOpen(false);
       if (bloubOpen && event.target instanceof Node && !bloubPanel.current?.contains(event.target) && !bloubToggle.current?.contains(event.target)) setBloubOpen(false);
-      if (turboMenuOpen && event.target instanceof Node && !turboPickerRef.current?.contains(event.target) && !turboPopoverRef.current?.contains(event.target)) setTurboMenuOpen(false);
       if (contextMenuOpen && event.target instanceof Node && !contextPickerRef.current?.contains(event.target)) setContextMenuOpen(false);
-      if (preferencesOpen && event.target instanceof Node && !preferencesPanel.current?.contains(event.target) && !preferencesToggle.current?.contains(event.target)) setPreferencesOpen(false);
       if (tabMenu && event.target instanceof Node && !tabMenuContainer.current?.contains(event.target)) setTabMenu(false);
       if (mentionOpen && event.target instanceof Node && !composerFormRef.current?.contains(event.target)) { setMentionOpen(false); setMentionRange(null); }
       if (slashOpen && event.target instanceof Node && !composerFormRef.current?.contains(event.target)) { setSlashOpen(false); setSlashRange(null); }
@@ -711,19 +668,16 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     window.addEventListener('pointerdown', onOutsideInteraction);
     window.addEventListener('focusin', onOutsideInteraction);
     return () => { window.removeEventListener('keydown', onKeyDown); window.removeEventListener('pointerdown', onOutsideInteraction); window.removeEventListener('focusin', onOutsideInteraction); };
-  }, [summaryOpen, preferencesOpen, taskAssetsOpen, modelMenu, turboMenuOpen, contextMenuOpen, bloubOpen, layoutMenuOpen, tabMenu, mentionOpen, slashOpen, coreTabs, rightView, openArtifactTabs, previewTabId]);
-  useEffect(() => {
-    if (preferencesOpen) preferencesPanel.current?.querySelector<HTMLElement>('select:not(:disabled), button')?.focus();
-  }, [preferencesOpen]);
+  }, [summaryOpen, taskAssetsOpen, modelMenu, contextMenuOpen, bloubOpen, layoutMenuOpen, tabMenu, mentionOpen, slashOpen, coreTabs, rightView, openArtifactTabs, previewTabId]);
   useEffect(() => {
     if (!modelMenu || cachedAgentModels?.length) return;
     let alive = true;
-    void api<AgentModelOption[]>(`/api/projects/${project.id}/agent/models`).then(list => {
+    void api<AgentModelOption[]>(saveDraft ? '/api/agent/models' : `/api/projects/${project.id}/agent/models`).then(list => {
       cachedAgentModels = list;
       if (alive) setModels(list);
     }).catch(() => {});
     return () => { alive = false; };
-  }, [project.id, modelMenu]);
+  }, [project.id, modelMenu, saveDraft]);
   useEffect(() => {
     if (!nearBottom.current) return;
     const raf = window.requestAnimationFrame(() => {
@@ -772,13 +726,14 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const createdAt = new Date().toISOString();
     setPendingUser({ id: `pending:${crypto.randomUUID()}`, role: 'user', text: prompt, createdAt, images, videos, audios, attachmentOrder, attachmentsSent: false, work: createAgentWork(createdAt), afterCount: agent.messages.length });
     try {
+      const session = saveDraft ? await saveDraft(project) : project;
       if (skillsToMount.length) {
         let currentRevision = agent.experiment?.revision || 0;
         for (const skill of skillsToMount) {
           try {
             const updatedGraph = await api<ExperimentGraph>(`/api/skill-assets/${skill.id}/use`, {
               method: 'POST',
-              body: JSON.stringify({ projectId: project.id, releaseId: skill.releaseId, mode: 'skill', expectedRevision: currentRevision }),
+              body: JSON.stringify({ projectId: session.id, releaseId: skill.releaseId, mode: 'skill', expectedRevision: currentRevision }),
             });
             currentRevision = updatedGraph.revision;
             setAgent(current => ({ ...current, experiment: updatedGraph }));
@@ -789,16 +744,16 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       const request = steering ? { prompt, expectedTurnId: agent.turnId } : {
         prompt, imageIds: images.map(image => image.id), videoIds: videos.map(video => video.id), audioIds: audios.map(audio => audio.id), attachmentOrder, referencePlanVideoId,
       };
-      const accepted = await api<AgentState>(`/api/projects/${project.id}/agent/${steering ? 'steer' : 'turns'}`, { method: 'POST', body: JSON.stringify(request) });
+      const accepted = await api<AgentState>(`/api/projects/${session.id}/agent/${steering ? 'steer' : 'turns'}`, { method: 'POST', body: JSON.stringify(request) });
       media.markSent(attachmentOrder);
       setDraft(current => current === text ? '' : current);
-      if (wasEmpty) onFirstMessageSent?.(project.id, rawPrompt);
+      if (wasEmpty) onFirstMessageSent?.(session.id, rawPrompt);
       if (connected) {
         setAgent(current => accepted.messages.length >= current.messages.length ? accepted : current);
         setPendingUser(null);
       } else {
         try {
-          setAgent(await api<AgentState>(`/api/projects/${project.id}/agent`));
+          setAgent(await api<AgentState>(`/api/projects/${session.id}/agent`));
           setPendingUser(null);
         } catch {
           setAgent(current => accepted.messages.length >= current.messages.length ? accepted : current);
@@ -860,20 +815,22 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   ), [project.id]);
   const latestUser = messages.filter(message => message.role === 'user').at(-1);
   const programs = useMemo(() => agent.messages.flatMap(message => message.role === 'assistant'
-    ? parseAgentAnswer(message.text).panels.map((panel, index) => ({ ...panel, id: agentPanelId(message.id, index), messageId: message.id, createdAt: message.createdAt })) : []), [agent.messages]);
-  const latestProgram = programs.filter(program => !latestUser || program.createdAt >= latestUser.createdAt).at(-1);
+    ? parseAgentAnswer(message.text, message.presentation).panels.map((panel, index) => ({ ...panel, id: agentPanelId(message.id, index), messageId: message.id, createdAt: message.createdAt })) : []), [agent.messages]);
   const currentPanels = programs.filter(program => !latestUser || program.createdAt >= latestUser.createdAt);
+  const latestProgram = currentPanels.at(-1);
   const published = agent.intelligentPanel && (!latestUser || agent.intelligentPanel.createdAt >= latestUser.createdAt) ? agent.intelligentPanel : undefined;
+  const latestPublishedPanel = published && (!latestProgram || published.createdAt > latestProgram.createdAt) ? published : undefined;
   const shownPanels: (AgentAnswerPanel & { id: string })[] = activeArtifact?.kind === 'ui' && activeArtifact.source
     ? [{ id: activeArtifact.id, format: activeArtifact.format || 'openui', source: activeArtifact.source, complete: activeArtifact.complete ?? true }]
-    : latestProgram && (!published || latestProgram.createdAt >= published.createdAt) ? currentPanels
-    : published ? [{ ...published, format: 'openui', complete: true }] : [];
-  const latestPanelId = latestProgram?.id || published?.id;
+    : latestPublishedPanel ? [{ ...latestPublishedPanel, format: 'openui', complete: true }] : currentPanels;
+  const latestPanelId = latestPublishedPanel
+    ? artifacts.find(artifact => artifact.kind === 'ui' && artifact.source === latestPublishedPanel.source)?.id
+    : latestProgram?.id;
   useEffect(() => {
     if (!historyLoaded) return;
     const previous = panelHistory.current;
     panelHistory.current = { loaded: true, id: latestPanelId };
-    if (previous.loaded && latestPanelId && latestPanelId !== previous.id) activate('ui', true);
+    if (previous.loaded && latestPanelId && latestPanelId !== previous.id) activate(latestPanelId, true);
   }, [historyLoaded, latestPanelId]);
 
   const [workflowRequest, setWorkflowRequest] = useState(0);
@@ -983,33 +940,21 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     if (disabled || running || preferenceSavingRef.current) return;
     preferenceSavingRef.current = true; setModelSaving(true);
     try {
-      const state = await api<AgentState>(`/api/projects/${project.id}/agent/model`, { method: 'POST', body: JSON.stringify({ model, ...(effort ? { effort } : {}) }) });
-      setAgent(current => ({ ...current, provider: state.provider, model: state.model, effort: state.effort }));
+      if (onDraftChange) {
+        const updated = { ...agent, model, effort: effort ?? currentEffort };
+        onDraftChange(project, updated);
+        setAgent(updated);
+      } else {
+        const state = await api<AgentState>(`/api/projects/${project.id}/agent/model`, { method: 'POST', body: JSON.stringify({ model, ...(effort ? { effort } : {}) }) });
+        setAgent(current => ({ ...current, provider: state.provider, model: state.model, effort: state.effort }));
+      }
       if (!keepMenuOpen) { setModelMenu(false); modelToggle.current?.focus(); }
       setError('');
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : '切换模型失败'); }
     finally { preferenceSavingRef.current = false; setModelSaving(false); }
   };
-  const changeAdaptation = async (adaptation: AgentAdaptation) => {
-    if (preferenceSavingRef.current || sendingRef.current || agent.status === 'running') return false;
-    preferenceSavingRef.current = true; setAdaptationSaving(true); setError('');
-    try {
-      const state = await api<AgentState>(`/api/projects/${project.id}/agent/adaptation`, { method: 'POST', body: JSON.stringify({ adaptation }) });
-      setAgent(current => ({ ...current, adaptation: state.adaptation }));
-      return true;
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '创作适配未能保存，请重试。'); return false; }
-    finally { preferenceSavingRef.current = false; setAdaptationSaving(false); }
-  };
-  const changePresentation = async (presentation: AgentPresentation) => {
-    if (preferenceSavingRef.current || sendingRef.current || agent.status === 'running') return;
-    preferenceSavingRef.current = true; setPresentationSaving(true); setError('');
-    try {
-      const state = await api<AgentState>(`/api/projects/${project.id}/agent/presentation`, { method: 'POST', body: JSON.stringify({ presentation }) });
-      setAgent(current => ({ ...current, presentation: state.presentation }));
-    } catch (failure) { setError(failure instanceof Error ? failure.message : '结果呈现未能保存，请重试。'); }
-    finally { preferenceSavingRef.current = false; setPresentationSaving(false); }
-  };
+
 
   const [localBloub, setLocalBloub] = useState<BloubAvatarConfig>(() => bloubConfig || readStoredBloubConfig() || DEFAULT_BLOUB_CONFIG);
   useEffect(() => {
@@ -1025,16 +970,16 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const [justCompleted, setJustCompleted] = useState(false);
   const wasRunningRef = useRef(false);
   useEffect(() => {
-    let timer: number | undefined;
-    if (wasRunningRef.current && !running && agent.status !== 'failed' && !error && !agent.error) {
-      setJustCompleted(true);
-      timer = window.setTimeout(() => setJustCompleted(false), 3800);
-    } else if (running) {
-      setJustCompleted(false);
+    if (wasRunningRef.current !== running) {
+      setJustCompleted(!running && !!activity.completedAt && !error && !agent.error);
     }
     wasRunningRef.current = running;
-    return () => { if (timer !== undefined) window.clearTimeout(timer); };
-  }, [running, agent.status, error, agent.error]);
+  }, [running, activity.completedAt, error, agent.error]);
+  useEffect(() => {
+    if (!justCompleted) return;
+    const timer = window.setTimeout(() => setJustCompleted(false), 3800);
+    return () => window.clearTimeout(timer);
+  }, [justCompleted]);
   const latestStep = useMemo(() => {
     if (!latestUser) return undefined;
     return workHistory.get(latestUser.id)?.steps.at(-1)?.label;
@@ -1459,7 +1404,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               aria-expanded={bloubOpen}
               aria-label="自定义 Bloub 头像"
               title="自定义形状、颜色与默认神态"
-              onClick={() => { setBloubOpen(open => !open); setLayoutMenuOpen(false); setPreferencesOpen(false); setModelMenu(false); }}
+              onClick={() => { setBloubOpen(open => !open); setLayoutMenuOpen(false); setModelMenu(false); }}
             >
               <Sparkles size={14} aria-hidden="true" />
               <span>形象</span>
@@ -1545,10 +1490,23 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
           {conversationError && <p className="iua-error" role="alert">{conversationError}</p>}
         </div>
         {isLaunchpad && <div className="iua-launchpad-hero">
-          <h1 className="iua-launchpad-title">{sessionMode === 'chat' ? '今天想聊点什么？' : '今天想开启什么创作？'}</h1>
+          <h1 ref={launchpadTitle} className="iua-launchpad-title">{sessionMode === 'chat' ? '今天想聊点什么？' : '今天想开启什么创作？'}</h1>
         </div>}
         <div className="iua-composer-area">
           <AgentQueuedMessages messages={queuedMessages} paused={!!agent.queuePaused} disabled={queueDisabled} canSteer={steering && !!agent.turnId} queueEnabled={queueEnabled} onResume={() => updateQueue('/resume', 'POST')} onRemove={id => updateQueue(`/${encodeURIComponent(id)}`, 'DELETE')} onSteer={id => updateQueue(`/${encodeURIComponent(id)}/steer`, 'POST', { expectedTurnId: agent.turnId })} onEdit={(id, text) => updateQueue(`/${encodeURIComponent(id)}`, 'PATCH', { prompt: text })} onAdd={text => updateQueue('', 'POST', { prompt: text })} onToggleQueue={toggleQueuing} />
+          {historyLoaded && !historyError && (
+            <ComposerBloub
+              avatar={localBloub}
+              launchpad={isLaunchpad}
+              titleRef={launchpadTitle}
+              formRef={composerFormRef}
+              snow={seasonalSnow}
+              draft={draft}
+              imageCount={media.attachments.filter(item => item.kind === 'product').length + media.pending.filter(item => item.kind === 'product').length}
+              running={running}
+              completed={justCompleted}
+            />
+          )}
           <div className="iua-v2-composer-shell">
             {seasonalSnow && (
               <div className="iua-v2-snow-stage">
@@ -1609,13 +1567,13 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                         type="button"
                         ref={modelToggle}
                         className="iua-v2-model-trigger"
-                        disabled={disabled || running || adaptationSaving || presentationSaving || modelSaving}
+                        disabled={disabled || running || modelSaving}
                         title={`${orchestratorEnabled ? 'Orchestrator · ' : ''}${currentModelLabel} ${formatEffortLabel(currentEffort)}`}
                         aria-label="选择 Agent 模型"
                         aria-expanded={modelMenu}
                         aria-controls={modelMenuId}
                         aria-haspopup="dialog"
-                        onClick={() => { setModelMenu(open => !open); setTurboMenuOpen(false); setPreferencesOpen(false); setContextMenuOpen(false); }}
+                        onClick={() => { setModelMenu(open => !open); setContextMenuOpen(false); }}
                       >
                         {orchestratorEnabled ? (
                           <>
@@ -1636,68 +1594,19 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                     {showReconnecting && <span className="iua-v2-reconnecting" role="status">重新连接中…</span>}
                   </div>
                   <div className="iua-v2-toolbar-right">
-                    <div className="iua-v2-turbo-wrap" ref={turboPickerRef}>
-                      <button
-                        type="button"
-                        ref={turboToggleRef}
-                        className="iua-v2-turbo-btn"
-                        aria-label={`执行模式：${EXECUTION_MODES.find(m => m.id === executionMode)?.label || 'Turbo'}`}
-                        title={preferencesTitle}
-                        aria-expanded={turboMenuOpen}
-                        onClick={() => { setTurboMenuOpen(open => !open); setModelMenu(false); setContextMenuOpen(false); }}
-                      >
-                        <ShieldAlertOutlineIcon size={15} />
-                        <span>{EXECUTION_MODES.find(m => m.id === executionMode)?.label || 'Turbo'}</span>
-                        <ChevronDown size={13} className="iua-v2-model-trigger-chevron" />
-                      </button>
-                      {turboMenuOpen && createPortal(
-                        <div ref={turboPopoverRef} className="iua-v2-turbo-portal" style={turboMenuPos}>
-                          <div className="iua-v2-turbo-popover" role="menu" aria-label="执行模式与回答设置">
-                            <div className="iua-v2-turbo-head">Execution Mode</div>
-                            {EXECUTION_MODES.map(mode => (
-                              <button
-                                key={mode.id}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={executionMode === mode.id}
-                                disabled={disabled || running || adaptationSaving || !historyLoaded}
-                                className="iua-v2-turbo-option"
-                                onClick={() => {
-                                  setExecutionMode(mode.id);
-                                  setTurboMenuOpen(false);
-                                  void changeAdaptation(mode.adaptation);
-                                }}
-                              >
-                                <span>
-                                  <strong>{mode.label}</strong>
-                                  <small>{mode.desc}</small>
-                                </span>
-                                {executionMode === mode.id && <Check size={14} aria-hidden="true" />}
-                              </button>
-                            ))}
-                            <div className="iua-v2-divider" role="separator" />
-                            <button
-                              type="button"
-                              ref={preferencesToggle}
-                              className="iua-v2-turbo-settings-btn"
-                              aria-expanded={preferencesOpen}
-                              aria-controls={preferencesId}
-                              onClick={() => {
-                                setTurboMenuOpen(false);
-                                setPreferencesOpen(true);
-                              }}
-                            >
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                <SlidersHorizontal size={13} aria-hidden="true" />
-                                <span>回答设置</span>
-                              </span>
-                              <ChevronRight size={13} aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>,
-                        document.body,
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      className={`iua-v2-iui-toggle${intelligentUiEnabled ? ' is-on' : ''}`}
+                      aria-pressed={intelligentUiEnabled}
+                      aria-label={intelligentUiEnabled ? '已开启 Intelligent UI（仅作用于非编码问答的 A2UI），点击关闭' : '已关闭 Intelligent UI（仅作用于非编码问答的 A2UI），点击开启'}
+                      title={intelligentUiEnabled ? 'Intelligent UI 已开启：仅控制非编码问答/分析任务的右侧 A2UI 卡片（不影响 Code Lab 编码与创作实验台）' : 'Intelligent UI 已关闭：非编码问答仅以纯文本 Markdown 回答（不影响 Code Lab 编码与创作实验台）'}
+                      disabled={disabled || running || presentationSaving || !historyLoaded}
+                      onClick={() => { void toggleIntelligentUi(); }}
+                    >
+                      {presentationSaving ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : <LayoutDashboard size={13.5} aria-hidden="true" />}
+                      <span>Intelligent UI</span>
+                      <span className="iua-v2-iui-dot" aria-hidden="true" />
+                    </button>
                     {chatLayout.showContextIndicator && (
                       <div className="iua-context-indicator" ref={contextPickerRef}>
                         <button
@@ -1707,7 +1616,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                           aria-label={`上下文占用 ${contextStats.percent}%（${formatTokenCount(contextStats.usedTokens)} / ${formatTokenCount(contextStats.limitTokens)} tokens）`}
                           title={`上下文占用约 ${contextStats.percent}% · 点击查看明细与模型配额`}
                           aria-expanded={contextMenuOpen}
-                          onClick={() => { setContextMenuOpen(open => !open); setModelMenu(false); setTurboMenuOpen(false); setPreferencesOpen(false); }}
+                          onClick={() => { setContextMenuOpen(open => !open); setModelMenu(false); }}
                         >
                           <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
                             <circle className="iua-context-ring-track" cx="10" cy="10" r="7.5" />
@@ -1825,13 +1734,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             ))}
           </div>
         </>}
-        {preferencesOpen && <div className="iua-preferences-panel" id={preferencesId} ref={preferencesPanel} role="region" aria-labelledby={`${preferencesId}-title`}>
-            <header><strong id={`${preferencesId}-title`}>回答设置</strong><button type="button" className="iua-icon-button iua-preferences-close" aria-label="收起回答设置" onClick={() => { setPreferencesOpen(false); preferencesToggle.current?.focus(); }}><X size={16} aria-hidden="true" /></button></header>
-            <p className="iua-preferences-description">保存后，对后续发送的消息生效。</p>
-            <AgentPresentationControl value={presentation} disabled={disabled || running || adaptationSaving || !historyLoaded} saving={presentationSaving} onChange={value => { void changePresentation(value); }} />
-            <AgentAdaptationControl value={adaptation} disabled={disabled || running || presentationSaving || !historyLoaded} saving={adaptationSaving} onChange={changeAdaptation} />
-            <p className="iua-preferences-description" style={{ marginTop: 10 }}>UI 组件套系：<strong>{activeUiKit.defaultCatalog === 'shadcn' ? 'shadcn/ui' : activeUiKit.defaultCatalog === 'native' ? '原生 OpenUI' : 'Open Intelligent UI'}</strong>{activeUiKit.overrideCount > 0 ? `（含 ${activeUiKit.overrideCount} 项细项覆盖）` : ''} · <a href={routePath({ kind: 'components', creativeId: project.id })} onClick={openComponentLibrary}>打开组件配置中心</a></p>
-        </div>}
+
       </div>
       <div className="iua-resizer intelligent-ui-surface" data-theme={chatRegion['data-theme']} data-region-background={chatRegion['data-region-background']} style={chatRegion.style} role="separator" aria-label="调整主对话与右侧宽度" aria-orientation="vertical" aria-controls="iua-conversation" aria-valuemin={split.bounds.minimum} aria-valuemax={split.bounds.maximum} aria-valuenow={split.bounds.width} aria-valuetext={`对话区宽度 ${split.bounds.width} 像素`} title="左右拖拽调整宽度，双击恢复默认" tabIndex={0} {...split.separator} />
       {sideChatVisible && (
@@ -1877,7 +1780,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
           )}
         </>
       )}
-      <div className="iua-output intelligent-ui-surface" {...outputRegion} ref={output}>
+      {!saveDraft && <div className="iua-output intelligent-ui-surface" {...outputRegion} ref={output}>
         <header className="iua-output-toolbar"><button type="button" className="iua-icon-button iua-summary-toggle" ref={summaryToggle} title="产物列表" aria-label={summaryOpen ? '收起产物' : '展开产物'} aria-expanded={!taskAssetsOpen && summaryOpen} aria-controls="iua-artifact-summary" onClick={() => { closeTaskAssets.current(); setSummaryOpen(open => !open); }}><ListFilter size={16} aria-hidden="true" /></button>
           <div className="iua-workspace-views" role="group" aria-label="核心工作区视图">{coreTabs.map((tab, index) => {
             const Icon = tab.icon;
@@ -1924,7 +1827,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             <div className="iua-code-lab-tab" hidden={rightView !== 'code'}><OrcaCodeLabPanel key={project.id} projectId={project.id} defaultTitle={project.title} defaultPrompt={[...agent.messages].reverse().find(m => m.role === 'user' && m.text.trim())?.text || ''} orca={agent.orca} modelOptions={modelOptions} currentModel={currentModel} currentEffort={currentEffort} disabled={disabled || running || !historyLoaded} active={rightView === 'code' && !taskAssetsOpen} onOrcaChange={orca => setAgent(current => ({ ...current, orca }))} onDraft={text => { setDraft(text); composerText.current?.focus({ preventScroll: true }); }} onSendPrompt={text => { void send(text, false); }} /></div>
             {mediaTask && <div className="iua-skill-assets-tab" hidden={rightView !== 'assets'}><SkillAssetCenter key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onContinue={() => { activate('lab'); composerText.current?.focus({ preventScroll: true }); }} disabled={disabled || running || !historyLoaded} active={rightView === 'assets' && !taskAssetsOpen} /></div>}
             {rightView === 'langfuse' && <div className="iua-langfuse-tab"><LangfuseUserPanel key={project.id} projectId={project.id} agentRunning={running} onOpenDevConsole={() => onOpenLangfuseDev?.()} inline /></div>}
-            <div className="iua-generated" hidden={rightView !== 'ui' && activeArtifact?.kind !== 'ui'} onClick={event => {
+            <div className="iua-generated" hidden={activeArtifact?.kind !== 'ui'} onClick={event => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-iui-media]');
               const artifact = link && artifacts.find(artifact => artifact.url === link.getAttribute('href') && artifact.kind === 'image');
@@ -1945,7 +1848,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             {!isWorkspaceTab(rightView) && !activeArtifact && <p className="iua-empty">这份产物已不在当前创意中，可以关闭标签页并从产物列表重新选择。</p>}
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   </section>;
 }

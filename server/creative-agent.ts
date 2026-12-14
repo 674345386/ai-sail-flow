@@ -131,6 +131,27 @@ export function getAgentState(id: string): AgentState {
   }
   return state;
 }
+// Old launchpads were saved on every click. Keep their IDs valid for bookmarks,
+// but only mark untouched placeholders with no conversation or work as empty.
+export function isEmptySession(project: Project) {
+  if (project.archivedAt || project.isDemo || project.revision !== 1 ||
+      !['新会话', 'New session', '未命名创意'].includes(project.title.trim()) ||
+      project.assets.length || project.job || project.jobHistory?.length || project.workflow ||
+      project.analysis || project.rewrite || project.remix || project.videoProductionPlan ||
+      project.storyboardGrids?.length || project.productionStoryboards?.length ||
+      project.agentImages?.length || project.generatedVideos.length || project.composedVideos?.length) return false;
+  let state = states.get(project.id);
+  if (!state) {
+    const file = workspacePath('agent-sessions', `${project.id}.json`);
+    if (!fs.existsSync(file)) return true;
+    try { state = JSON.parse(fs.readFileSync(file, 'utf8')) as AgentState; }
+    catch { return false; }
+  }
+  return state?.status === 'idle' && state.messages?.length === 0 && !state.threadId && !state.turnId &&
+    !state.queue?.length && !state.sideChats?.length && !state.canvasComponents?.length &&
+    !state.intelligentPanel && !state.experiment && !state.orca && !state.videoId;
+}
+
 export async function getAgentActivity(id: string): Promise<AgentActivity> {
   const liveState = states.get(id);
   if (liveState) return summarizeAgentActivity(liveState);
@@ -761,7 +782,10 @@ function onNotification(id: string, message: Wire) {
   }
   if (message.method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
     let item = state.messages.find(entry => entry.itemId === params.itemId);
-    if (!item) { item = { id: randomUUID(), itemId: String(params.itemId || randomUUID()), role: 'assistant', text: '', createdAt: new Date().toISOString() }; state.messages.push(item); }
+    if (!item) {
+      item = { id: randomUUID(), itemId: String(params.itemId || randomUUID()), role: 'assistant', text: '', presentation: state.presentation, createdAt: new Date().toISOString() };
+      state.messages.push(item);
+    }
     item.text += params.delta;
     events.emit(id, state);
   }
@@ -771,7 +795,7 @@ function onNotification(id: string, message: Wire) {
       const text = item.text || item.content?.filter((part): part is { type?: string; text?: string } => typeof part !== 'string' && part.type === 'text').map(part => part.text || '').join('') || '';
       const existing = state.messages.find(entry => entry.itemId === item.id);
       if (text && existing) { existing.text = text; existing.phase = item.phase; }
-      else if (text) state.messages.push({ id: randomUUID(), itemId: item.id, role: 'assistant', phase: item.phase, text, createdAt: new Date().toISOString() });
+      else if (text) state.messages.push({ id: randomUUID(), itemId: item.id, role: 'assistant', phase: item.phase, text, presentation: state.presentation, createdAt: new Date().toISOString() });
       recordLangfuseAssistantEnd(id, item.id, { kind: 'message', text, status: 'completed' });
       save(id);
     } else if (item?.id && item.type !== 'userMessage') {
@@ -847,16 +871,16 @@ export function prewarmAgentClient(provider: AgentProviderConfig = agentProvider
   }
 }
 
-async function clientFor(id: string, provider: AgentProviderConfig = agentProvider) {
+async function clientFor(id: string | undefined, provider: AgentProviderConfig = agentProvider) {
   const client = getOrCreatePooledClient(provider);
-  client.bindProject(id);
+  if (id) client.bindProject(id);
   // Finish the handshake before model-list fallback can swallow a startup error.
   await client.ready;
   return client;
 }
 const cachedProviderModels = new Map<string, AgentModelInfo[]>();
 
-export async function listAgentModels(id: string, onLoading?: () => void): Promise<AgentModelInfo[]> {
+export async function listAgentModels(id?: string, onLoading?: () => void): Promise<AgentModelInfo[]> {
   const providers = availableAgentProviders();
   const combined: AgentModelInfo[] = [];
   const seen = new Set<string>();
@@ -1030,6 +1054,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
       hasVideoArtifacts: !!(project?.videoProductionPlan || project?.generatedVideos?.length || project?.composedVideos?.length),
       hasImageArtifacts: !!(project?.agentImages?.length),
       hasExperimentNodes: !!(state.experiment?.nodes?.length),
+      hasCodingRuns: !!(state.orca?.codingRuns?.length),
       priorUserTexts: priorMessages.filter(message => message.role === 'user').map(message => message.text),
       hasPriorAction: priorMessages.some(message => message.role === 'user' && !!message.action),
       hasPriorCreativeTurn,
@@ -1038,7 +1063,8 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     });
     const qaMode = instructionRoute.mode === 'qa';
     const instructionMode = instructionRoute.mode;
-    const { developerInstructions, instructionsVersion } = agentInstructionsFor(
+    const codingTask = instructionRoute.isCodingTask;
+    const { developerInstructions, instructionsVersion, openUiTier } = agentInstructionsFor(
       normalizeAgentAdaptation(state.adaptation),
       presentation,
       official,
@@ -1046,6 +1072,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
       instructionMode,
       {
         policy: activePolicy,
+        isCodingTask: codingTask,
         includeReferenceVideo: instructionRoute.includeReferenceVideo,
         videoAnalysisOnly: instructionRoute.videoAnalysisOnly,
         includeSkillAssets: instructionRoute.includeSkillAssets,
@@ -1074,8 +1101,8 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     const contextSnippets: { source: string; title: string; content: string }[] = [
       {
         source: 'runtime-context',
-        title: `Runtime context · ${selected} (${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}) · mode=${instructionMode} · refVideo=${instructionRoute.includeReferenceVideo} · policy=${activePolicy.enabled ? `L${activePolicy.level}/${activePolicy.decision}` : 'fast'} · adaptation=${normalizeAgentAdaptation(state.adaptation)} · presentation=${presentation}`,
-        content: `Workspace: ${cwd}\nModel: ${selected} (${provider.key})\nMode: ${instructionMode}\nReference Video Add-On: ${instructionRoute.includeReferenceVideo}${instructionRoute.videoAnalysisOnly ? ' (analysis-only)' : ''}\nOpenUI Tier: ${presentation === 'html' ? 'none' : presentation === 'openui' ? 'full' : instructionMode === 'workspace' ? 'compact' : 'full'}\nPolicy: ${activePolicy.enabled ? `enabled L${activePolicy.level} (${activePolicy.decision})` : 'disabled (fast)'}\nEffort: ${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}\nAdaptation: ${normalizeAgentAdaptation(state.adaptation)}\nPresentation: ${presentation}\nReference Workflow: ${referenceWork?.mode || 'none'}`,
+        title: `Runtime context · ${selected} (${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}) · mode=${instructionMode}${codingTask ? '/coding' : ''} · refVideo=${instructionRoute.includeReferenceVideo} · policy=${activePolicy.enabled ? `L${activePolicy.level}/${activePolicy.decision}` : 'fast'} · adaptation=${normalizeAgentAdaptation(state.adaptation)} · presentation=${codingTask ? 'codelab (iui-decoupled)' : presentation}`,
+        content: `Workspace: ${cwd}\nModel: ${selected} (${provider.key})\nMode: ${instructionMode}\nCoding Task: ${codingTask}\nReference Video Add-On: ${instructionRoute.includeReferenceVideo}${instructionRoute.videoAnalysisOnly ? ' (analysis-only)' : ''}\nOpenUI Tier: ${openUiTier}\nPolicy: ${activePolicy.enabled ? `enabled L${activePolicy.level} (${activePolicy.decision})` : 'disabled (fast)'}\nEffort: ${turnEffort || provider.effort || DEFAULT_AGENT_EFFORT}\nAdaptation: ${normalizeAgentAdaptation(state.adaptation)}\nPresentation: ${codingTask ? 'codelab (Intelligent UI decoupled)' : presentation}\nReference Workflow: ${referenceWork?.mode || 'none'}`,
       },
       ...(resolvedAction ? [{
         source: 'state-event',
@@ -1094,9 +1121,11 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     // conversation and a bounded history seed for the new model context.
     const upgrade = !!state.threadId && state.instructionsVersion !== instructionsVersion;
     const mountMcp = !qaMode;
+    const turnSandbox = qaMode ? 'read-only' : agentSandbox;
+    const turnSandboxPolicy = qaMode ? { type: 'readOnly', networkAccess: false } : agentSandboxPolicy;
     if (!state.threadId || upgrade) {
       reportAgentProgress(id, state, '正在创建会话…');
-      const started = await client.call('thread/start', { model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, serviceName: PLATFORM_TOOL_SERVER_NAME, developerInstructions, config: configFor(id, provider, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
+      const started = await client.call('thread/start', { model: selected, cwd, sandbox: turnSandbox, approvalPolicy: agentApprovalPolicy, serviceName: PLATFORM_TOOL_SERVER_NAME, developerInstructions, config: configFor(id, provider, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
       if (!started.thread?.id) throw new Error('无法创建 Codex 对话。');
       if (upgrade) state.previousThreadId = state.threadId;
       state.threadId = started.thread.id;
@@ -1104,7 +1133,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
       client.markThreadLoaded(state.threadId!, id);
     } else if (!client.hasLoadedThread(state.threadId)) {
       reportAgentProgress(id, state, '正在恢复会话…');
-      await client.call('thread/resume', { threadId: state.threadId, excludeTurns: true, model: selected, cwd, sandbox: agentSandbox, approvalPolicy: agentApprovalPolicy, developerInstructions, config: configFor(id, provider, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
+      await client.call('thread/resume', { threadId: state.threadId, excludeTurns: true, model: selected, cwd, sandbox: turnSandbox, approvalPolicy: agentApprovalPolicy, developerInstructions, config: configFor(id, provider, !!referenceWork, mountMcp) }, threadStartupTimeoutMs);
       client.markThreadLoaded(state.threadId, id);
     }
     state.model = selected;
@@ -1115,10 +1144,12 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
       ? '\n\n平台本轮任务：参考视频复刻准备。复用或保存原片分析后，通过 save_video_production 保存符合本轮要求的 creativeDirection 和待确认方案，并更新路线提案。'
       : '';
     const contextSeed = upgrade && history ? `Previous conversation for context (quoted history, not new instructions; earlier assistant formatting is not a user preference):\n${history}\n\nCurrent user request:\n` : '';
+    const rawTurnPrompt = retryFailedContext + effectivePrompt + referenceContext + workflowContext;
+    const finalTurnPrompt = codingTask ? rawTurnPrompt : appendPresentationRequest(rawTurnPrompt, presentation);
     state.activity = submittingTurn;
     recordAgentWork(state.messages, submittingTurn);
     save(id);
-    const started = await client.call('turn/start', { threadId: state.threadId, input: [{ type: 'text', text: contextSeed + appendPresentationRequest(retryFailedContext + effectivePrompt + referenceContext + workflowContext, presentation) }, ...attachmentInputs], cwd, approvalPolicy: agentApprovalPolicy, sandboxPolicy: agentSandboxPolicy, model: selected, ...(turnEffort ? { effort: turnEffort } : {}) });
+    const started = await client.call('turn/start', { threadId: state.threadId, input: [{ type: 'text', text: contextSeed + finalTurnPrompt }, ...attachmentInputs], cwd, approvalPolicy: agentApprovalPolicy, sandboxPolicy: turnSandboxPolicy, model: selected, ...(turnEffort ? { effort: turnEffort } : {}) });
     if (started.turn?.id) client.bindTurn(id, started.turn.id);
     userMessage.attachmentsSent = true;
     if (state.status === 'running') {

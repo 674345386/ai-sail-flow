@@ -39,9 +39,10 @@ import {
   type ThemeMode,
 } from './intelligent-ui/theme';
 import type { AgentThemeController } from './intelligent-ui/useAgentTheme';
+import InviteAdminPanel from './InviteAdminPanel';
 import './workspace-settings.css';
 
-export type SettingsTab = 'general' | 'appearance' | 'concurrency' | 'models';
+export type SettingsTab = 'general' | 'appearance' | 'concurrency' | 'models' | 'invites';
 
 export interface WorkspaceSettingsStatus {
   imageGeneration?: { configured: boolean; baseUrl: string; model: string; models: string[] };
@@ -103,6 +104,13 @@ const TABS: {
     keywords: '模型 连接 图片 视频 minimax omni 存储 models',
     title: '模型与连接',
     description: '管理图片生成渠道、视频生成引擎以及参考素材私有存储。',
+  },
+  {
+    id: 'invites',
+    label: '邀请码管理',
+    keywords: '邀请码 门禁 内测 访问 权限 invite code access beta admin',
+    title: '邀请码管理',
+    description: '生成限次或限时邀请码、复制专属邀请链接，以及管理已发放邀请码状态。',
   },
 ];
 
@@ -455,7 +463,8 @@ export default function WorkspaceSettingsDialog({
                     shape={bloub.shape}
                     color={bloub.color}
                     expression={bloub.expression}
-                    frozenAt={0}
+                    followPointer
+                    ambient="subtle"
                   />
                 ) : avatarUrl ? (
                   <img src={avatarUrl} alt="" />
@@ -957,6 +966,8 @@ export default function WorkspaceSettingsDialog({
                 </div>
               </>
             )}
+
+            {activeTab === 'invites' && <InviteAdminPanel />}
           </div>
         </section>
       </div>

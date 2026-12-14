@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { defaultMarket, defaultReplication, defaultWorkspace, emptyProduct, inProgressCount, stageOf, type Project, type WorkspaceProject } from '../shared/domain';
+import { defaultProjectId, defaultReplication, defaultWorkspace, emptyProject, inProgressCount, stageOf, type Project, type WorkspaceProject } from '../shared/domain';
 import { dataDir, workspaceDirectory, workspaceResource } from './workspace-storage';
 
 export { dataDir } from './workspace-storage';
+export { defaultProjectId } from '../shared/domain';
 export const uploadDir = path.join(dataDir, 'uploads');
-export const defaultProjectId = '00000000-0000-4000-8000-000000000001';
 const workspaceGroups = workspaceResource(() => {
   const directory = workspaceDirectory('workspace-projects');
   const records = new Map<string, WorkspaceProject>();
@@ -50,10 +50,15 @@ const workspaceCreatives = workspaceResource(() => {
   return { directory, records, events };
 });
 
+function resolveParentProjectId(parentProjectId: Project['parentProjectId']) {
+  return parentProjectId && getWorkspaceProject(parentProjectId) ? parentProjectId : defaultProjectId;
+}
+
 function recoverProject(project: Project) {
   let changed = false;
-  if (!project.parentProjectId || !getWorkspaceProject(project.parentProjectId)) {
-    project.parentProjectId = defaultProjectId;
+  const parentProjectId = resolveParentProjectId(project.parentProjectId);
+  if (parentProjectId !== project.parentProjectId) {
+    project.parentProjectId = parentProjectId;
     changed = true;
   }
   // Records created before video rendering was introduced remain readable.
@@ -112,9 +117,22 @@ function writeRecord<T extends { id: string; revision: number }>(directory: stri
 }
 export function saveProject(project: Project) {
   const { directory, records, events } = workspaceCreatives();
-  const saved = writeRecord(directory, records, project);
+  const saved = writeRecord(directory, records, { ...project, parentProjectId: resolveParentProjectId(project.parentProjectId) });
   events.emit(saved.id, saved);
   return saved;
+}
+export function deleteWorkspaceProject(id: string) {
+  const { directory, records } = workspaceGroups();
+  if (id === defaultProjectId || !records.has(id)) return;
+  const { records: creatives } = workspaceCreatives();
+  fs.rmSync(path.join(directory, `${id}.json`), { force: true });
+  records.delete(id);
+  // Refresh the live index. On reload, recoverProject applies the same fallback to stored sessions.
+  for (const creative of creatives.values()) {
+    if (creative.parentProjectId === id) {
+      creatives.set(creative.id, { ...creative, parentProjectId: defaultProjectId });
+    }
+  }
 }
 export function subscribeProject(id: string, listener: (project: Project) => void) {
   const { events } = workspaceCreatives();
@@ -132,12 +150,5 @@ export function listProjects() {
 }
 export function createProject(parentProjectId = defaultProjectId, title?: string) {
   if (!getWorkspaceProject(parentProjectId)) throw new Error('所属项目不存在。');
-  const id = randomUUID();
-  const now = new Date().toISOString();
-  return saveProject({
-    id, parentProjectId, title: title || '未命名创意', createdAt: now, updatedAt: now, revision: 0, isDemo: false,
-    product: { ...emptyProduct }, market: { ...defaultMarket }, replication: { ...defaultReplication }, assets: [], analysis: null, rewrite: null,
-    rewriteStale: false, generatedVideos: [], composedVideos: [], productionMode: 'veo-native', promptFlow: 'localized', ttsVoice: '', job: null, usage: { input: 0, output: 0 },
-    breakdownType: 'shot', storyboardGridSize: 3, storyboardGrids: [],
-  });
+  return saveProject(emptyProject(randomUUID(), parentProjectId, title));
 }

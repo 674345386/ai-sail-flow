@@ -1,11 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
-import { FolderOpen, Mic, SlidersHorizontal, Snowflake, Sparkles, Trash2, Zap, Cpu } from 'lucide-react';
+import { FolderOpen, Mic, Snowflake, Sparkles, Trash2, Cpu } from 'lucide-react';
 
 export type SlashActionId =
   | 'model'
   | 'orchestrator'
-  | 'turbo'
-  | 'settings'
   | 'assets'
   | 'voice'
   | 'snow'
@@ -27,8 +25,6 @@ export type AgentSlashMenuHandle = {
 const SLASH_ACTIONS: SlashActionItem[] = [
   { id: 'model', command: '/model', title: 'Switch Model', description: '选择模型或调整推理强度', keywords: 'model gemini claude deepseek effort 模型' },
   { id: 'orchestrator', command: '/orchestrator', title: 'Toggle Orchestrator', description: '开启或关闭多模型协同编排模式', keywords: 'orchestrator route auto 编排' },
-  { id: 'turbo', command: '/turbo', title: 'Execution Mode', description: '切换 Turbo / Balanced / Guided / Native 模式', keywords: 'turbo mode adaptation 速度 模式' },
-  { id: 'settings', command: '/settings', title: 'Response Settings', description: '打开结果呈现与创作适配面板（回答设置）', keywords: 'settings preferences 回答设置 偏好' },
   { id: 'assets', command: '/assets', title: 'Attach or Browse Assets', description: '添加本地素材或打开素材库', keywords: 'assets upload media file 素材 附件' },
   { id: 'voice', command: '/voice', title: 'Voice Dictation', description: '启动语音听写输入', keywords: 'voice mic speech live 语音 麦克风' },
   { id: 'snow', command: '/snow', title: 'Seasonal Touches', description: '显示或隐藏飘雪与霜花视觉装饰', keywords: 'snow frost seasonal winter 飘雪 季节' },
@@ -39,8 +35,6 @@ function ActionIcon({ id }: { id: SlashActionId }) {
   switch (id) {
     case 'model': return <Cpu size={14} aria-hidden="true" />;
     case 'orchestrator': return <Sparkles size={14} aria-hidden="true" />;
-    case 'turbo': return <Zap size={14} aria-hidden="true" />;
-    case 'settings': return <SlidersHorizontal size={14} aria-hidden="true" />;
     case 'assets': return <FolderOpen size={14} aria-hidden="true" />;
     case 'voice': return <Mic size={14} aria-hidden="true" />;
     case 'snow': return <Snowflake size={14} aria-hidden="true" />;

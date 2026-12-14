@@ -1,14 +1,15 @@
 import { DEFAULT_IMAGE_MODEL } from '../shared/image-generation-options';
 import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from 'react';
 import { Activity as ActivityIcon, Archive, ArchiveRestore, BookOpen, Check, ChevronRight, FolderOpen, Images, Info, Layers, LoaderCircle, Package, PanelLeftClose, PanelLeftOpen, Pin, Plus, Settings, SquareTerminal, X } from 'lucide-react';
-import { defaultWorkspace, type Project, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
-import { api } from './api';
+import { defaultProjectId, defaultWorkspace, emptyProject, type Project, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
+import { api, INVITE_REQUIRED_EVENT } from './api';
 import { promptMediaKind } from '../shared/prompt-media';
 import { useAgentTheme } from './intelligent-ui/useAgentTheme';
 import WorkspaceSettingsDialog, { type ModelConnectionPayload, type SettingsTab } from './WorkspaceSettingsDialog';
 import { authDisplayName, authEmail, authErrorMessage, authRedirectUrl, initialAuthState, publicAuthRequired, syncPublicServerSession, supabase, loadAuthAvailability, unknownAuthAvailability, validEmail, validEmailCode, withAuthTimeout, readAuthCallback, clearAuthCallback, type AuthAvailability, type SailAuthState } from './auth';
 import AccountMenu from './AccountMenu';
 import AuthDialog from './AuthDialog';
+import InviteGate, { readUrlInviteCode, stripUrlInviteCode, verifyInviteCodeRequest } from './InviteGate';
 import WelcomeProfileDialog from './WelcomeProfileDialog';
 import { isNewUserFirstLogin, needsProfileSetup, saveUserProfile, useProfileAvatar, useProfileBloub } from './userProfile';
 import { writeStoredBloubConfig, type BloubAvatarConfig } from './bloub/bloubConfig';
@@ -48,12 +49,22 @@ const ComponentStudio = lazy(() => import('./component-comparison/ComponentStudi
 const studioOAuthOriginKey = 'sail-component-library-oauth-creative';
 
 type Status = {
+  model?: string; effort?: string; configured?: boolean;
   imageGeneration?: { configured: boolean; baseUrl: string; model: string; models: string[] };
   concurrency?: { projectImageConcurrency: number; projectVideoConcurrency: number; globalVideoConcurrency: number };
   keyframeStorage?: { configured: boolean; url: string; bucket: string };
   videoGeneration: { configured: boolean };
   minimaxVideoGeneration?: { configured: boolean; endpoint?: string };
 };
+function sessionDraft(parentProjectId: string, status: Status) {
+  const title = getLang() === 'en' ? 'New session' : '新会话';
+  return {
+    project: emptyProject(`draft:${crypto.randomUUID()}`, parentProjectId, title),
+    agent: { status: 'idle', messages: [], model: status.model, effort: status.effort } satisfies AgentState,
+  };
+}
+const isDraft = (project: Project | null) => project?.id.startsWith('draft:') === true;
+
 function Field({ label, hint, error, errorId, children, className = '' }: { label: string; hint?: string; error?: string; errorId?: string; children: ReactNode; className?: string }) {
   return <label className={`field ${error ? 'invalid' : ''} ${className}`}><span className="field-label">{label}</span>{children}{error && <span className="field-error" id={errorId}>{error}</span>}{hint && <span className="field-hint">{hint}</span>}</label>;
 }
@@ -128,8 +139,11 @@ export default function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectGroups, setProjectGroups] = useState<WorkspaceProject[]>([]);
   const [organizationDialog, setOrganizationDialog] = useState<OrganizationDialog | null>(null);
+  const [workspaceProjectToDelete, setWorkspaceProjectToDelete] = useState<WorkspaceProject | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
+  const [editorKey, setEditorKey] = useState('');
+  const [focusRequest, setFocusRequest] = useState(0);
   const [status, setStatus] = useState<Status>({ videoGeneration: { configured: false } });
   const [showLanding, setShowLanding] = useState(true);
   const [componentLibrary, setComponentLibrary] = useState<ComponentLibraryRoute | null>(() => {
@@ -183,6 +197,15 @@ export default function App() {
   }, [rightWorkbenchVisible, sidebarPinned, cancelSidebarEdgeHide]);
   const [bootError, setBootError] = useState('');
   const [auth, setAuth] = useState<SailAuthState>(initialAuthState);
+  const [inviteGate, setInviteGate] = useState<{ initialized: boolean; enabled: boolean; verified: boolean }>({
+    initialized: false,
+    enabled: false,
+    verified: true,
+  });
+  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
+  const [inviteDialogSeed, setInviteDialogSeed] = useState<{ code: string; error: string }>({ code: '', error: '' });
+  const pendingInviteActionRef = useRef<'enter' | null>(null);
+  const urlInviteHandledRef = useRef(false);
   const workspaceAccount = publicAuthRequired ? auth.session?.user.id || '' : 'local';
   const [loadedAccount, setLoadedAccount] = useState('');
   const workspaceVisible = !publicAuthRequired || !!workspaceAccount && loadedAccount === workspaceAccount;
@@ -235,7 +258,7 @@ export default function App() {
   const current = useRef<Project | null>(null);
   const sessionCacheRef = useRef(new Map<string, { project: Project; agent?: AgentState }>());
   const switchAbortRef = useRef<AbortController | null>(null);
-  const createSessionAbortRef = useRef<AbortController | null>(null);
+  const savingDraft = useRef<{ id: string; promise: Promise<Project> } | null>(null);
   const landingEnteredRef = useRef(false);
   const pendingLandingLaunchpadRef = useRef(false);
   const putSessionCache = useCallback((p: Project, agent?: AgentState) => {
@@ -248,8 +271,10 @@ export default function App() {
       if (oldest) cache.delete(oldest);
     }
   }, []);
-  const adopt = useCallback((p: Project, agent?: AgentState) => {
+  const adopt = useCallback((p: Project, agent?: AgentState, keepEditor = false) => {
     if (current.current?.id === p.id && current.current.revision > p.revision) return;
+    // Keep the composer mounted across the first write, including an in-flight upload.
+    if (!keepEditor && current.current?.id !== p.id) setEditorKey(p.id);
     putSessionCache(p, agent);
     current.current = p;
     setProject(p);
@@ -273,16 +298,77 @@ export default function App() {
     if (!publicAuthRequired) return;
     switchAbortRef.current?.abort();
     sessionCacheRef.current.clear();
+    savingDraft.current = null;
+    landingEnteredRef.current = false;
     current.current = null;
     setProject(null); setProjects([]); setProjectGroups([]);
     setLoadedAccount(''); setRouteReady(false);
     setError(''); setBootError(''); setNotice('');
-    setOrganizationDialog(null); setAssetLibraryOpen(false); setInitialMedia(null);
+    setOrganizationDialog(null); setWorkspaceProjectToDelete(null); setAssetLibraryOpen(false); setInitialMedia(null);
   }, [workspaceAccount]);
+  useEffect(() => {
+    const onRequired = () => {
+      setInviteGate({ initialized: true, enabled: true, verified: false });
+      setShowLanding(true);
+      setInviteDialogOpen(true);
+    };
+    window.addEventListener(INVITE_REQUIRED_EVENT, onRequired);
+    return () => window.removeEventListener(INVITE_REQUIRED_EVENT, onRequired);
+  }, []);
+  useEffect(() => {
+    if (urlInviteHandledRef.current || !inviteGate.initialized || !inviteGate.enabled || inviteGate.verified) return;
+    const fromUrl = readUrlInviteCode();
+    if (!fromUrl) return;
+    urlInviteHandledRef.current = true;
+    void (async () => {
+      try {
+        const result = await verifyInviteCodeRequest(fromUrl);
+        if (result.ok) {
+          stripUrlInviteCode();
+          setInviteGate({ initialized: true, enabled: true, verified: true });
+          setInviteDialogOpen(false);
+        } else {
+          setInviteDialogSeed({ code: fromUrl, error: result.error || '邀请码无效，请核对后重试。' });
+          setInviteDialogOpen(true);
+        }
+      } catch {
+        setInviteDialogSeed({ code: fromUrl, error: '无法连接验证服务，请稍后重试。' });
+        setInviteDialogOpen(true);
+      }
+    })();
+  }, [inviteGate.enabled, inviteGate.initialized, inviteGate.verified]);
+  useEffect(() => {
+    if (!inviteGate.initialized || !inviteGate.enabled || inviteGate.verified) return;
+    if (!showLanding && !componentLibrary) {
+      setInviteDialogOpen(true);
+    }
+  }, [componentLibrary, inviteGate.enabled, inviteGate.initialized, inviteGate.verified, showLanding]);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
+        const headers = new Headers();
+        if (auth.session?.access_token) headers.set('Authorization', `Bearer ${auth.session.access_token}`);
+        const response = await fetch('/api/invite/status', { headers, credentials: 'same-origin' });
+        const data = await response.json().catch(() => null) as { enabled?: boolean; verified?: boolean } | null;
+        if (!cancelled) {
+          setInviteGate({
+            initialized: true,
+            enabled: Boolean(data?.enabled),
+            verified: data?.enabled ? Boolean(data?.verified) : true,
+          });
+        }
+      } catch {
+        if (!cancelled) setInviteGate({ initialized: true, enabled: false, verified: true });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [auth.initialized, auth.session?.access_token]);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (!inviteGate.initialized || (inviteGate.enabled && !inviteGate.verified)) return;
         if (publicAuthRequired && (!auth.initialized || !auth.session)) return;
         if (publicAuthRequired && auth.session) await syncPublicServerSession(auth.session.access_token);
         const [list, groups, modelStatus] = await Promise.all([api<ProjectSummary[]>('/api/projects'), api<WorkspaceProject[]>('/api/workspace/projects'), api<Status>('/api/status')]);
@@ -292,14 +378,15 @@ export default function App() {
         const wanted = route?.kind === 'creative' ? route.id : route?.kind === 'components' ? route.creativeId : '';
         const missing = !!wanted && !list.some(p => p.id === wanted);
         if (wanted && !missing) preferred = wanted;
-        const activeProjects = list.filter(p => !p.archivedAt);
-        const id = (wanted && !missing ? wanted : '') || activeProjects.find(p => p.id === preferred)?.id || activeProjects[0]?.id || list.find(p => p.id === preferred)?.id || list[0]?.id;
-        const bundle = id ? await api<{ project: Project; agent?: AgentState }>(`/api/projects/${id}/bundle`)
-          : route?.kind === 'components' ? null : { project: await api<Project>('/api/projects', { method: 'POST', body: '{}' }), agent: undefined };
-        const latestList = !id && bundle ? await api<ProjectSummary[]>('/api/projects') : list;
+        const activeProjects = list.filter(p => !p.archivedAt && !p.emptySession);
+        const id = (wanted && !missing ? wanted : '') || activeProjects.find(p => p.id === preferred)?.id || activeProjects[0]?.id
+          || list.find(p => p.archivedAt && p.id === preferred)?.id || list.find(p => p.archivedAt)?.id;
+        const draftParent = route?.kind === 'draft' ? route.parentProjectId : list.find(p => p.id === preferred)?.parentProjectId;
+        const bundle = route?.kind !== 'draft' && id ? await api<{ project: Project; agent?: AgentState }>(`/api/projects/${id}/bundle`)
+          : route?.kind === 'components' ? null : sessionDraft(groups.find(group => group.id === draftParent)?.id || defaultProjectId, modelStatus);
         if (!cancelled) {
           replaceNextUrl(); setStatus(modelStatus);
-          const activeLandingSession = landingEnteredRef.current ? current.current : null;
+          const activeLandingSession = landingEnteredRef.current || isDraft(current.current) ? current.current : null;
           if (bundle && !activeLandingSession) { adopt(bundle.project, bundle.agent); setShowArchived(Boolean(bundle.project.archivedAt)); }
           if (route && route.kind !== 'landing') {
             setShowLanding(false);
@@ -307,7 +394,7 @@ export default function App() {
             setShowGenerationTasks(route.kind === 'jobs');
           }
           if (missing) setError('链接中的创意不存在或已被删除，已为你打开默认创意。');
-          const mergedList = activeLandingSession && !latestList.some(item => item.id === activeLandingSession.id)
+          const mergedList = activeLandingSession && !isDraft(activeLandingSession) && !list.some(item => item.id === activeLandingSession.id)
             ? [{
               id: activeLandingSession.id,
               parentProjectId: activeLandingSession.parentProjectId,
@@ -318,16 +405,16 @@ export default function App() {
               isDemo: activeLandingSession.isDemo,
               stage: 0,
               inProgressCount: 0,
-            }, ...latestList]
-            : latestList;
+            }, ...list]
+            : list;
           setProjects(mergedList); setProjectGroups(groups);
           setLoadedAccount(workspaceAccount); setRouteReady(true);
         }
       } catch (e) { if (!cancelled) setBootError(e instanceof Error ? e.message : '无法连接工作台'); }
     })();
     return () => { cancelled = true; };
-  }, [adopt, auth.initialized, auth.session?.access_token, recentProjectKey, workspaceAccount]);
-  useEffect(() => { if (workspaceVisible && project?.id) { try { localStorage.setItem(recentProjectKey, project.id); } catch {} } }, [workspaceVisible, project?.id, recentProjectKey]);
+  }, [adopt, auth.initialized, auth.session?.access_token, inviteGate.enabled, inviteGate.initialized, inviteGate.verified, recentProjectKey, workspaceAccount]);
+  useEffect(() => { if (workspaceVisible && project?.id && !isDraft(project)) { try { localStorage.setItem(recentProjectKey, project.id); } catch {} } }, [workspaceVisible, project?.id, recentProjectKey]);
   useEffect(() => {
     if (!supabase) { setAuth({ ...initialAuthState, initialized: true }); return; }
     let cancelled = false;
@@ -476,7 +563,7 @@ export default function App() {
     agentActivity.receiveActivityUpdate,
   );
   const updates = useWorkspaceUpdates(
-    workspaceVisible && !showLanding && !componentLibrary ? project?.id : undefined,
+    workspaceVisible && !showLanding && !componentLibrary && !isDraft(project) ? project?.id : undefined,
     workspaceAccount,
     agentConversationVisible ? 'conversation' : '',
     update => {
@@ -496,11 +583,15 @@ export default function App() {
   useEffect(() => {
     if (project?.id && updates?.agent) putSessionCache(project, updates.agent);
   }, [project, updates?.agent, putSessionCache]);
+  useEffect(() => {
+    if (!project || (!project.assets.length && !updates?.agent?.messages.length)) return;
+    setProjects(prev => prev.some(item => item.id === project.id && item.emptySession)
+      ? prev.map(item => item.id === project.id ? { ...item, emptySession: false } : item)
+      : prev);
+  }, [project?.id, project?.assets.length, updates?.agent?.messages.length]);
   useEffect(() => { if (notice) { const t = setTimeout(() => setNotice(''), 3600); return () => clearTimeout(t); } }, [notice]);
   const switchProject = async (id: string) => {
-    createSessionAbortRef.current?.abort();
-    createSessionAbortRef.current = null;
-    setBusy(currentBusy => currentBusy === '正在新建会话' ? '' : currentBusy);
+    setFocusRequest(0);
     setError('');
     setShowLanding(false);
     setShowMediaLibrary(false);
@@ -524,9 +615,10 @@ export default function App() {
       if (switchAbortRef.current === controller) switchAbortRef.current = null;
     }
   };
-  const prependCreatedSummary = (next: Project) => {
+  const prependCreatedSummary = useCallback((next: Project, emptySession = false) => {
     const summary: ProjectSummary = {
       id: next.id,
+      emptySession,
       parentProjectId: next.parentProjectId,
       title: next.title,
       createdAt: next.createdAt,
@@ -537,47 +629,65 @@ export default function App() {
       inProgressCount: 0,
     };
     setProjects(prev => [summary, ...prev.filter(item => item.id !== next.id)]);
-  };
-  const quickNewSession = async (fixedParentId?: string) => {
-    createSessionAbortRef.current?.abort();
-    const controller = new AbortController();
-    createSessionAbortRef.current = controller;
-    landingEnteredRef.current = true;
-    setBusy('正在新建会话');
-    setError('');
-    try {
-      const parentId = fixedParentId || current.current?.parentProjectId || projectGroups[0]?.id;
-      const title = getLang() === 'en' ? 'New session' : '新会话';
-      const next = await api<Project>('/api/projects', { method: 'POST', signal: controller.signal, timeoutMs: 15_000, body: JSON.stringify({ ...(parentId ? { parentProjectId: parentId } : {}), title }) });
-      if (controller.signal.aborted) return;
-      try { localStorage.setItem(`sail-agent-session-mode:${next.id}`, 'task'); } catch { /* ignore */ }
-      adopt(next, { status: 'idle', messages: [] });
-      prependCreatedSummary(next);
-      setAgentEntryDraft(null);
-      setTaskAssetsProjectId(null);
-      setAssetLibraryOpen(false);
-      setShowLanding(false);
-      setShowMediaLibrary(false);
-      setShowGenerationTasks(false);
-      setShowLangfuseDev(false);
-      setShowArchived(false);
-      setSidebarOpen(false);
-      void refreshList().catch(() => {});
-    } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '新建会话失败，请重试。');
-    } finally {
-      if (createSessionAbortRef.current === controller) {
-        createSessionAbortRef.current = null;
-        setBusy(currentBusy => currentBusy === '正在新建会话' ? '' : currentBusy);
+  }, []);
+  const saveDraft = useCallback(async (draft: Project): Promise<Project> => {
+    if (!isDraft(draft)) return draft;
+    if (savingDraft.current?.id === draft.id) return savingDraft.current.promise;
+    if (current.current?.id !== draft.id) throw new Error('会话已切换。');
+    const { parentProjectId, title } = draft;
+    const promise = api<Project>('/api/projects', {
+      method: 'POST', timeoutMs: 15_000, body: JSON.stringify({ parentProjectId, title }),
+    }).then(async next => {
+      if (current.current?.id !== draft.id) throw new Error('会话已切换。');
+      const settings = sessionCacheRef.current.get(draft.id)?.agent;
+      replaceNextUrl();
+      adopt(next, settings, true);
+      prependCreatedSummary(next, true);
+      if (settings?.model && (settings.model !== status.model || settings.effort !== status.effort)) {
+        await api(`/api/projects/${next.id}/agent/model`, {
+          method: 'POST', body: JSON.stringify({ model: settings.model, effort: settings.effort }),
+        });
       }
-    }
-  };
+      if (settings?.presentation === 'text') {
+        await api(`/api/projects/${next.id}/agent/presentation`, {
+          method: 'POST', body: JSON.stringify({ presentation: settings.presentation }),
+        });
+      }
+      return next;
+    });
+    savingDraft.current = { id: draft.id, promise };
+    try { return await promise; }
+    finally { if (savingDraft.current?.promise === promise) savingDraft.current = null; }
+  }, [adopt, prependCreatedSummary, status.model, status.effort]);
   const openNewCreative = (fixedParentId?: string) => {
-    void quickNewSession(fixedParentId);
+    switchAbortRef.current?.abort();
+    landingEnteredRef.current = true;
+    const active = current.current;
+    const parentId = fixedParentId || active?.parentProjectId || defaultProjectId;
+    const agent = active && sessionCacheRef.current.get(active.id)?.agent;
+    const reuse = active?.parentProjectId === parentId && (isDraft(active) ||
+      (agent?.status === 'idle' && !agent.messages.length && !active.assets.length &&
+        projects.some(item => item.id === active.id && item.emptySession)));
+    if (!reuse) {
+      const draft = sessionDraft(parentId, status);
+      adopt(draft.project, draft.agent);
+      setAgentEntryDraft(null);
+    }
+    setFocusRequest(value => value + 1);
+    setError('');
+    setTaskAssetsProjectId(null);
+    setAssetLibraryOpen(false);
+    setShowLanding(false);
+    setShowMediaLibrary(false);
+    setShowGenerationTasks(false);
+    setShowLangfuseDev(false);
+    setShowArchived(false);
+    setSidebarOpen(false);
   };
   const autoTitleProject = useCallback(async (projectId: string, prompt: string) => {
-    const target = current.current;
-    if (!target || target.id !== projectId) return;
+    setProjects(prev => prev.map(item => item.id === projectId ? { ...item, emptySession: false } : item));
+    const target = sessionCacheRef.current.get(projectId)?.project;
+    if (!target) return;
     const rawTitle = (target.title || '').trim();
     const isPlaceholder = !rawTitle || rawTitle === '新会话' || rawTitle === 'New session' || rawTitle === '新的创意' || rawTitle === 'New creative' || rawTitle === '未命名创意';
     if (!isPlaceholder) return;
@@ -594,10 +704,11 @@ export default function App() {
         method: 'PUT',
         body: JSON.stringify({ revision: target.revision, title: cleaned, parentProjectId: target.parentProjectId || '' }),
       });
-      adopt(updated);
+      if (current.current?.id === updated.id) adopt(updated);
+      else putSessionCache(updated);
       setProjects(prev => prev.map(item => item.id === updated.id ? { ...item, title: updated.title } : item));
     } catch { /* Non-blocking auto-title; user can still rename manually. */ }
-  }, [adopt]);
+  }, [adopt, putSessionCache]);
   const submitOrganization = (title: string, parentId: string, skills: SkillSelection[] = []) => perform('正在保存', async () => {
     if (!organizationDialog) return;
     if (organizationDialog.kind === 'project-new') {
@@ -642,45 +753,48 @@ export default function App() {
     await refreshList();
     setNotice(archived ? '创意已归档，可在已归档创意中恢复' : '创意已恢复到所属工作空间');
   });
-  const isBlankLaunchpadSession = (candidate: Project | null): candidate is Project => {
-    if (!candidate || candidate.archivedAt) return false;
-    if ((candidate.assets?.length ?? 0) > 0) return false;
-    const rawTitle = (candidate.title || '').trim();
-    const isPlaceholder = !rawTitle || rawTitle === '新会话' || rawTitle === 'New session';
-    if (!isPlaceholder) return false;
-    const cached = sessionCacheRef.current.get(candidate.id)?.agent;
-    return !!cached && cached.status === 'idle' && cached.messages.length === 0;
+  const closeWorkspaceProjectDeletion = () => {
+    if (busy) return;
+    setError('');
+    setWorkspaceProjectToDelete(null);
   };
+  const confirmWorkspaceProjectDeletion = (group: WorkspaceProject) => perform('正在删除工作空间', async () => {
+    await api(`/api/workspace/projects/${group.id}`, { method: 'DELETE', body: JSON.stringify({ revision: group.revision }) });
+    setProjectGroups(previous => previous.filter(item => item.id !== group.id));
+    setProjects(previous => previous.map(item => item.parentProjectId === group.id ? { ...item, parentProjectId: defaultProjectId } : item));
+    for (const [id, entry] of sessionCacheRef.current) {
+      if (entry.project.parentProjectId === group.id) {
+        sessionCacheRef.current.set(id, { ...entry, project: { ...entry.project, parentProjectId: defaultProjectId } });
+      }
+    }
+    const active = current.current;
+    if (active?.parentProjectId === group.id) adopt({ ...active, parentProjectId: defaultProjectId });
+    setWorkspaceProjectToDelete(null);
+    setNotice(`已删除工作空间「${group.title}」`);
+    void refreshList().catch(() => {});
+  });
   const enterWorkspace = () => {
+    if (inviteGate.enabled && !inviteGate.verified) {
+      pendingInviteActionRef.current = 'enter';
+      setInviteDialogSeed(current => ({ code: current.code || readUrlInviteCode(), error: '' }));
+      setInviteDialogOpen(true);
+      return;
+    }
     if (publicAuthRequired && !auth.session) {
       pendingLandingLaunchpadRef.current = true;
       setAuthOpen(true);
       return;
     }
     pendingLandingLaunchpadRef.current = false;
-    landingEnteredRef.current = true;
-    if (isBlankLaunchpadSession(current.current)) {
-      try { localStorage.setItem(`sail-agent-session-mode:${current.current.id}`, 'task'); } catch { /* ignore */ }
-      adopt(current.current, { status: 'idle', messages: [] });
-      setAgentEntryDraft(null);
-      setTaskAssetsProjectId(null);
-      setAssetLibraryOpen(false);
-      setShowLanding(false);
-      setSidebarOpen(false);
-      setShowMediaLibrary(false);
-      setShowGenerationTasks(false);
-      setShowLangfuseDev(false);
-      setShowArchived(false);
-      return;
-    }
-    void quickNewSession();
+    openNewCreative();
   };
   useEffect(() => {
     if (!pendingLandingLaunchpadRef.current || componentLibrary) return;
+    if (inviteGate.enabled && !inviteGate.verified) return;
     if (publicAuthRequired && (!auth.initialized || !auth.session)) return;
     if (profileWelcomeOpen || pendingAgentPrompt !== null || !routeReady || !workspaceVisible) return;
     enterWorkspace();
-  }, [componentLibrary, auth.initialized, auth.session?.user.id, profileWelcomeOpen, pendingAgentPrompt, routeReady, workspaceVisible]);
+  }, [componentLibrary, inviteGate.enabled, inviteGate.verified, auth.initialized, auth.session?.user.id, profileWelcomeOpen, pendingAgentPrompt, routeReady, workspaceVisible]);
   const startAgentEntry = (prompt: string, files: File[] = []) => {
     if (busy || agentEntryStarting.current) return;
     if (!prompt.trim() && files.length === 0) {
@@ -690,6 +804,10 @@ export default function App() {
     pendingAgentFiles.current = files;
     try { sessionStorage.setItem('sail-agent-entry-prompt', prompt); } catch { /* The in-memory draft still works. */ }
     setPendingAgentPrompt(prompt);
+    if (inviteGate.enabled && !inviteGate.verified) {
+      setInviteDialogSeed(current => ({ code: current.code || readUrlInviteCode(), error: '' }));
+      setInviteDialogOpen(true);
+    }
   };
   const clearAgentEntry = () => {
     setPendingAgentPrompt(null);
@@ -698,6 +816,7 @@ export default function App() {
   };
   useEffect(() => {
     if (componentLibrary || pendingAgentPrompt === null || agentEntryStarting.current) return;
+    if (inviteGate.enabled && !inviteGate.verified) { setInviteDialogOpen(true); return; }
     if (publicAuthRequired && !auth.initialized) return;
     if (publicAuthRequired && !auth.session) { setAuthOpen(true); return; }
     if (!routeReady || !project || busy) return;
@@ -739,7 +858,8 @@ export default function App() {
     const kind = item.kind === 'video' ? 'video' : 'product';
     setBusy('正在引用素材'); setError('');
     try {
-      const p = current.current; if (!p) throw new Error('请先打开一个创意。');
+      if (!current.current) throw new Error('请先打开一个创意。');
+      const p = await saveDraft(current.current);
       if (p.archivedAt) throw new Error('请先恢复当前创意，再引用素材。');
       if (kind === 'product' && p.assets.filter(asset => asset.kind === 'product').length >= 3) throw new Error('最多使用 3 张产品/主体参考图，请先移除一张。');
       let updated: Project;
@@ -768,6 +888,10 @@ export default function App() {
     if (publicAuthRequired && !auth.session) { setShowLanding(true); setAuthOpen(true); return; }
     setShowLanding(false);
     setSidebarOpen(false);
+    if (route.kind === 'draft') {
+      openNewCreative(projectGroups.find(group => group.id === route.parentProjectId)?.id || defaultProjectId);
+      return;
+    }
     if (route.kind === 'creative' && route.id !== current.current?.id) {
       await switchProject(route.id);
       return;
@@ -792,6 +916,7 @@ export default function App() {
   const viewRoute: AppRoute | null = componentLibrary ?? (showLanding
     ? { kind: 'landing', ...(landingMode === 'agent' ? { mode: 'agent' as const } : {}) }
     : showGenerationTasks ? { kind: 'jobs' } : showMediaLibrary ? { kind: 'library' }
+    : project && isDraft(project) ? { kind: 'draft', parentProjectId: project.parentProjectId || defaultProjectId }
     : project ? { kind: 'creative', id: project.id } : null);
   const viewTitle = !viewRoute || viewRoute.kind === 'landing'
     ? `${appTitle} · ${landingMode === 'agent' ? 'Agent 创作空间' : 'AI 创作工作台'}`
@@ -850,15 +975,43 @@ export default function App() {
     setAuth(current => current.user?.id === user.id ? { ...current, user, session: current.session ? { ...current.session, user } : null } : current);
     setProfileEditing(false); setProfileSetupPrompt(false); setAuthOpen(false); setShowLanding(false);
   }} /> : null;
+  const handleInviteVerified = () => {
+    setInviteGate({ initialized: true, enabled: true, verified: true });
+    setInviteDialogOpen(false);
+    setInviteDialogSeed({ code: '', error: '' });
+    if (pendingInviteActionRef.current === 'enter') {
+      pendingInviteActionRef.current = null;
+      pendingLandingLaunchpadRef.current = true;
+      if (publicAuthRequired && !auth.session) {
+        setAuthOpen(true);
+      }
+    }
+  };
+  const inviteDialog = (
+    <InviteGate
+      open={inviteDialogOpen && inviteGate.enabled && !inviteGate.verified}
+      initialCode={inviteDialogSeed.code}
+      initialError={inviteDialogSeed.error}
+      onClose={() => {
+        pendingInviteActionRef.current = null;
+        clearAgentEntry();
+        setInviteDialogOpen(false);
+        setShowLanding(true);
+      }}
+      onVerified={handleInviteVerified}
+    />
+  );
   const authDialog = <AuthDialog availability={authAvailability} googleBusy={googleBusy} onGoogleSignIn={() => { void signInWithGoogle(); }} resendSeconds={authResendSeconds} avatarUrl={accountAvatar} bloub={accountBloub} onEditProfile={() => { setAuthOpen(false); setProfileEditing(true); }} open={authOpen && !profileWelcomeOpen} onClose={() => { clearAgentEntry(); setAuthOpen(false); }} auth={auth} email={authEmailValue} code={authCode} stage={authStage} onEmailChange={setAuthEmailValue} onCodeChange={setAuthCode} onSendCode={() => { void sendAuthCode(); }} onVerifyCode={() => { void verifyAuthCode(); }} onBack={() => { setAuthStage('email'); setAuthCode(''); setAuth(current => ({ ...current, error: '', status: '' })); }} onSignOut={() => { void signOut(); }} />;
-  if (publicAuthRequired && !auth.initialized) return <div className="boot-screen"><LoaderCircle className="spin" /><p>{L.boot.restoring}</p></div>;
-  const landingVisible = !componentLibrary && (showLanding || (publicAuthRequired && !auth.session));
+  if ((publicAuthRequired && !auth.initialized) || !inviteGate.initialized) return <div className="boot-screen"><LoaderCircle className="spin" /><p>{L.boot.restoring}</p></div>;
+  const inviteBlocked = inviteGate.enabled && !inviteGate.verified;
+  const landingVisible = !componentLibrary && (showLanding || inviteBlocked || (publicAuthRequired && !auth.session));
   if (landingVisible && landingMode === 'agent') return <>
     <Suspense fallback={<div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#fff', color: '#252722' }}><LoaderCircle className="spin" size={22} aria-label="正在打开 Agent 创作首页" /></div>}>
       <AgentLandingPage onStart={startAgentEntry} onAccount={openAuth} accountName={auth.user ? authDisplayName(auth.user) : undefined} busy={!!busy || pendingAgentPrompt !== null} error={error || bootError} />
     </Suspense>
     {profileDialog}
     {authDialog}
+    {inviteDialog}
   </>;
   if (landingVisible) return <div className="landing-page landing-dark landing-prompt-page landing-vgpu-page">
     <LandingAnnouncement onEnter={() => enterWorkspace()} />
@@ -884,8 +1037,10 @@ export default function App() {
     <LandingPageEditor accountKey={auth.user?.id || ''} />
     {profileDialog}
     {authDialog}
+    {inviteDialog}
   </div>;
   if (!componentLibrary && (!project || !workspaceVisible)) return <div className="boot-screen"><div className="brand-icon"><img src="/assets/brand/sail-mark-dark.svg" alt="" /></div><h1>AI Creative Lab</h1>{bootError ? <><p className="error-text">{bootError}</p><button className="btn" onClick={() => location.reload()}>重新连接</button></> : <><LoaderCircle className="spin" /><p>正在打开工作台…</p></>}{profileDialog}</div>;
+  const historyProjects = projects.filter(item => !item.emptySession);
   const disabled = !!busy || running;
   const parentProject = workspaceVisible ? projectGroups.find(group => group.id === project?.parentProjectId) : undefined;
   const returnCreativeId = componentLibrary?.creativeId || (workspaceVisible ? project?.id : undefined);
@@ -928,7 +1083,7 @@ export default function App() {
         setShowLanding(true);
         window.scrollTo(0, 0);
       }}><span className="sidebar-brand-mark"><OriginalSailMark /></span><strong className="sidebar-brand-name">AI Creative Lab</strong></a><div className="sidebar-brand-actions">{sidebarAutoHideEligible && (sidebarPinned ? <button type="button" className="icon-btn sidebar-pin-btn is-pinned" aria-pressed={true} aria-label="取消固定侧边栏" title="取消固定（工作台展开时自动隐藏）" onClick={unpinSidebar}><Pin size={14} strokeWidth={1.9} aria-hidden="true" /></button> : <button type="button" className="sidebar-pin-btn" aria-pressed={false} aria-label="固定侧边栏" title="固定侧边栏（工作台展开时不自动隐藏）" onClick={pinSidebar}><Pin size={13} strokeWidth={1.85} aria-hidden="true" /><span>固定</span></button>)}{!sidebarAutoHide && <button type="button" className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button>}</div></div>
-      <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => void quickNewSession()}><Plus size={15} strokeWidth={1.75} aria-hidden="true" /><span>新建会话</span></button>
+      <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => openNewCreative()}><Plus size={15} strokeWidth={1.75} aria-hidden="true" /><span>新建会话</span></button>
       <nav className="sidebar-primary-nav" aria-label="主导航">
         <button type="button" className={`nav-item sidebar-media-button ${showMediaLibrary ? 'active' : ''}`} aria-label="所有媒体" title="所有媒体" aria-pressed={showMediaLibrary} disabled={!!busy} onClick={() => { setShowGenerationTasks(false); setShowLangfuseDev(false); setShowMediaLibrary(true); setSidebarOpen(false); }}><Images size={15} strokeWidth={1.5} aria-hidden="true" /><span>所有媒体</span></button>
         <button type="button" className={`nav-item sidebar-library-button ${assetLibraryOpen ? 'active' : ''}`} disabled={disabled} onClick={publicAuthRequired && !auth.session ? openAuth : () => openAssetLibrary()} title="素材库" aria-label="素材库"><Layers size={15} strokeWidth={1.5} aria-hidden="true" /><span>素材库</span></button>
@@ -936,20 +1091,21 @@ export default function App() {
         <button type="button" className={`nav-item sidebar-langfuse-button ${showLangfuseDev ? 'active' : ''}`} aria-label="Langfuse 开发者监控" title="Langfuse 开发者监控" aria-pressed={showLangfuseDev} onClick={openLangfuseDev}><SquareTerminal size={15} strokeWidth={1.5} aria-hidden="true" /><span>Langfuse 后台</span></button>
         <a href="/research" className="nav-item sidebar-research-button" title="Research" aria-label="Research"><BookOpen size={15} strokeWidth={1.5} aria-hidden="true" /><span>Research</span></a>
       </nav>
-      <ProjectNavigation collapsed={sidebarIsCollapsed} onExpand={() => { setSidebarCollapsed(false); }} onSearch={() => setSearchPaletteOpen(true)} groups={projectGroups} creatives={projects} currentId={showGenerationTasks || showLangfuseDev ? '' : project.id} currentParentId={project.parentProjectId} busy={!!busy} running={running} showArchived={showArchived} onShowArchived={setShowArchived}
+      <ProjectNavigation collapsed={sidebarIsCollapsed} onExpand={() => { setSidebarCollapsed(false); }} onSearch={() => setSearchPaletteOpen(true)} groups={projectGroups} creatives={historyProjects} currentId={showGenerationTasks || showLangfuseDev ? '' : project.id} currentParentId={project.parentProjectId} busy={!!busy} running={running} showArchived={showArchived} onShowArchived={setShowArchived}
         agentActivities={agentActivity.activities} unreadIds={agentActivity.unreadIds}
-        onNewProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onRenameProject={editParentProject} onNewCreative={openNewCreative} onSelect={switchProject} onArchive={setProjectArchived} />
+        onNewProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onRenameProject={editParentProject}
+        onDeleteProject={group => { setError(''); setWorkspaceProjectToDelete(group); }} onNewCreative={openNewCreative} onSelect={switchProject} onArchive={setProjectArchived} />
       {agentConversationVisible && project && taskAssetSummary?.projectId === project.id && (
         <button type="button" className={`sidebar-config sidebar-task-assets-btn${taskAssetsProjectId === project.id ? ' active' : ''}`} title="当前任务素材" aria-label="当前任务素材" aria-expanded={taskAssetsProjectId === project.id} aria-controls="iua-task-assets" onClick={() => setTaskAssetsProjectId(current => current === project.id ? null : project.id)}><Package size={15} strokeWidth={1.5} aria-hidden="true" /><span>当前任务素材</span><small className="sidebar-utility-count">{taskAssetSummary.count}</small></button>
       )}
       <div className="sidebar-footer-row">
         <button type="button" className={`sidebar-settings-btn${settingsTab !== null ? ' active' : ''}`} title="设置" aria-label="设置" onClick={() => openConfiguration('general')}><Settings size={15} strokeWidth={1.6} aria-hidden="true" /><span>设置</span></button>
         <div className="sidebar-account-row">
-          <AccountMenu variant="workspace" theme={studioWhiteShell && !isLaunchpadDark ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={() => openConfiguration('models')} onSignOut={() => { void signOut(); }} />
+          <AccountMenu variant="workspace" theme={studioWhiteShell && !isLaunchpadDark ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} animateTriggerAvatar busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={() => openConfiguration('models')} onSignOut={() => { void signOut(); }} />
         </div>
       </div>
     </aside>
-    {searchPaletteOpen && <WorkspaceSearchPalette creatives={projects} groups={projectGroups} busy={!!busy} onChoose={id => { setShowArchived(false); void switchProject(id); }} onCreateCreative={openNewCreative} onCreateProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onClose={() => setSearchPaletteOpen(false)} />}
+    {searchPaletteOpen && <WorkspaceSearchPalette creatives={historyProjects} groups={projectGroups} busy={!!busy} onChoose={id => { setShowArchived(false); void switchProject(id); }} onCreateCreative={openNewCreative} onCreateProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onClose={() => setSearchPaletteOpen(false)} />}
     </>}
     <div className="main-shell">
       {!componentLibrary && <button className="icon-btn sidebar-toggle mobile-menu mobile-menu-fab" aria-label={sidebarOpen ? '关闭导航' : '打开导航'} title={sidebarOpen ? '关闭导航' : '打开导航'} aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(!sidebarOpen)}><SidebarToggleIcon expanded={sidebarOpen} /></button>}
@@ -973,7 +1129,7 @@ export default function App() {
         {project.archivedAt && <div className="banner sample"><Archive size={16} /><span>此创意已归档，素材和制作结果仍保存在本机。</span><button disabled={!!busy || running} onClick={() => setProjectArchived(project.id, false)}>恢复到所属工作空间 <ArchiveRestore size={14} /></button></div>}
         {error && <div className="banner error" role="alert"><Info size={16} /><span>{error}</span><button aria-label="关闭错误提示" onClick={() => setError('')}><X size={16} /></button></div>}
         <div className="unified-workspace">
-          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={project.id} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={updates?.connected} historyError={updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onBloubChange={updateAccountBloub} onOpenLangfuseDev={openLangfuseDev} onOpenAssetLibrary={() => openAssetLibrary()} onFirstMessageSent={autoTitleProject} onLaunchpadChange={setLaunchpadDark} onRightWorkbenchChange={setRightWorkbenchVisible} /></Suspense></div>
+          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={editorKey} saveDraft={isDraft(project) ? saveDraft : undefined} onDraftChange={isDraft(project) ? putSessionCache : undefined} focusRequest={focusRequest} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={isDraft(project) || updates?.connected} historyError={isDraft(project) && status.configured === false ? '创作 Agent 当前仅开放内部体验。' : updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onBloubChange={updateAccountBloub} onOpenLangfuseDev={openLangfuseDev} onOpenAssetLibrary={() => openAssetLibrary()} onFirstMessageSent={autoTitleProject} onLaunchpadChange={setLaunchpadDark} onRightWorkbenchChange={setRightWorkbenchVisible} /></Suspense></div>
         </div>
         </>}
       </main>}
@@ -982,6 +1138,14 @@ export default function App() {
     {notice && <div className="toast" role="status"><Check size={17} />{notice}</div>}
     {busy && <div className="busy-indicator" role="status"><LoaderCircle className="spin" size={14} />{busy}</div>}
     {organizationDialog && <OrganizationForm key={`${organizationDialog.kind}:${organizationDialog.parentId}`} dialog={organizationDialog} groups={projectGroups} busy={!!busy} error={error} onSubmit={submitOrganization} onClose={() => { if (!busy) { setError(''); setOrganizationDialog(null); } }} />}
+    {workspaceProjectToDelete && <Modal title="删除工作空间" onClose={closeWorkspaceProjectDeletion}>
+      <p className="modal-description">删除「{workspaceProjectToDelete.title}」后，其中的会话（含已归档会话）将归入「{projectGroups.find(group => group.id === defaultProjectId)?.title || '默认项目'}」，素材随会话保留。</p>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="organization-form-actions">
+        <button type="button" className="btn" autoFocus disabled={!!busy} onClick={closeWorkspaceProjectDeletion}>取消</button>
+        <button type="button" className="btn workspace-project-delete-confirm" disabled={!!busy} onClick={() => { void confirmWorkspaceProjectDeletion(workspaceProjectToDelete); }}>{busy ? '正在删除…' : '删除工作空间'}</button>
+      </div>
+    </Modal>}
     <WorkspaceSettingsDialog
       open={settingsTab !== null}
       initialTab={settingsTab ?? 'general'}

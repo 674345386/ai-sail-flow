@@ -4,8 +4,8 @@
 .lab-policy-heading > svg { color: var(--lab-accent); flex-shrink: 0; }
 .lab-policy-heading > strong { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .lab-policy-heading > span { color: var(--lab-muted); font-size: 11px; white-space: nowrap; }
-.lab-policy-toggle { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 11px; color: var(--lab-ink); cursor: pointer; user-select: none; white-space: nowrap; }
-.lab-policy-toggle input[type='checkbox'] { margin: 0; accent-color: var(--lab-accent); cursor: pointer; }
+.experiment-workbench .lab-policy-toggle { display: inline-flex; align-items: center; gap: 5px; margin: 0 0 0 auto; font-size: 11px; color: var(--lab-ink); cursor: pointer; user-select: none; white-space: nowrap; }
+.lab-policy-toggle input[type='checkbox'] { width: auto; margin: 0; accent-color: var(--lab-accent); cursor: pointer; }
 .lab-experiment-policy > p { grid-column: 1 / 3; margin: 0; color: var(--lab-muted); font-size: 11px; }
 .lab-policy-slider { min-width: 0; padding-top: 2px; }
 .experiment-workbench .lab-policy-slider input[type='range'] { width: 100%; height: 16px; padding: 0; margin: 0; border: 0; background: transparent; accent-color: var(--lab-accent); cursor: pointer; }
@@ -125,6 +125,7 @@
   .lab-route-selection { border-radius: 18px; padding: 11px 14px; }
 }
 .lab-settings-menu .lab-experiment-policy { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px; border: 0; background: transparent; }
+.lab-settings-menu .lab-policy-heading { flex-wrap: wrap; }
 .lab-settings-menu .lab-policy-heading > span { margin-left: auto; }
 .lab-settings-menu .lab-policy-options { align-self: stretch; }
 .lab-settings-menu .lab-policy-options > div { position: static; width: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 6px 0 0; border: 0; background: transparent; }
@@ -138,10 +139,8 @@
   .lab-plan-navigation nav button { max-width: 170px; }
 }
 @container experiment-workbench (max-width: 420px) {
-  .experiment-workbench > .lab-toolbar { flex-wrap: wrap; gap: 5px; padding: 5px 10px; }
+  .experiment-workbench > .lab-toolbar { gap: 5px; padding: 5px 10px; }
   .lab-toolbar > .lab-workbench-views { width: 100%; }
-  .lab-toolbar > .lab-toolbar-actions { margin-left: 0; }
-  .lab-settings-menu > .lab-toolbar-popover-panel { right: auto; left: -40px; }
   .lab-plan-navigation { padding-inline: 10px; }
 }
 

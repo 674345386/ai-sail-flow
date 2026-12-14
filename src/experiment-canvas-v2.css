@@ -9,7 +9,6 @@
 .lab-media-canvas .lab-turn-role.is-upstream { color: var(--lab-muted, #9a9a9a); }
 .lab-media-canvas .lab-node-badges .lab-retry-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--iui-warning-soft, #45341b); color: var(--iui-warning, #f2b866); font-size: 10px; font-weight: 600; }
 .lab-media-canvas .lab-node-caption h3 { font-size: 13px; }
-.lab-media-canvas .lab-node-caption > .lab-turn-settings { flex-shrink: 0; min-height: 23px; padding: 2px 8px; margin-left: auto; border: 0; border-radius: 6px; background: #333; color: #d4dfd7; font-size: 11px; white-space: nowrap; }
 .lab-turn-navigation { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
 .lab-turn-drawer-toggle { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 4px 10px; border: 1px solid var(--lab-border, #d8dde6); border-radius: 7px; background: var(--lab-surface-muted, #f4f6f9); color: var(--lab-fg, #1f2937); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
 .lab-turn-drawer-toggle:hover { background: var(--lab-hover-bg, #e9eef5); }
@@ -66,8 +65,6 @@
 .lab-media-canvas .lab-canvas-tools .lab-canvas-more > summary:hover { background: #444; color: #fff; }
 .lab-media-canvas .lab-canvas-more > .lab-toolbar-popover-panel { top: auto; bottom: calc(100% + 13px); left: auto; right: 0; width: 184px; padding: 5px; overflow: auto; }
 .lab-media-canvas .lab-canvas-tools .lab-canvas-more .lab-toolbar-popover-panel > button { display: flex; justify-content: flex-start; gap: 9px; width: 100%; height: auto; min-height: 34px; padding: 8px; border-radius: 5px; font-size: 11px; }
-.lab-media-canvas .lab-open-composer { position: absolute; z-index: 7; top: 13px; right: 15px; background: #303630; color: #d7e5d9; font-size: 11px; }
-
 
 .lab-floating-composer { position: absolute; z-index: 8; right: 17px; bottom: 88px; display: flex; flex-direction: column; width: min(530px, calc(100% - 34px)); max-height: calc(100% - 111px); overflow: hidden; border: 1px solid #404040; border-radius: 16px; background: #232323; color: #e4e4e4; box-shadow: 0 15px 38px #0004; transition: border-color .15s ease, box-shadow .15s ease; }
 .lab-floating-composer.is-drag-over { border-color: var(--iui-focus, #2B77F5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--iui-focus, #2B77F5) 28%, transparent), 0 15px 38px #0004; }
@@ -111,10 +108,7 @@
 .lab-composer-diagnostic > p { margin: 0; color: var(--lab-ink, #e5e5e5); opacity: .9; }
 .lab-composer-diagnostic-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .lab-media-canvas .lab-composer-diagnostic-actions > button { display: inline-flex; align-items: center; gap: 4px; height: 24px; min-height: 24px; padding: 0 9px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font-size: 10.5px; font-weight: 500; }
-.lab-composer-reference-toolbar { display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: 6px; padding: 12px 13px 8px; }
-.lab-media-canvas .lab-composer-reference-toolbar > button { min-height: 26px; padding: 4px 7px; border: 0; border-radius: 6px; background: #333; color: #bfbfbf; font-size: 10px; }
-.lab-composer-reference-toolbar > button > span { margin-left: 4px; color: #aaa; }
-.lab-composer-reference-toolbar > small { margin-left: auto; color: #aaa; font-size: 9px; }
+.lab-composer-reference-hint { flex: none; margin: 8px 13px 6px; color: #aaa; font-size: 9px; text-align: right; }
 .lab-composer-references { display: flex; flex: none; gap: 7px; max-height: 93px; margin: 0 13px 2px; padding-bottom: 7px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #666 transparent; }
 .lab-floating-composer input[hidden] { display: none !important; }
 .lab-composer-references > div { position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 61px; height: 61px; overflow: hidden; border-radius: 7px; background: #171717; }
@@ -189,7 +183,7 @@
 .lab-media-preview-dialog > header a { display: inline-flex; padding: 5px; color: #c7dce9; }
 .lab-media-preview-dialog > header > button { width: 30px; height: 30px; min-height: 30px; padding: 0; border: 0; background: transparent; color: #ccc; }
 .lab-media-preview-dialog > :is(img, video) { display: block; width: 100%; max-height: calc(100svh - 115px); margin: 0; object-fit: contain; background: #141414; }
-.lab-media-preview-dialog.is-image > img { width: auto; max-width: min(1120px, calc(100vw - 48px)); max-height: calc(100svh - 108px); border-radius: 16px; background: transparent; box-shadow: 0 24px 72px rgba(0, 0, 0, .48); }
+.lab-media-preview-dialog.is-image > img { width: auto; max-width: min(1120px, calc(100vw - 48px)); max-height: calc(100svh - 108px); border-radius: 0; background: transparent; box-shadow: 0 24px 72px rgba(0, 0, 0, .48); }
 .lab-media-preview-pill { display: inline-flex; align-items: center; gap: 8px; max-width: min(680px, calc(100vw - 48px)); padding: 6px 8px 6px 14px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; background: rgba(22, 23, 27, .92); backdrop-filter: blur(12px); color: #f1f2f5; box-shadow: 0 10px 30px rgba(0, 0, 0, .38); }
 .lab-media-preview-pill strong { max-width: 240px; font-size: 12px; color: #f1f2f5; }
 .lab-media-preview-pill span { color: #a1a4b0; font-size: 11px; white-space: nowrap; }
@@ -198,7 +192,8 @@
 
 @container experiment-workbench (max-width: 650px) {
   .lab-floating-composer { right: 10px; bottom: 76px; width: calc(100% - 20px); max-height: calc(100% - 91px); border-radius: 12px; }
-  .lab-composer-reference-toolbar > small { display: none; }
+  .lab-composer-reference-hint { display: none; }
+  .lab-composer-references { margin-top: 8px; }
   .lab-media-canvas .lab-composer-options > label { min-width: 65px; }
   .lab-media-canvas .lab-composer-options > label:first-child { min-width: 135px; }
   .lab-media-canvas textarea.lab-composer-prompt { min-height: 76px; max-height: 150px; font-size: 12px; }

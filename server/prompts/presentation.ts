@@ -38,13 +38,14 @@ export function adaptationNotes(adaptation: AgentAdaptation, mode: AgentInstruct
 }
 
 export const presentationInstructions: Record<AgentPresentation, string> = {
+  text: 'Deliver the complete answer in chat using Markdown, with lists, tables or code samples as needed. Do not generate Open Intelligent UI or HTML previews for the answer, and do not call show_intelligent_ui.',
   openui: 'The selected result presentation is Open Intelligent UI components. Give a brief standalone Markdown summary in chat, then put the complete program in an openui fenced block for the right panel using the registered component library. Do not generate HTML or use HtmlView.',
   html: 'The selected result presentation is dynamically generated HTML. Give a brief standalone Markdown summary in chat, then put the complete self-contained document in an html fenced block for the right panel using inline CSS and optional JavaScript (no Open Intelligent UI programs). The page runs in an isolated iframe without access to this app or its storage; forms must work locally. External scripts can load only from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com or esm.sh; arbitrary API fetches are unavailable. Do not invent image URLs or facts.',
   auto: 'Give a concise Markdown summary in chat. When the user asks for copyable text deliverables—such as prompts, scripts, copywriting, or outlines—deliver them directly in Markdown in chat rather than hiding them in a right-hand UI panel or decorating them with SearchImage photos. Proactively render an Open Intelligent UI program in an openui fenced block (or self-contained html fenced block for custom animations/games) in the right panel ONLY when the answer genuinely benefits from visual structure or interactivity (weather charts, travel itineraries/maps, interactive calculators/simulators, timed recipes/workouts, comparisons/pickers, SVG how-to guides, flashcards/quizzes, STEM Math, pronunciation cards). HtmlView inside a component program is supported; each HTML page is isolated.',
 };
 
 export function buildOpenUiManual(presentation: AgentPresentation, tier: OpenUiManualTier = 'full'): string | null {
-  if (presentation === 'html' || tier === 'none') return null;
+  if (presentation === 'html' || presentation === 'text' || tier === 'none') return null;
   if (presentation === 'openui') {
     const options = {
       ...promptOptions,

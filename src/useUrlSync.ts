@@ -6,6 +6,7 @@ export type AppRoute =
   | { kind: 'library' }
   | { kind: 'jobs' }
   | ComponentLibraryRoute
+  | { kind: 'draft'; parentProjectId: string }
   | { kind: 'creative'; id: string };
 
 export const appTitle = 'AI Creative Lab';
@@ -24,6 +25,9 @@ export function parseRoute(pathname: string, search = ''): AppRoute | null {
   if (parts[0] === 'agent' && parts.length === 1) return { kind: 'landing', mode: 'agent' };
   if (parts[0] === 'library' && parts.length === 1) return { kind: 'library' };
   if (parts[0] === 'jobs' && parts.length === 1) return { kind: 'jobs' };
+  if (parts[0] === 'creative' && parts[1] === 'new' && parts.length === 2) {
+    return { kind: 'draft', parentProjectId: new URLSearchParams(search).get('workspace') || '' };
+  }
   if (parts[0] === 'creative' && parts[1] && parts.length <= 3) {
     const view = parts[2]?.toLowerCase();
     if (!view || creativeViews.has(view)) return { kind: 'creative', id: parts[1] };
@@ -38,6 +42,7 @@ export function routePath(route: AppRoute): string {
   if (route.kind === 'components') return route.creativeId
     ? componentLibraryPath + '?' + new URLSearchParams({ creative: route.creativeId })
     : componentLibraryPath;
+  if (route.kind === 'draft') return '/creative/new?' + new URLSearchParams({ workspace: route.parentProjectId });
   return `/creative/${encodeURIComponent(route.id)}/canvas`;
 }
 

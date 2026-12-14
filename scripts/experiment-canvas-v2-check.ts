@@ -95,15 +95,19 @@ const renderComposer = (graph: ExperimentGraph) => {
   const savedStep = composerStep(graph, historicalOutput);
   assert(savedStep);
   return renderToStaticMarkup(createElement(ExperimentCanvasComposer, { projectId: 'fixture', selected: historicalOutput, step: savedStep, graph, sources, models: modelList, busy: false,
-    mutate: async () => undefined, onExecute() {}, onDetails() {}, onPreviewReference() {}, onClose() {}, onNext() {}, onDirty() {},
+    mutate: async () => undefined, onExecute() {}, onDetails() {}, onPreviewReference() {}, onClose() {}, onNext() {}, onDirty() {}, onUpload: async () => sources[0],
   }));
 };
 const legacy = applyExperimentOperation(saved, { op: 'method', stepId: step.id, method: { ...updatedMethod, parameters: { ...updatedMethod.parameters, resolution: '1080p' } } }, uid);
-const composerMarkup = renderComposer(saved);
+const composerMarkup = renderComposer({ ...saved, nodes: saved.nodes.map(node => node.id === historicalOutput.id ? historicalOutput : node) });
 assert.match(composerMarkup, /当前步骤的创作要求/); assert.match(composerMarkup, /保持人物外观/);
 assert.match(composerMarkup, /MiniMax H3/); assert.match(composerMarkup, /@/); assert.match(composerMarkup, /生成比例/);
-assert.match(composerMarkup, /<button[^>]*aria-label="放大查看 原始图片"[^>]*aria-haspopup="dialog"[^>]*><img[^>]*src="\/media\/source.png"/);
-assert.match(composerMarkup, /<button[^>]*aria-label="移除 原始图片"/);
+assert.doesNotMatch(composerMarkup, /v\d+ 配方|节点详情与执行记录|lab-composer-reference-toolbar|>引用素材<|>上传图片</);
+assert.match(composerMarkup, /aria-label="收起面板"/);
+assert.match(composerMarkup, /aria-label="关闭面板"/);
+assert.match(composerMarkup, /title="切换到 v1"/);
+assert.match(composerMarkup, /<button[^>]*aria-label="放大查看 图 1 · 原始图片"[^>]*aria-haspopup="dialog"[^>]*><img[^>]*src="\/media\/source.png"/);
+assert.match(composerMarkup, /<button[^>]*aria-label="移除 图 1 原始图片"/);
 assert.deepEqual([...composerMarkup.matchAll(/<option value="(\d+p)"/g)].map(match => match[1]), ['480p', '720p', '768p']);
 const legacyMarkup = renderComposer(legacy);
 assert.match(legacyMarkup, /重新选择清晰度/);

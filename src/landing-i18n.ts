@@ -53,7 +53,7 @@ const zh = {
     aside: '实时跟进业界最强的生成模型，用最先进的制作流程，把每一个热点变成你的作品。',
     modelsAria: '支持的模型（按字母排序）',
     columns: [
-      { label: 'AIGC图片和视频', alt: '两位顾客提着购物袋走在街头的示意画面', title: '从灵感生成画面，让图像与视频一站成型。', body: '在同一个工作台完成参考拆解、图片生成与视频创作。融合前沿多模态模型与分镜工作流，把创意快速转化为高质量的视觉成片，让每个想法都能直接落地。', actions: ['开始创作', '了解更多'], note: '画面为示意素材。' },
+      { label: 'AIGC图片和视频', alt: '双人街拍从午后切到夜晚，红西装与白裙换成蓝夹克与驼色风衣，夜幕下另一对好友并肩走来', title: '从灵感生成画面，让图像与视频一站成型。', body: '在同一个工作台完成参考拆解、图片生成与视频创作。融合前沿多模态模型与分镜工作流，把创意快速转化为高质量的视觉成片，让每个想法都能直接落地。', actions: ['开始创作', '了解更多'], note: 'AI 换装短片 · 三组造型，九秒入夜' },
       { label: 'AI Coding', alt: 'Stipple Lab 点阵实验工作台，展示实时画布和可调图像参数', title: '从一个想法出发，用 AI 高效构建与迭代产品。', body: '将自然语言转化为可运行的原型、交互界面与自动化工具。借助 Agent 协作完成代码编写、调试与优化，缩短从构想到上线交付的每一步。', actions: ['立即体验', '查看指南'], note: '' },
       { label: 'Discovery Lab实验', alt: '红色与蓝色光线穿过透明棱镜的创意实验图像', title: '探索前沿 AI 能力，在实验中发现新的可能。', body: '持续验证最新模型、多模态交互与 Agent 编排方案。将开放式探索转化为可复用的原型与实战经验，为下一代创意与工程工具提前探路。', actions: ['进入实验室', '探索实验项目'], note: '' },
     ],
@@ -120,7 +120,7 @@ const zh = {
   },
   cta: { title: ['挑一条你最想复刻的视频，', '现在就开始拆。'] as [string, string], primary: '拆解我的第一条视频' },
   footer: { top: '回到顶部', enter: '进入工作台' },
-  toc: { title: '本页目录', overview: '概览', tools: '工具', made: '作品', models: '拆解', compare: '对比', creator: 'AI Creative Lab 创作营', start: '开始创作' },
+  toc: { title: '本页目录', examples: '创作示例', overview: '应用场景', tools: '创作工具', made: '多模型评测', models: '实验流程', compare: '方案对比', creator: '创作工作流', start: '开始创作' },
   boot: { restoring: '正在恢复工作台…' },
 };
 export type LandingMessages = typeof zh;
@@ -177,7 +177,7 @@ const en: LandingMessages = {
     aside: 'We keep up with the strongest generative models as they ship, and pair them with a modern production workflow to turn every trend into your own work.',
     modelsAria: 'Supported models (alphabetical)',
     columns: [
-      { label: 'AIGC Image & Video', alt: 'Illustrative shot of two shoppers walking down a street with shopping bags', title: 'Turn ideas into studio-grade images and video in one flow.', body: 'Break down references, generate visuals, and produce video in a single workspace. Pair frontier generative models with a structured shot workflow to move cleanly from concept to final cut.', actions: ['Start creating', 'Learn more'], note: 'Illustrative footage.' },
+      { label: 'AIGC Image & Video', alt: 'A red blazer and white dress give way to blue and camel at sunset, then a new pair of friends walk past the lit storefronts at night', title: 'Turn ideas into studio-grade images and video in one flow.', body: 'Break down references, generate visuals, and produce video in a single workspace. Pair frontier generative models with a structured shot workflow to move cleanly from concept to final cut.', actions: ['Start creating', 'Learn more'], note: 'AI fashion film · Three looks from day to night in nine seconds' },
       { label: 'AI Coding', alt: 'Stipple Lab dot-art workspace with a live canvas and adjustable image parameters', title: 'Go from an idea to working software with ease.', body: 'Turn natural language into interactive prototypes, web apps, and automated workflows. Collaborate with coding agents to write, debug, and ship faster at every stage of development.', actions: ['Try it now', 'Read the guide'], note: '' },
       { label: 'Discovery Lab', alt: 'Creative experiment image of red and blue light passing through a transparent prism', title: 'Explore frontier AI capabilities through hands-on experiments.', body: 'Test emerging models, multimodal workflows, and new agent patterns in the open. Turn early prototypes into reusable building blocks that shape what comes next.', actions: ['Explore the lab', 'See experiments'], note: '' },
     ],
@@ -244,7 +244,7 @@ const en: LandingMessages = {
   },
   cta: { title: ['Pick the video you most want to recreate —', 'and start breaking it down now.'], primary: 'Break down my first video' },
   footer: { top: 'Back to top', enter: 'Open the workspace' },
-  toc: { title: 'On this page', overview: 'Overview', tools: 'Tools', made: 'Showcase', models: 'Breakdown', compare: 'Compare', creator: 'AI Creative Lab Studio', start: 'Get started' },
+  toc: { title: 'On this page', examples: 'Examples', overview: 'Use cases', tools: 'Creative tools', made: 'Model evaluation', models: 'Experiment steps', compare: 'Compare results', creator: 'Workflows', start: 'Get started' },
   boot: { restoring: 'Restoring your workspace…' },
 };
 export const LANDING: Dict<LandingMessages> = { en, 'zh-CN': zh };
