@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { AlertCircle, ArrowRight, Check, ChevronLeft, FileText, Film, GitBranch, Image, LoaderCircle, Maximize2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { AlertCircle, ArrowRight, Check, ChevronLeft, Eye, FileText, Film, GitBranch, Image, LoaderCircle, Maximize2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { AgentMessageAction } from '../shared/agent-message';
 import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { routeReadinessLabels, type AgentTurnAction, type ExperimentProposal, type ExperimentRoute } from '../shared/experiment-planning';
+import type { TurnFilter } from './experiment-turns';
 import type { WorkbenchSource } from './ExperimentPlans';
 import { ExperimentRoutes } from './ExperimentRoutes';
 import { classifyStepCraft, CRAFT_STYLES, craftFilterLabel, graphHasVideoContext, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
@@ -748,89 +749,71 @@ export function ExperimentSplitWorkbench({
 
 /* ==================== Left Collapsible Tree Filter Drawer ==================== */
 export function ExperimentTreeFilterDrawer({
-  graph,
-  sources,
-  open,
-  craftFilter,
-  stepFilterId,
-  hasVideoContext,
-  onToggleOpen,
-  onCraftFilter,
-  onStepFilter,
+  summaries, filter, currentStepId, hasVideoContext, allSteps, onClose, onFilter, previewByRun, onOpenCodeRun,
 }: {
-  graph: ExperimentGraph;
-  sources: WorkbenchSource[];
-  open: boolean;
-  craftFilter: BracketCraftKind | 'all';
-  stepFilterId: string;
-  hasVideoContext?: boolean;
-  onToggleOpen: () => void;
-  onCraftFilter: (craft: BracketCraftKind | 'all') => void;
-  onStepFilter: (stepId: string) => void;
+  summaries: DualStepSummary[];
+  filter: TurnFilter;
+  currentStepId?: string;
+  hasVideoContext: boolean;
+  allSteps: ReactNode;
+  onClose: () => void;
+  onFilter: (filter: TurnFilter) => void;
+  previewByRun: ReadonlyMap<string, { model: string; adopted?: boolean }>;
+  onOpenCodeRun: (id: string) => void;
 }) {
-  const videoContext = hasVideoContext ?? graphHasVideoContext(graph);
-  const summaries = useMemo(() => summarizeExperimentSteps(graph, sources, videoContext), [graph, sources, videoContext]);
+  const craft = filter && 'craft' in filter ? filter.craft : undefined;
   const filterItems = useMemo(() => {
     const counts = new Map<BracketCraftKind, number>();
     for (const item of summaries) counts.set(item.craftKind, (counts.get(item.craftKind) || 0) + 1);
-    const presentKinds = (['keyframe', 'video', 'programmatic', 'compose', 'general'] as const).filter(kind => (counts.get(kind) || 0) > 0);
-    if (presentKinds.length <= 1) return [];
-    return [
-      { id: 'all' as const, label: `全部 (${summaries.length})`, color: undefined },
-      ...presentKinds.map(kind => ({
-        id: kind,
-        label: `${craftFilterLabel(kind, videoContext)} (${counts.get(kind)})`,
-        color: CRAFT_STYLES[kind].solid.bg,
-      })),
-    ];
-  }, [summaries, videoContext]);
+    return counts.size > 1 ? [...counts] : [];
+  }, [summaries]);
 
   return (
-    <aside className={`lab-dual-tree${open ? '' : ' is-collapsed'}`} aria-label="步骤筛选抽屉">
+    <aside className="lab-dual-tree" aria-label="步骤列表">
       <div className="lab-dual-tree-head">
-        <span>{videoContext ? '演进树筛选' : '步骤演进'} <small>({summaries.length})</small></span>
-        <button type="button" className="lab-dual-btn" style={{ padding: '2px 6px' }} onClick={onToggleOpen} title="收起抽屉">
-          <ChevronLeft size={13} />
+        {allSteps}
+        <button type="button" className="lab-icon-button" onClick={onClose} title="收起步骤列表" aria-label="收起步骤列表">
+          <ChevronLeft size={15} />
         </button>
       </div>
       {filterItems.length > 0 && (
-        <div className="lab-filter-chips" role="group" aria-label="按类型筛选轮次">
-          {filterItems.map(item => (
-            <button
-              type="button"
-              key={item.id}
-              className="lab-filter-chip"
-              aria-pressed={craftFilter === item.id && !stepFilterId}
-              onClick={() => { onStepFilter(''); onCraftFilter(item.id); }}
-            >
-              {item.color && <span className="lab-filter-dot" style={{ background: item.color }} />}
-              {item.label}
+        <div className="lab-filter-chips" role="group" aria-label="按类型筛选步骤">
+          {filterItems.map(([kind, count]) => (
+            <button type="button" key={kind} className="lab-filter-chip" aria-pressed={craft === kind}
+              onClick={() => onFilter(craft === kind ? null : { craft: kind })}>
+              <span className="lab-filter-dot" style={{ background: CRAFT_STYLES[kind].solid.bg }} />
+              {craftFilterLabel(kind, hasVideoContext)} ({count})
             </button>
           ))}
         </div>
       )}
       <div className="lab-dual-tree-scroll">
-        {summaries.map(item => {
-          const dimmed = (craftFilter !== 'all' && item.craftKind !== craftFilter) || (!!stepFilterId && stepFilterId !== item.step.id);
-          const active = stepFilterId === item.step.id;
+        {summaries.filter(item => !craft || item.craftKind === craft).map(item => {
+          const { step } = item;
+          const active = !!filter && 'stepId' in filter && filter.stepId === step.id;
+          const preview = step.runId && step.status === 'completed' ? previewByRun.get(step.runId) : undefined;
+          const detail = preview?.model || (item.modelLabel !== step.title && item.modelLabel !== '待定模型' ? item.modelLabel : '');
           return (
-            <button
-              type="button"
-              key={item.step.id}
-              className={`lab-dual-step-item${active ? ' is-active' : ''}${dimmed ? ' is-dimmed' : ''}`}
-              style={{ marginLeft: 0, '--dual-accent': item.accent, '--dual-soft': item.soft } as CSSProperties}
-              onClick={() => onStepFilter(active ? '' : item.step.id)}
-            >
-              <div className="lab-dual-step-top">
-                <span className="lab-dual-step-code">STEP {String(item.index + 1).padStart(2, '0')}</span>
-                <span className="lab-dual-craft-pill">{item.craftLabel}</span>
-              </div>
-              <div className="lab-dual-step-title" title={item.step.title}>{item.step.title}</div>
-              <div className="lab-dual-step-sub">
-                <span>{item.modelLabel}</span>
-                <span>{experimentStatusLabels[item.step.status]}</span>
-              </div>
-            </button>
+            <div key={step.id} className={`lab-step-row${active ? ' is-active' : ''}${step.id === currentStepId ? ' is-current' : ''}`}>
+              <button type="button" className="lab-dual-step-item" aria-pressed={active}
+                onClick={() => onFilter({ stepId: step.id })} title={step.title}>
+                <span className="lab-dual-step-top">
+                  <span className="lab-dual-step-code">{String(item.index + 1).padStart(2, '0')}</span>
+                  <span className="lab-step-state" data-status={step.status}>
+                    {step.status === 'completed' ? <Check size={13} /> : step.status === 'running'
+                      ? <LoaderCircle size={12} className="lab-spin" /> : step.status === 'failed' ? <AlertCircle size={12} /> : null}
+                    {experimentStatusLabels[step.status]}
+                  </span>
+                </span>
+                <span className="lab-dual-step-title">{step.title}</span>
+                {(preview || detail || item.craftKind !== 'general') && (
+                  <span className="lab-dual-step-sub">{[preview ? 'Code Lab' : item.craftKind !== 'general' ? item.craftLabel : '',
+                    detail, preview?.adopted ? '已采纳' : ''].filter(Boolean).join(' · ')}</span>
+                )}
+              </button>
+              {preview && <button type="button" className="lab-step-preview" title="预览网页" aria-label={`预览网页 · ${step.title}`}
+                onClick={() => onOpenCodeRun(step.runId!)}><Eye size={16} /></button>}
+            </div>
           );
         })}
       </div>

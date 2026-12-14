@@ -1,4 +1,5 @@
 import type { AgentPresentation } from './agent-presentation';
+import type { TokenUsage } from './token-usage';
 
 export type AgentMessageImage = { id: string; name: string; url: string; filename?: string; mime?: string };
 export type AgentMessageVideo = AgentMessageImage & { thumbnail?: string };
@@ -19,6 +20,7 @@ export type AgentWork = {
   status: 'running' | 'completed' | 'failed' | 'interrupted';
   error?: string;
   steps: AgentWorkStep[];
+  usage?: TokenUsage;
 };
 export type AgentMessageAction = {
   kind: 'execute-routes' | 'execute-step' | 'quality-check' | 'repair-artifact' | 'continue-from-artifact';

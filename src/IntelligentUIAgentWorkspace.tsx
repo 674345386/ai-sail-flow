@@ -11,6 +11,7 @@ import type { GeneratedVideo, Project } from '../shared/domain';
 import type { CanvasComponentInput } from '../shared/agent-canvas-ui';
 import { legacyActionMeta, type AgentMessage, type AgentMessageAction } from '../shared/agent-message';
 import { agentWorkHistory, createAgentWork } from '../shared/agent-work';
+import { computeCacheHitRate, estimateTokenCostUsd, formatCacheHitRate, formatCompactTokens, formatUsd, type TokenUsage } from '../shared/token-usage';
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
 import type { AgentState } from '../shared/intelligent-ui';
 import { agentPanelId, htmlPageTitle, parseAgentAnswer, type AgentAnswerPanel } from '../shared/agent-answer';
@@ -93,6 +94,7 @@ function estimateTextTokens(text: string): number {
 
 function modelContextLimit(model: string): number {
   const id = model.toLowerCase();
+  if (id.includes('gemini-4')) return 1_048_576;
   if (id.includes('gemini-2.5') || id.includes('gemini-3') || id.includes('gemini-1.5')) return 1_000_000;
   if (id.includes('claude') || id.includes('opus') || id.includes('sonnet') || id.includes('haiku') || id.includes('gpt-5') || id.includes('o3')) return 200_000;
   return 128_000;
@@ -266,6 +268,8 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const preferenceSavingRef = useRef(false);
   const [models, setModels] = useState<AgentModelOption[]>(() => cachedAgentModels || []);
   const [selectedTab, setSelectedTab] = useState('lab');
+  const [codeRequest, setCodeRequest] = useState<{ projectId: string; runId: string }>();
+  const updateOrca = useCallback((orca: NonNullable<AgentState['orca']>) => setAgent(current => ({ ...current, orca })), []);
   const [openArtifactTabs, setOpenArtifactTabs] = useState<string[]>([]);
   const [previewTabId, setPreviewTabId] = useState<string | null>(null);
   const lastWorkspaceView = useRef('lab');
@@ -1046,20 +1050,35 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const contextStats = useMemo(() => {
     let historyTokens = 0;
     let historyAttachmentCount = 0;
+    let latestUsage: TokenUsage | undefined;
     for (const msg of messages) {
       historyTokens += estimateTextTokens(msg.text || '');
       const attCount = (msg.images?.length || 0) + (msg.videos?.length || 0) + (msg.audios?.length || 0);
       historyAttachmentCount += attCount;
       historyTokens += attCount * 650;
+      if (msg.work?.usage && msg.work.usage.inputTokens > 0) {
+        latestUsage = msg.work.usage;
+      }
     }
     const draftTokens = estimateTextTokens(draft);
     const pendingMediaTokens = media.attachments.length * 650 + mountedSkills.length * 420;
     const systemBaseTokens = messages.length > 0 ? 1800 : 0;
-    const usedTokens = systemBaseTokens + historyTokens + draftTokens + pendingMediaTokens;
-    const limitTokens = modelContextLimit(currentModel);
+    const estimatedUsedTokens = systemBaseTokens + historyTokens + draftTokens + pendingMediaTokens;
+    const isMeasured = Boolean(latestUsage);
+    const usedTokens = latestUsage ? latestUsage.inputTokens : estimatedUsedTokens;
+    const limitTokens = (latestUsage?.modelContextWindow && latestUsage.modelContextWindow > 0)
+      ? latestUsage.modelContextWindow
+      : modelContextLimit(currentModel);
+    const cachedInputTokens = latestUsage?.cachedInputTokens ?? 0;
+    const outputTokens = latestUsage?.outputTokens ?? 0;
+    const cacheHitRate = latestUsage ? computeCacheHitRate(latestUsage.inputTokens, latestUsage.cachedInputTokens) : null;
+    const estimatedCostUsd = latestUsage
+      ? (typeof latestUsage.estimatedCostUsd === 'number' ? latestUsage.estimatedCostUsd : estimateTokenCostUsd(latestUsage, currentModel))
+      : null;
     const ratio = Math.min(1, usedTokens / limitTokens);
     const percent = usedTokens === 0 ? 0 : Math.max(1, Math.round(ratio * 100));
     return {
+      isMeasured,
       usedTokens,
       limitTokens,
       historyTokens,
@@ -1067,6 +1086,10 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       pendingMediaTokens,
       systemBaseTokens,
       historyAttachmentCount,
+      cachedInputTokens,
+      outputTokens,
+      cacheHitRate,
+      estimatedCostUsd,
       ratio,
       percent,
       tone: ratio >= 0.9 ? 'danger' : ratio >= 0.7 ? 'warn' : 'normal',
@@ -1485,7 +1508,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                 {renderDeliverables(deliverables, message)}
                 <AgentMessageAttachments message={message} />
               </>}
-            </article>{message.role === 'user' && <AgentWorkSummary work={workHistory.get(message.id)!} userPrompt={message.text} priorContext={priorAssistantText} streamingReplyText={nextAssistantText} />}</Fragment>;
+            </article>{message.role === 'user' && <AgentWorkSummary work={workHistory.get(message.id)!} userPrompt={message.text} priorContext={priorAssistantText} hasReplyStarted={Boolean(nextAssistantText?.trim())} modelLabel={currentModelLabel} effortLabel={formatEffortLabel(currentEffort)} onOpenTrajectory={() => activate('langfuse')} />}</Fragment>;
           })}
           {conversationError && <p className="iua-error" role="alert">{conversationError}</p>}
         </div>
@@ -1612,9 +1635,11 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                         <button
                           type="button"
                           ref={contextToggleRef}
-                          className={`iua-context-ring-btn is-${contextStats.tone}`}
-                          aria-label={`上下文占用 ${contextStats.percent}%（${formatTokenCount(contextStats.usedTokens)} / ${formatTokenCount(contextStats.limitTokens)} tokens）`}
-                          title={`上下文占用约 ${contextStats.percent}% · 点击查看明细与模型配额`}
+                          className={`iua-context-ring-btn is-${contextStats.tone}${contextStats.isMeasured ? ' has-readout' : ''}`}
+                          aria-label={`${contextStats.isMeasured ? '实测上下文水位' : '上下文占用'} ${contextStats.percent}%（${formatCompactTokens(contextStats.usedTokens)} / ${formatCompactTokens(contextStats.limitTokens)} tokens）`}
+                          title={contextStats.isMeasured
+                            ? `实测上下文水位 ${formatCompactTokens(contextStats.usedTokens)} / ${formatCompactTokens(contextStats.limitTokens)} (${contextStats.percent}%) · 缓存命中 ${formatCacheHitRate(contextStats.cacheHitRate)} · 点击查看明细`
+                            : `上下文占用约 ${contextStats.percent}% · 点击查看明细与模型配额`}
                           aria-expanded={contextMenuOpen}
                           onClick={() => { setContextMenuOpen(open => !open); setModelMenu(false); }}
                         >
@@ -1629,21 +1654,42 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                               strokeDashoffset={47.12 * (1 - Math.max(contextStats.usedTokens > 0 ? 0.08 : 0.14, contextStats.ratio))}
                             />
                           </svg>
+                          {contextStats.isMeasured && (
+                            <span className="iua-context-ring-text">
+                              {formatCompactTokens(contextStats.usedTokens)} / {formatCompactTokens(contextStats.limitTokens)}
+                            </span>
+                          )}
                         </button>
                         {contextMenuOpen && (
                           <div className="iua-context-popover" role="dialog" aria-label="上下文与模型配额">
                             <div className="iua-context-pop-head">
-                              <strong>上下文窗口</strong>
+                              <strong>{contextStats.isMeasured ? '实测上下文水位' : '上下文窗口'}</strong>
                               <span>{contextStats.percent}%</span>
                             </div>
                             <div className="iua-context-bar">
                               <span className={`is-${contextStats.tone}`} style={{ width: `${Math.min(100, Math.max(contextStats.usedTokens > 0 ? 2 : 0, contextStats.ratio * 100))}%` }} />
                             </div>
-                            <p className="iua-context-pop-sub">约 {formatTokenCount(contextStats.usedTokens)} / {formatTokenCount(contextStats.limitTokens)} tokens</p>
+                            <p className="iua-context-pop-sub">
+                              {contextStats.isMeasured
+                                ? `${contextStats.usedTokens.toLocaleString()} / ${contextStats.limitTokens.toLocaleString()} tokens`
+                                : `约 ${formatTokenCount(contextStats.usedTokens)} / ${formatTokenCount(contextStats.limitTokens)} tokens`}
+                            </p>
                             <dl className="iua-context-breakdown">
-                              <div><dt>历史对话（{messages.length} 条）</dt><dd>{formatTokenCount(contextStats.historyTokens)}</dd></div>
-                              <div><dt>附件与技能（{contextStats.historyAttachmentCount + media.attachments.length + mountedSkills.length} 项）</dt><dd>{formatTokenCount(contextStats.pendingMediaTokens)}</dd></div>
-                              <div><dt>当前输入草稿</dt><dd>{formatTokenCount(contextStats.draftTokens)}</dd></div>
+                              {contextStats.isMeasured ? (
+                                <>
+                                  <div><dt>最近一轮 Input</dt><dd>{formatCompactTokens(contextStats.usedTokens)}</dd></div>
+                                  <div><dt>缓存命中</dt><dd>{formatCompactTokens(contextStats.cachedInputTokens)} ({formatCacheHitRate(contextStats.cacheHitRate)})</dd></div>
+                                  <div><dt>最近一轮 Output</dt><dd>{formatCompactTokens(contextStats.outputTokens)}</dd></div>
+                                  <div><dt>本轮预估费用 (原价)</dt><dd>{formatUsd(contextStats.estimatedCostUsd)}</dd></div>
+                                  <div><dt>当前输入草稿</dt><dd>{formatTokenCount(contextStats.draftTokens)}</dd></div>
+                                </>
+                              ) : (
+                                <>
+                                  <div><dt>历史对话（{messages.length} 条）</dt><dd>{formatTokenCount(contextStats.historyTokens)}</dd></div>
+                                  <div><dt>附件与技能（{contextStats.historyAttachmentCount + media.attachments.length + mountedSkills.length} 项）</dt><dd>{formatTokenCount(contextStats.pendingMediaTokens)}</dd></div>
+                                  <div><dt>当前输入草稿</dt><dd>{formatTokenCount(contextStats.draftTokens)}</dd></div>
+                                </>
+                              )}
                             </dl>
                             <div className="iua-context-quota">
                               <div><span>当前模型</span><strong>{currentModelLabel} · {currentEffort}</strong></div>
@@ -1823,8 +1869,10 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
         <div className="iua-output-body" hidden={taskAssetsOpen}>
           {summaryOpen && <AgentArtifacts artifacts={artifacts} activeId={rightView} onOpen={openArtifact} onClose={closeSummary} />}
           <div className="iua-panels">
-            <div className="iua-experiment-tab" hidden={rightView !== 'lab'}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onExecuteAction={(action, meta) => { void sendAction(action, meta); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} canvasStatus={canvasStatus} sideChats={sideChats} sideChatOpen={sideChatVisible} sideChatCreating={sideChatCreating} onToggleSideChat={toggleSideChatPane} onCreateSideChat={target => { void createSideChatSession(target); }} onOpenSideChatForTarget={openSideChatForTarget} /></div>
-            <div className="iua-code-lab-tab" hidden={rightView !== 'code'}><OrcaCodeLabPanel key={project.id} projectId={project.id} defaultTitle={project.title} defaultPrompt={[...agent.messages].reverse().find(m => m.role === 'user' && m.text.trim())?.text || ''} orca={agent.orca} modelOptions={modelOptions} currentModel={currentModel} currentEffort={currentEffort} disabled={disabled || running || !historyLoaded} active={rightView === 'code' && !taskAssetsOpen} onOrcaChange={orca => setAgent(current => ({ ...current, orca }))} onDraft={text => { setDraft(text); composerText.current?.focus({ preventScroll: true }); }} onSendPrompt={text => { void send(text, false); }} /></div>
+            <div className="iua-experiment-tab" hidden={rightView !== 'lab'}><ExperimentWorkbench key={project.id} project={project} graph={agent.experiment}
+              codingRuns={agent.orca?.codingRuns} onOpenCodeRun={runId => { setCodeRequest({ projectId: project.id, runId }); activate('code'); }}
+              onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onExecute={text => { void send(text, false); }} onExecuteAction={(action, meta) => { void sendAction(action, meta); }} onPlanReference={(videoId, text) => { void send(text, false, videoId); }} onProjectUpdate={onProjectUpdate} disabled={disabled || running || sendDisabled || !historyLoaded} active={rightView === 'lab'} theme={theme.resultsTheme} themeStyle={outputRegion.style} workflowControls={workflowControls} workflowRequest={workflowRequest} canvasStatus={canvasStatus} sideChats={sideChats} sideChatOpen={sideChatVisible} sideChatCreating={sideChatCreating} onToggleSideChat={toggleSideChatPane} onCreateSideChat={target => { void createSideChatSession(target); }} onOpenSideChatForTarget={openSideChatForTarget} /></div>
+            <div className="iua-code-lab-tab" hidden={rightView !== 'code'}><OrcaCodeLabPanel key={project.id} projectId={project.id} defaultTitle={project.title} defaultPrompt={[...agent.messages].reverse().find(m => m.role === 'user' && m.text.trim())?.text || ''} orca={agent.orca} modelOptions={modelOptions} currentModel={currentModel} currentEffort={currentEffort} disabled={disabled || running || !historyLoaded} active={rightView === 'code' && !taskAssetsOpen} openRequest={codeRequest?.projectId === project.id ? codeRequest : undefined} onOrcaChange={updateOrca} onDraft={text => { setDraft(text); composerText.current?.focus({ preventScroll: true }); }} onSendPrompt={text => { void send(text, false); }} /></div>
             {mediaTask && <div className="iua-skill-assets-tab" hidden={rightView !== 'assets'}><SkillAssetCenter key={project.id} project={project} graph={agent.experiment} onGraph={experiment => setAgent(current => ({ ...current, experiment }))} onDraft={text => setDraft(text)} onContinue={() => { activate('lab'); composerText.current?.focus({ preventScroll: true }); }} disabled={disabled || running || !historyLoaded} active={rightView === 'assets' && !taskAssetsOpen} /></div>}
             {rightView === 'langfuse' && <div className="iua-langfuse-tab"><LangfuseUserPanel key={project.id} projectId={project.id} agentRunning={running} onOpenDevConsole={() => onOpenLangfuseDev?.()} inline /></div>}
             <div className="iua-generated" hidden={activeArtifact?.kind !== 'ui'} onClick={event => {

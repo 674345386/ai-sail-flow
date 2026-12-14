@@ -621,7 +621,7 @@
 
 .lf-dev-stats {
   display: grid;
-  grid-template-columns: repeat(6, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
   gap: 10px;
   padding: 12px 20px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
@@ -645,6 +645,7 @@
 .lf-stat-card strong {
   font-size: 19px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .lf-dev-config {
@@ -1319,6 +1320,135 @@
 .tj-footer-model {
   margin-left: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.lf-chip.is-usage {
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.lf-chip.is-usage.is-cache-miss {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.14);
+}
+
+.app-shell:not(.workflow-dark) .lf-chip.is-usage {
+  color: #334155;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.app-shell:not(.workflow-dark) .lf-chip.is-usage.is-cache-miss {
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.12);
+}
+
+.tj-tokens-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  overflow: hidden;
+}
+
+.tj-token-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+  flex: none;
+}
+
+.tj-token-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--tj-border);
+  background: rgba(148, 163, 184, 0.05);
+}
+
+.tj-token-kpi span {
+  font-size: 11px;
+  color: var(--tj-muted);
+}
+
+.tj-token-kpi strong {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tj-token-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--tj-border);
+  border-radius: 8px;
+}
+
+.tj-token-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tj-token-table th,
+.tj-token-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--tj-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tj-token-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tj-muted);
+  background: var(--tj-surface, rgba(15, 23, 42, 0.92));
+}
+
+.app-shell:not(.workflow-dark) .tj-token-table thead th {
+  background: #f8fafc;
+}
+
+.tj-token-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.tj-token-table tbody tr:hover {
+  background: rgba(148, 163, 184, 0.06);
+}
+
+.tj-token-table .is-num {
+  text-align: right;
+}
+
+.tj-token-table .is-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--tj-muted);
+}
+
+.tj-token-table .tj-token-model {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tj-token-table td.is-cache-miss {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.app-shell:not(.workflow-dark) .tj-token-table td.is-cache-miss {
+  color: #b45309;
 }
 
 @media (max-width: 860px) {

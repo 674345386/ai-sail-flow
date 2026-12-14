@@ -19,6 +19,7 @@ import type {
   TrajectoryEntry,
 } from '../shared/langfuse';
 import { listVideoSkillsWithState } from './video-skills';
+import { summarizeTokenUsage, type TokenUsage } from '../shared/token-usage';
 
 const projectRoot = resolveProjectRoot(import.meta.url);
 function dataRoot(): string {
@@ -205,6 +206,7 @@ async function ingestTraceToLangfuse(trace: LangfuseTrace): Promise<void> {
           enabledSkills: trace.enabledSkills,
           loadedSkills: trace.loadedSkills,
           status: trace.status,
+          ...(trace.tokenUsage ? { tokenUsage: trace.tokenUsage } : {}),
         },
       },
     },
@@ -581,7 +583,7 @@ export function recordLangfuseToolEnd(projectId: string, itemId?: string, patch?
   }
 }
 
-export function finishLangfuseTrace(projectId: string, params: { status: LangfuseSpanStatus; output?: string; error?: string }): void {
+export function finishLangfuseTrace(projectId: string, params: { status: LangfuseSpanStatus; output?: string; error?: string; tokenUsage?: TokenUsage }): void {
   const trace = activeTracesByProject.get(projectId);
   if (!trace) return;
   activeTracesByProject.delete(projectId);
@@ -590,6 +592,7 @@ export function finishLangfuseTrace(projectId: string, params: { status: Langfus
   trace.endedAt = now;
   trace.durationMs = Math.max(0, Date.parse(now) - Date.parse(trace.startedAt));
   if (params.output) trace.output = params.output.slice(0, 4000);
+  if (params.tokenUsage) trace.tokenUsage = params.tokenUsage;
   for (const span of trace.spans) {
     if (span.status === 'running') {
       span.status = params.status;
@@ -1152,6 +1155,12 @@ export function buildProjectLangfuseSnapshot(project: Project, agentState: Agent
     ...stored,
     ...synthesized,
   ];
+  const liveUsages = [...(liveActive ? [liveActive] : []), ...stored].map((t) => t.tokenUsage);
+  const fallbackUsages = agentState.messages
+    .filter((m) => m.role === 'user')
+    .map((m) => m.work?.usage);
+  const rawTokenSummary = summarizeTokenUsage(liveUsages.some(Boolean) ? liveUsages : fallbackUsages);
+  const tokenSummary = rawTokenSummary.turns > 0 ? rawTokenSummary : undefined;
   return {
     projectId: project.id,
     projectTitle: project.title,
@@ -1164,6 +1173,7 @@ export function buildProjectLangfuseSnapshot(project: Project, agentState: Agent
     adoptedSkills,
     traces,
     trajectory: buildProjectTrajectory(project, agentState, traces),
+    tokenSummary,
     langfuse: langfuseConfigStatus(),
   };
 }
@@ -1214,6 +1224,9 @@ export function buildLangfuseDevDashboard(
     for (const tool of trace.toolsUsed) toolCounts.set(tool, (toolCounts.get(tool) || 0) + 1);
     for (const skill of trace.loadedSkills) skillCounts.set(skill, (skillCounts.get(skill) || 0) + 1);
   }
+  const tokenSummary = summarizeTokenUsage(
+    allTraces.filter((t) => t.source === 'live').map((t) => t.tokenUsage),
+  );
   return {
     langfuse: langfuseConfigStatus(),
     stats: {
@@ -1223,6 +1236,12 @@ export function buildLangfuseDevDashboard(
       failedTraces,
       avgDurationMs: durationCount ? Math.round(durationSum / durationCount) : 0,
       syncedTraces,
+      totalInputTokens: tokenSummary.totalInputTokens,
+      totalCachedInputTokens: tokenSummary.totalCachedInputTokens,
+      totalOutputTokens: tokenSummary.totalOutputTokens,
+      cacheHitRate: tokenSummary.cacheHitRate,
+      estimatedCostUsd: tokenSummary.estimatedCostUsd,
+      trackedTokenTraces: tokenSummary.turns,
     },
     toolBreakdown: [...toolCounts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
     skillBreakdown: [...skillCounts.entries()].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count),

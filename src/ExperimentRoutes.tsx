@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, ExternalLink, GitBranch, History, LoaderCircle, Play, RefreshCw, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { pruneSupersededFailedRuns } from './experiment-status';
 import type { AgentMessageAction } from '../shared/agent-message';
-import type { ExperimentGraph, ExperimentOperation } from '../shared/experiment';
+import type { ExperimentGraph, ExperimentOperation, ExperimentRun } from '../shared/experiment';
 import { activeExperimentProposal, defaultExperimentPolicy, experimentLevel, experimentLevels, experimentRoutePrompt, normalizeExperimentPolicy, routeReadinessLabels, type AgentTurnAction, type ExperimentPolicy, type ExperimentProposal, type ExperimentRoute } from '../shared/experiment-planning';
 
 type Mutate = (operation: ExperimentOperation) => Promise<ExperimentGraph | undefined>;
@@ -53,12 +54,13 @@ export function ExperimentPolicyControl({ graph, busy, mutate }: { graph: Experi
 
 function RouteCard({ route, proposal, selected, focused, busy, limitReached, onToggle, onDraft, onExecution, graph }: {
   route: ExperimentRoute; proposal: ExperimentProposal; selected: boolean; focused?: boolean; busy: boolean; limitReached: boolean;
-  onToggle: () => void; onDraft: (text: string) => void; onExecution: () => void; graph: ExperimentGraph;
+  onToggle: () => void; onDraft: (text: string) => void; onExecution: (result?: ExperimentRun) => void; graph: ExperimentGraph;
 }) {
   const labelId = useId();
   const plan = graph.plans?.find(item => item.proposalId === proposal.id && item.routeId === route.id);
   const runs = graph.runs?.filter(run => run.planId === plan?.id) || [];
-  const failure = [...runs].reverse().find(run => run.status === 'failed');
+  const latestResult = [...runs].reverse().find(run => run.status === 'completed');
+  const failure = pruneSupersededFailedRuns(runs).reverse().find(run => run.status === 'failed');
   const running = runs.some(run => run.status === 'running');
   const completed = runs.filter(run => run.status === 'completed').length;
   const prepare = () => onDraft(`请先准备路线「${route.title}」（proposalId：${proposal.id}，routeId：${route.id}）。\n目标：${proposal.brief.goal}\n待解决条件：${route.readinessReason}\n${route.requirements.join('\n')}\n先读取 get_creative，核实素材、依赖和执行能力，说明准备工作；不要直接提交生成。条件补齐后，使用 propose-routes 发布更新后的路线提案，保留其他仍适用的候选，让我重新选择。`);
@@ -73,14 +75,14 @@ function RouteCard({ route, proposal, selected, focused, busy, limitReached, onT
       {!!route.requirements.length && <div className="lab-route-requirements"><strong>需要的条件</strong><ul>{route.requirements.map((requirement, index) => <li key={index}>{requirement}</li>)}</ul></div>}
       {!!route.sources.length && <div className="lab-route-sources"><strong>方法来源</strong>{route.sources.map((source, index) => source.url ? <a key={index} href={source.url} target="_blank" rel="noreferrer">{source.title}<ExternalLink size={11} /></a> : <span key={index} className={source.kind === 'builtin-skill' ? 'lab-route-skill-tag' : undefined}>{source.kind === 'builtin-skill' && <Sparkles size={11} aria-hidden="true" />}{source.kind === 'builtin-skill' ? `内置 Skill · ${source.title}` : source.title}</span>)}</div>}
     </details>
-    {(route.readiness !== 'ready' || completed > 0) && <footer>{route.readiness !== 'ready' && <button type="button" disabled={busy} onClick={prepare}><Search size={12} />补齐条件</button>}{completed > 0 && <button type="button" className="lab-route-inline-cta" onClick={onExecution}><span>查看成品（{completed}）</span><ArrowRight size={12} aria-hidden="true" /></button>}</footer>}
+    {(route.readiness !== 'ready' || completed > 0) && <footer>{route.readiness !== 'ready' && <button type="button" disabled={busy} onClick={prepare}><Search size={12} />补齐条件</button>}{completed > 0 && <button type="button" className="lab-route-inline-cta" onClick={() => onExecution(latestResult)}><span>查看成品（{completed}）</span><ArrowRight size={12} aria-hidden="true" /></button>}</footer>}
     {failure && <div className="lab-route-failure"><strong>上次执行未完成</strong><p>{failure.error || '请查看执行记录，核对服务或环境后重试。'}</p></div>}
   </article>;
 }
 
 type ExperimentRoutesProps = {
   graph: ExperimentGraph; busy: boolean; mutate: Mutate; onDraft: (text: string) => void;
-  onExecute?: (text: string) => void; onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void; onExecution: () => void;
+  onExecute?: (text: string) => void; onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void; onExecution: (result?: ExperimentRun) => void;
   focusProposalId?: string; focusRouteId?: string; embedded?: boolean;
 };
 
@@ -252,7 +254,7 @@ function ExperimentRouteBoard({ graph, busy, mutate, onDraft, onExecute, onExecu
           </div>
         </div>
         <div className="lab-route-selection-actions">
-          {!embedded && proposal.selectedRouteIds.length > 0 && !allSelectedCompleted && <button type="button" onClick={onExecution}>查看执行画布<ArrowRight size={13} /></button>}
+          {!embedded && proposal.selectedRouteIds.length > 0 && !allSelectedCompleted && <button type="button" onClick={() => onExecution()}>查看执行画布<ArrowRight size={13} /></button>}
           <button type="button" className="lab-primary" disabled={locked || !selected.length} onClick={() => void start()} title={`${primaryLabel}（⌘↵）`}>
             {submitting ? <LoaderCircle size={14} className="lab-spin" /> : allSelectedCompleted ? <ArrowRight size={14} /> : <Play size={14} />}
             <span>{primaryLabel}</span>

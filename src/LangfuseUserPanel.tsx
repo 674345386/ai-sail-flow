@@ -26,6 +26,13 @@ import type {
   TrajectoryRole,
   VideoSkillItem,
 } from '../shared/langfuse';
+import {
+  computeCacheHitRate,
+  estimateTokenCostUsd,
+  formatCacheHitRate,
+  formatCompactTokens,
+  formatUsd,
+} from '../shared/token-usage';
 import { api } from './api';
 import './langfuse.css';
 
@@ -353,7 +360,7 @@ export default function LangfuseUserPanel({
   const [snapshot, setSnapshot] = useState<ProjectLangfuseSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'trajectory' | 'skills'>('trajectory');
+  const [tab, setTab] = useState<'trajectory' | 'tokens' | 'skills'>('trajectory');
   const [timelineMode, setTimelineMode] = useState<TimelineMode>('turns');
   const [searchQuery, setSearchQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -484,6 +491,20 @@ export default function LangfuseUserPanel({
   const totalCount = snapshot ? snapshot.skills.length : 0;
   const externalTraceUrl = snapshot?.traces.find((t) => t.externalUrl)?.externalUrl;
 
+  const tokenRows = useMemo(() => {
+    const list = (snapshot?.traces || [])
+      .filter((t) => t.source === 'live' && t.tokenUsage && (t.tokenUsage.inputTokens > 0 || t.tokenUsage.outputTokens > 0))
+      .slice()
+      .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+    return list.map((trace, index) => {
+      const u = trace.tokenUsage!;
+      const hitRate = computeCacheHitRate(u.inputTokens, u.cachedInputTokens);
+      const costUsd = typeof u.estimatedCostUsd === 'number' ? u.estimatedCostUsd : estimateTokenCostUsd(u, trace.model);
+      const cacheMissWarn = u.inputTokens >= 20_000 && u.cachedInputTokens === 0;
+      return { trace, turnNumber: index + 1, usage: u, hitRate, costUsd, cacheMissWarn };
+    });
+  }, [snapshot?.traces]);
+
   const toggleSkill = async (skill: VideoSkillItem) => {
     setBusySkillId(skill.id);
     setNotice('');
@@ -595,6 +616,60 @@ export default function LangfuseUserPanel({
       )}
     </div>
   );
+
+  const renderTokenUsageView = () => {
+    const summary = snapshot?.tokenSummary;
+    if (!tokenRows.length) {
+      return (
+        <p className="lf-empty">
+          当前项目还没有记录到 Token 账单明细。完成一轮新对话后，这里会自动列出每轮的 Input、Cached、缓存命中率、Output 与预估费用。
+        </p>
+      );
+    }
+    return (
+      <div className="tj-tokens-view">
+        {summary && summary.turns > 0 && (
+          <div className="tj-token-kpis">
+            <div className="tj-token-kpi"><span>记录轮次</span><strong>{summary.turns}</strong></div>
+            <div className="tj-token-kpi"><span>总 Input</span><strong>{formatCompactTokens(summary.totalInputTokens)}</strong></div>
+            <div className="tj-token-kpi"><span>平均缓存命中</span><strong>{formatCacheHitRate(summary.cacheHitRate)}</strong></div>
+            <div className="tj-token-kpi"><span>总 Output</span><strong>{formatCompactTokens(summary.totalOutputTokens)}</strong></div>
+            <div className="tj-token-kpi"><span>预估总费用 (原价)</span><strong>{formatUsd(summary.estimatedCostUsd)}</strong></div>
+          </div>
+        )}
+        <div className="tj-token-table-wrap">
+          <table className="tj-token-table">
+            <thead>
+              <tr>
+                <th>轮次</th>
+                <th>时间</th>
+                <th>模型</th>
+                <th className="is-num">Input</th>
+                <th className="is-num">Cached</th>
+                <th className="is-num">命中率</th>
+                <th className="is-num">Output</th>
+                <th className="is-num">预估费用</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tokenRows.map(({ trace, turnNumber, usage, hitRate, costUsd, cacheMissWarn }) => (
+                <tr key={trace.id} title={trace.name}>
+                  <td className="is-mono">#{turnNumber}</td>
+                  <td className="is-mono">{new Date(trace.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td>
+                  <td className="tj-token-model" title={usage.model || trace.model || '—'}>{usage.model || trace.model || '—'}</td>
+                  <td className="is-num">{usage.inputTokens.toLocaleString()}</td>
+                  <td className="is-num">{usage.cachedInputTokens.toLocaleString()}</td>
+                  <td className={`is-num${cacheMissWarn ? ' is-cache-miss' : ''}`}>{formatCacheHitRate(hitRate)}</td>
+                  <td className="is-num">{usage.outputTokens.toLocaleString()}</td>
+                  <td className="is-num">{formatUsd(costUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
 
   const renderTrajectoryWorkspace = () => {
     if (!allEntries.length) {
@@ -797,6 +872,11 @@ export default function LangfuseUserPanel({
           <span>{trajectory?.turnCount || 0} turns · {trajectory?.stepCount || 0} steps</span>
           <span>{trajectory?.toolCallCount || 0} tool calls</span>
           <span>Total {formatDuration(trajectory?.totalDurationMs)}</span>
+          {snapshot?.tokenSummary && snapshot.tokenSummary.turns > 0 && (
+            <span>
+              Tokens {formatCompactTokens(snapshot.tokenSummary.totalInputTokens)} in · Cache {formatCacheHitRate(snapshot.tokenSummary.cacheHitRate)} · {formatUsd(snapshot.tokenSummary.estimatedCostUsd)}
+            </span>
+          )}
           {snapshot?.model && <span className="tj-footer-model">{snapshot.model}</span>}
         </footer>
       </div>
@@ -818,6 +898,9 @@ export default function LangfuseUserPanel({
           <div className="lf-subtabs is-compact" role="tablist" aria-label="可观测面板视图">
             <button type="button" aria-pressed={tab === 'trajectory'} onClick={() => setTab('trajectory')}>
               <Activity size={12} /><span>Trajectory ({allEntries.length})</span>
+            </button>
+            <button type="button" aria-pressed={tab === 'tokens'} onClick={() => setTab('tokens')}>
+              <Cpu size={12} /><span>Tokens{tokenRows.length ? ` (${tokenRows.length})` : ''}</span>
             </button>
             <button type="button" aria-pressed={tab === 'skills'} onClick={() => setTab('skills')}>
               <Sliders size={12} /><span>Skill 开关</span>
@@ -854,6 +937,8 @@ export default function LangfuseUserPanel({
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: inline ? '12px 16px' : 0 }}>
           {renderSkillCards(!inline)}
         </div>
+      ) : tab === 'tokens' ? (
+        renderTokenUsageView()
       ) : (
         renderTrajectoryWorkspace()
       )}
@@ -869,9 +954,17 @@ export default function LangfuseUserPanel({
                 <span className="lf-pill is-ok">已启用 {enabledCount}/{totalCount} Skill</span>
               </div>
               <div className="lf-head-actions">
-                <button type="button" className="lf-icon-btn" onClick={() => setTab(tab === 'trajectory' ? 'skills' : 'trajectory')}>
-                  {tab === 'trajectory' ? <><Sliders size={12} /><span>切换 Skill 热插拔</span></> : <><Activity size={12} /><span>切换 Trajectory</span></>}
-                </button>
+                <div className="lf-subtabs is-compact" role="tablist" aria-label="全屏面板视图">
+                  <button type="button" aria-pressed={tab === 'trajectory'} onClick={() => setTab('trajectory')}>
+                    <Activity size={12} /><span>Trajectory</span>
+                  </button>
+                  <button type="button" aria-pressed={tab === 'tokens'} onClick={() => setTab('tokens')}>
+                    <Cpu size={12} /><span>Tokens{tokenRows.length ? ` (${tokenRows.length})` : ''}</span>
+                  </button>
+                  <button type="button" aria-pressed={tab === 'skills'} onClick={() => setTab('skills')}>
+                    <Sliders size={12} /><span>Skill 开关</span>
+                  </button>
+                </div>
                 <button type="button" className="lf-icon-btn" onClick={() => { setExpanded(false); onOpenDevConsole(); }}>
                   <Terminal size={12} /><span>开发者后台</span>
                 </button>
@@ -885,6 +978,8 @@ export default function LangfuseUserPanel({
               <div style={{ flex: 1, minHeight: 0, padding: 18, overflowY: 'auto' }}>
                 {renderSkillCards(false)}
               </div>
+            ) : tab === 'tokens' ? (
+              renderTokenUsageView()
             ) : (
               renderTrajectoryWorkspace()
             )}

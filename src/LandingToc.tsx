@@ -10,7 +10,6 @@ export default function LandingToc() {
   const nav = useRef<HTMLElement>(null);
   const [items, setItems] = useState<SectionId[]>([]);
   const [active, setActive] = useState<SectionId>();
-  const [compact, setCompact] = useState(false);
 
   useEffect(() => {
     const page = nav.current?.parentElement;
@@ -36,8 +35,6 @@ export default function LandingToc() {
         current = id;
       }
       setActive(current);
-      // Keep the full-width examples and scene previews clear of the text menu.
-      setCompact(window.innerWidth < 1680 || current === 'examples' || current === 'overview');
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
     const refresh = () => {
@@ -60,17 +57,24 @@ export default function LandingToc() {
     };
   }, [t]);
 
-  return <nav ref={nav} className={`landing-toc${active ? ' is-visible' : ''}${compact ? ' is-compact' : ''}`} aria-label={t.title} aria-hidden={!active} inert={!active}>
+  const go = (id: SectionId) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    const header = nav.current?.parentElement?.querySelector<HTMLElement>(':scope > .landing-nav');
+    const offset = header ? Math.ceil(header.getBoundingClientRect().bottom) : 76;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - offset, behavior: reduced ? 'auto' : 'smooth' });
+    setActive(id);
+  };
+
+  return <nav ref={nav} className={`landing-toc${active ? ' is-visible' : ''}`} aria-label={t.title} aria-hidden={!active} inert={!active}>
     <p className="landing-toc-title">{t.title}</p>
     <ol>
       {items.map(id => <li key={id}>
         <a href={`#${id}`} data-label={t[id]} aria-current={active === id ? 'location' : undefined} className={active === id ? 'is-active' : ''} onClick={event => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          const target = document.getElementById(id);
-          if (!target) return;
           event.preventDefault();
-          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          target.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
+          go(id);
         }}>
           <span>{t[id]}</span>
         </a>

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { Background, BackgroundVariant, Handle, MiniMap, Position, ReactFlow, applyNodeChanges, type Edge, type Node, type NodeProps, type NodeChange, type OnMove, type ReactFlowInstance } from '@xyflow/react';
 import { AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookOpen, Boxes, Check, CheckCheck, ChevronDown, ChevronRight, Clapperboard, Code2, Copy, Crosshair, Ellipsis, ExternalLink, Eye, FileText, Film, GitBranch, GitFork as Github, Image, LayoutGrid, Link2, LoaderCircle, Map as MapIcon, Maximize2, MessagesSquare, Minus, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Unlink, Upload, Workflow, X, XCircle } from 'lucide-react';
 import type { Project } from '../shared/domain';
+import type { OrcaCodingArtifact } from '../shared/orca';
+import { codePreviewHtml, codeThumbnail, withCodingResults } from './experiment-code-runs';
 import { minimaxResolution } from '../shared/minimax-video';
 import { activeExperimentMethod, assetRoleLabels, assetRoles, emptyExperiment, evaluateExperimentNodeDeletion, normalizeExperimentGraph, experimentKindLabels, experimentRecipes, experimentStatusLabels, type AssetRole, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { ExperimentComparisons, ExperimentMethodEditor, ExperimentPlanEditor, ExperimentRunDetails, type WorkbenchSource } from './ExperimentPlans';
@@ -27,13 +29,15 @@ import ExperimentCanvasContextMenu, { type CanvasContextMenuEntry } from './Expe
 import { buildNodeContextMenuSpec, type NodeMenuAction, type NodeMenuIconName } from './experiment-node-menu';
 import { MediaPreviewDialog, type PreviewMedia } from './MediaPreviewDialog';
 import { addCanvasReference, canvasModels, canvasNodeRatio, canvasOutputKind, canvasReference, composerStep, selectedCanvasRelations, type CanvasModel, type CanvasStatus } from './experiment-canvas-model';
-import { executionTurnCanvas, type TurnCanvasItem, type TurnPosition } from './experiment-turns';
-import { buildBracketCanvas, graphHasVideoContext, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
+import { executionTurnCanvas, filterTurnCanvas, type TurnFilter, type TurnCanvasItem, type TurnPosition } from './experiment-turns';
+import { buildBracketCanvas, graphHasVideoContext, type BracketNodeData } from './experiment-bracket';
 import { ExperimentSplitWorkbench, ExperimentTreeFilterDrawer, summarizeExperimentSteps } from './ExperimentDualViews';
 import ExperimentCanvasOutlineRail, { type CanvasOutlineItem } from './ExperimentCanvasOutlineRail';
 import type { SideChatSession, SideChatTarget } from '../shared/side-chat';
 
 type CanvasFlowNode = FlowNode | ExperimentBracketFlowNode | ExperimentBracketZoneFlowNode;
+// Leave the output port clear of the outline rail and the bottom toolbar.
+const turnPadding = (showRail: boolean) => ({ left: '38px', right: showRail ? '98px' : '38px', top: '32px', bottom: '94px' } as const);
 const nodeTypes = { experiment: ExperimentCanvasNode, bracket: ExperimentBracketNode, bracketZone: ExperimentBracketZoneNode };
 const edgeTypes = { bracketEdge: ExperimentBracketEdge };
 const recipeIcons = { 'video-production': Film, programmatic: Code2, 'talking-head': FileText, keyframes: Image, direct: Sparkles, grid: LayoutGrid, character: Film };
@@ -65,10 +69,12 @@ function WorkbenchPopover({ label, summary, children, className, closeOnAction =
   </details>;
 }
 
-export default function ExperimentWorkbench({ project, graph: incoming, onGraph, onDraft, onExecute, onExecuteAction, onPlanReference, onProjectUpdate, disabled = false, active = true, theme, themeStyle, workflowControls, workflowRequest = 0, canvasStatus, sideChats = [], sideChatOpen = false, sideChatCreating = false, onToggleSideChat, onCreateSideChat, onOpenSideChatForTarget }: {
+export default function ExperimentWorkbench({ project, graph: incoming, codingRuns, onOpenCodeRun, onGraph, onDraft, onExecute, onExecuteAction, onPlanReference, onProjectUpdate, disabled = false, active = true, theme, themeStyle, workflowControls, workflowRequest = 0, canvasStatus, sideChats = [], sideChatOpen = false, sideChatCreating = false, onToggleSideChat, onCreateSideChat, onOpenSideChatForTarget }: {
   project: Project; graph?: ExperimentGraph; onGraph: (graph: ExperimentGraph) => void; onDraft: (text: string) => void; onExecute?: (text: string) => void; onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void; onProjectUpdate?: (project: Project) => void; disabled?: boolean; active?: boolean; theme: ResolvedTheme;
   themeStyle?: CSSProperties; workflowControls?: ReactNode; workflowRequest?: number;
   canvasStatus?: CanvasStatus;
+  codingRuns?: OrcaCodingArtifact[];
+  onOpenCodeRun: (id: string) => void;
   sideChats?: SideChatSession[];
   sideChatOpen?: boolean;
   sideChatCreating?: boolean;
@@ -77,7 +83,17 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   onOpenSideChatForTarget?: (target: SideChatTarget) => void;
   onPlanReference: (videoId: string, prompt: string) => void;
 }) {
-  const graph = useMemo(() => normalizeExperimentGraph(incoming || emptyExperiment()), [incoming]);
+  const graph = useMemo(() => withCodingResults(normalizeExperimentGraph(incoming || emptyExperiment()), codingRuns), [incoming, codingRuns]);
+  const previewByRun = useMemo(() => {
+    const previews = new Map<string, { stepId: string; entry: string; model: string; summary: string; adopted?: boolean; thumbnail?: string }>();
+    for (const run of codingRuns || []) {
+      if (!run.stepId || run.status !== 'completed') continue;
+      const html = codePreviewHtml(run);
+      if (html) previews.set(run.runId, { stepId: run.stepId, entry: run.entryPath, model: run.model,
+        summary: run.approach || run.title, adopted: run.adopted, thumbnail: codeThumbnail(html) });
+    }
+    return previews;
+  }, [codingRuns]);
   const graphRef = useRef(graph);
   if (graph.revision >= graphRef.current.revision) graphRef.current = graph;
   const proposal = activeExperimentProposal(graph);
@@ -86,8 +102,9 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const [splitSelection, setSplitSelection] = useState<BracketNodeData | null>(null);
   const [splitDrawerPct, setSplitDrawerPct] = useState(50);
   const [turnDrawerOpen, setTurnDrawerOpen] = useState(true);
-  const [turnCraftFilter, setTurnCraftFilter] = useState<BracketCraftKind | 'all'>('all');
-  const [turnStepFilterId, setTurnStepFilterId] = useState('');
+  const [narrowCanvas, setNarrowCanvas] = useState(false);
+  const [turnFilter, setTurnFilter] = useState<TurnFilter>(null);
+  const overviewRequested = useRef(false);
   const startSplitResize = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const container = event.currentTarget.parentElement;
     if (!container) return;
@@ -193,21 +210,28 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const bracketCanvas = useMemo(() => buildBracketCanvas(graph, project, sources), [graph, project, sources]);
   const stepSummaries = useMemo(() => summarizeExperimentSteps(graph, sources, hasVideoContext), [graph, sources, hasVideoContext]);
   const stepCraftById = useMemo(() => new Map(stepSummaries.map(item => [item.step.id, item.craftKind])), [stepSummaries]);
-  const filteredTurnCanvas = useMemo(() => {
-    if (turnCraftFilter === 'all' && !turnStepFilterId) return turnCanvas;
-    const turns = turnCanvas.turns.filter(turn => {
-      if (turnStepFilterId) return turn.stepId === turnStepFilterId;
-      return stepCraftById.get(turn.stepId) === turnCraftFilter;
-    });
-    const keepTurnIds = new Set(turns.map(turn => turn.id));
-    const items = turnCanvas.items.filter(item => keepTurnIds.has(item.turnId));
-    const keepItemIds = new Set(items.map(item => item.id));
-    const edges = turnCanvas.edges.filter(edge => keepItemIds.has(edge.source) && keepItemIds.has(edge.target));
-    return { turns, items, edges };
-  }, [turnCanvas, turnCraftFilter, turnStepFilterId, stepCraftById]);
+  const filteredTurnCanvas = useMemo(() => filterTurnCanvas(turnCanvas, turnFilter, stepCraftById), [turnCanvas, turnFilter, stepCraftById]);
   const bracketMode = canvasMode === 'split';
   const turnMode = canvasMode === 'turns' && turnCanvas.turns.length > 0;
-  const turnFiltered = turnCraftFilter !== 'all' || !!turnStepFilterId;
+  const turnStepFilterId = turnFilter && 'stepId' in turnFilter ? turnFilter.stepId : '';
+  const turnCraftFilter = turnFilter && 'craft' in turnFilter ? turnFilter.craft : 'all';
+  const hasRepeatedSteps = new Set(filteredTurnCanvas.turns.map(turn => turn.stepId)).size < filteredTurnCanvas.turns.length;
+  useEffect(() => {
+    if (turnFilter && !filteredTurnCanvas.turns.length) setTurnFilter(null);
+  }, [turnFilter, filteredTurnCanvas.turns.length]);
+  useEffect(() => {
+    const viewport = viewportElement.current;
+    if (!viewport || !turnMode || view !== 'execution' || !active) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (width && (width < 760) !== narrowCanvas) {
+        setNarrowCanvas(width < 760);
+        setTurnDrawerOpen(width >= 760);
+      }
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [turnMode, view, active, narrowCanvas]);
   const related = useMemo(() => {
     if (selectedId) return selectedCanvasRelations(graph, selectedId);
     if (!plan) return undefined;
@@ -246,14 +270,14 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     }));
   }, [turnMode, filteredTurnCanvas, plan, related, graph.nodes]);
   const activeOutlineId = turnMode
-    ? (activeTurnId || outlineItems[0]?.id || '')
+    ? (outlineItems.some(item => item.id === activeTurnId) ? activeTurnId : outlineItems[0]?.id || '')
     : (selectedId && outlineItems.some(item => item.id === selectedId) ? selectedId : activeViewportOutlineId || outlineItems[0]?.id || '');
   useEffect(() => () => window.clearTimeout(fittingTimer.current), []);
   useEffect(() => {
     if (!turnMode || !activeOutlineId) return;
     const button = turnNavRef.current?.querySelector<HTMLButtonElement>(`button[data-turn-id="${CSS.escape(activeOutlineId)}"]`);
     button?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-  }, [turnMode, activeOutlineId]);
+  }, [turnMode, activeOutlineId, turnDrawerOpen, view]);
   const syncOutlineFromViewport = useCallback((viewport: { x: number; y: number; zoom: number }) => {
     if (!outlineItems.length) return;
     const height = viewportElement.current?.clientHeight || 600;
@@ -271,7 +295,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     else setActiveViewportOutlineId(current => current === matched!.id ? current : matched!.id);
   }, [outlineItems, turnMode]);
   const handleOutlineSelect = useCallback((id: string, source: 'scroll' | 'click' = 'click') => {
-    const turn = turnMode ? turnCanvas.turns.find(item => item.id === id) : undefined;
+    const turn = turnMode ? filteredTurnCanvas.turns.find(item => item.id === id) : undefined;
     if (turnMode && !turn) return;
     if (turn) setActiveTurnId(id);
     else setActiveViewportOutlineId(id);
@@ -281,55 +305,26 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     const instance = flow.current;
     const container = viewportElement.current;
     if (!instance) return;
-    const targetIds = new Set(turn ? turn.nodeIds : [id]);
-    const liveNodes = instance.getNodes().filter(node => targetIds.has(node.id));
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const node of liveNodes) {
-      const width = node.measured?.width || Number(node.style?.width) || 266;
-      const height = node.measured?.height || (node.data && 'role' in node.data && node.data.role === 'heading' ? 72 : 260);
-      minX = Math.min(minX, node.position.x);
-      minY = Math.min(minY, node.position.y);
-      maxX = Math.max(maxX, node.position.x + width);
-      maxY = Math.max(maxY, node.position.y + height);
-    }
-    if (!Number.isFinite(minX) && turn) {
-      for (const entry of turnCanvas.items) {
-        if (entry.turnId !== turn.id) continue;
-        const height = entry.role === 'heading' ? 72 : entry.width / Math.max(entry.ratio, 0.2) + 78;
-        minX = Math.min(minX, entry.position.x);
-        minY = Math.min(minY, entry.position.y);
-        maxX = Math.max(maxX, entry.position.x + entry.width);
-        maxY = Math.max(maxY, entry.position.y + height);
-      }
-    }
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const duration = reducedMotion ? 0 : source === 'scroll' ? 140 : 220;
     window.clearTimeout(fittingTimer.current);
     fittingOutline.current = true;
     fittingTimer.current = window.setTimeout(() => { fittingOutline.current = false; }, duration + 80);
-    if (container && Number.isFinite(minX) && Number.isFinite(minY)) {
-      const rect = container.getBoundingClientRect();
-      const vw = rect.width || container.clientWidth || 800;
-      const vh = rect.height || container.clientHeight || 600;
-      const boundsW = Math.max(maxX - minX, 260);
-      const boundsH = Math.max(maxY - minY, 180);
-      const currentZoom = instance.getViewport().zoom;
-      const fitZoom = Math.min((vw - 120) / boundsW, (vh - 140) / boundsH);
-      const zoom = turn
-        ? Math.max(0.45, Math.min(1, Number.isFinite(currentZoom) && currentZoom >= 0.45 && currentZoom <= 1.05 ? Math.min(currentZoom, Math.max(0.55, fitZoom)) : Math.max(0.65, fitZoom)))
-        : Math.max(0.65, Math.min(1, Number.isFinite(currentZoom) ? currentZoom : 0.85));
-      const centerX = (minX + maxX) / 2;
-      const centerY = (minY + maxY) / 2;
-      const x = vw * 0.5 - centerX * zoom;
-      const centeredY = vh * 0.42 - centerY * zoom;
-      const topPaddingY = Math.max(56, vh * 0.1) - minY * zoom;
-      const y = minY * zoom + centeredY < 48 ? topPaddingY : centeredY;
-      setCanvasZoom(zoom);
-      void instance.setViewport({ x, y, zoom }, { duration });
+    if (turn) {
+      // React Flow measures the pane excluding the sidebar and any open inspector.
+      void instance.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: turnPadding(filteredTurnCanvas.turns.length > 1), maxZoom: 1, duration });
       return;
     }
-    void instance.fitView({ nodes: (turn?.nodeIds || [id]).map(nodeId => ({ id: nodeId })), padding: turn ? .12 : .45, minZoom: .65, maxZoom: 1, duration });
-  }, [turnMode, turnCanvas]);
+    const node = instance.getNode(id);
+    if (container && node) {
+      const width = node.measured?.width || Number(node.style?.width) || 266;
+      const height = node.measured?.height || 260;
+      const zoom = Math.max(.65, Math.min(1, instance.getViewport().zoom));
+      const x = container.clientWidth * .5 - (node.position.x + width / 2) * zoom;
+      const y = Math.max(56, container.clientHeight * .42 - height * zoom / 2) - node.position.y * zoom;
+      void instance.setViewport({ x, y, zoom }, { duration });
+    }
+  }, [turnMode, filteredTurnCanvas]);
   const handleCanvasMove: OnMove = (event, viewport) => {
     if (event || !fittingOutline.current) syncOutlineFromViewport(viewport);
   };
@@ -340,6 +335,11 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     fittingOutline.current = false;
   };
   useEffect(() => {
+    const previewFor = (node: ExperimentNode) => {
+      const code = node.kind === 'artifact' && node.runId ? previewByRun.get(node.runId) : undefined;
+      if (!code?.stepId || !node.inputs.includes(code.stepId)) return;
+      return { ...code, open: () => onOpenCodeRun(node.runId!) };
+    };
     if (bracketMode) {
       const zoneNodes: ExperimentBracketZoneFlowNode[] = bracketCanvas.zones.map(zone => ({
         id: zone.id,
@@ -380,14 +380,17 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
       return;
     }
     if (turnMode) {
+      const shouldDimTurns = filteredTurnCanvas.turns.length > 1 && !!activeOutlineId;
       setNodes(previous => filteredTurnCanvas.items.map(entry => {
         const old = previous.find(node => node.id === entry.id);
+        const isDimmed = shouldDimTurns && entry.turnId !== activeOutlineId;
         return { id: entry.id, type: 'experiment', position: old?.dragging ? old.position : entry.position, style: { width: entry.width }, selectable: entry.role !== 'heading', draggable: entry.role !== 'heading', connectable: entry.role !== 'heading', data: {
-          item: entry.item, ratio: entry.ratio, role: entry.role, inputKind: entry.inputKind, inputRole: entry.inputRole, referenceId: entry.canonicalId || entry.item.sourceId,
+          item: entry.item, codePreview: entry.role === 'output' ? previewFor(entry.item) : undefined, ratio: entry.ratio, role: entry.role, inputKind: entry.inputKind, inputRole: entry.inputRole, referenceId: entry.canonicalId || entry.item.sourceId,
           retryAttempt: entry.retryAttempt, retryOfTurnIndex: entry.retryOfTurnIndex,
+          dimmed: isDimmed,
           presentation: entry.role === 'input' ? { label: entry.inputKind === 'reference' ? (entry.item.mediaType === 'video' ? '参考视频' : '参考图') : '上游输入' } : experimentNodePresentation(entry.item, graph, project.generatedVideos.find(video => video.id === entry.item.sourceId)),
           onOpenCompleted: (id: string) => { setSelectedId(id); setInspectorOpen(false); setComposerOpen(true); },
-          onRetryStep: entry.role === 'output' && entry.item.status === 'failed' && entry.stepId ? () => requestStep(false, entry.stepId) : undefined,
+          onRetryStep: (entry.role === 'output' || entry.role === 'step') && entry.item.status === 'failed' && entry.stepId ? () => requestStep(false, entry.stepId) : undefined,
           onPreview: () => setPreview(entry.id),
           onNextMenu: (_id: string, point: { x: number; y: number }) => { setActiveTurnId(entry.turnId); setSelectedInstance(entry.id); if (entry.canonicalId || entry.role === 'output') setSelectedId(entry.canonicalId || entry.stepId); canvasActions.current.menu({ flowNodeId: entry.id, canonicalId: entry.canonicalId || (entry.role === 'output' ? entry.stepId : undefined), turnEntry: entry }, point); },
           onMediaSize: (_id: string, width: number, height: number) => { canvasActions.current.size(entry.id, width, height); canvasActions.current.size(entry.item.sourceId || entry.item.id, width, height); },
@@ -410,13 +413,13 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     const visual = !!item.url && ['image', 'video'].includes(mediaType || '') || item.kind === 'artifact' && !item.content && ['image', 'video'].includes(mediaType || '');
     const width = item.display?.width || (visual ? ratio > 1.3 ? 320 : ratio < .8 ? 220 : 266 : 266);
     const retryStepId = item.status === 'failed' ? (item.kind === 'step' ? item.id : producer?.id) : undefined;
-    return { id: item.id, type: 'experiment', position: old?.dragging ? old.position : item.position, style: { width }, data: { item: displayed, ratio, presentation: experimentNodePresentation(item, graph, project.generatedVideos.find(video => video.id === item.sourceId)),
+    return { id: item.id, type: 'experiment', position: old?.dragging ? old.position : item.position, style: { width }, data: { item: displayed, codePreview: previewFor(displayed), ratio, presentation: experimentNodePresentation(item, graph, project.generatedVideos.find(video => video.id === item.sourceId)),
       onOpenCompleted: (id: string) => { setSelectedId(id); setDrawer(null); setComposerOpen(true); setInspectorOpen(false); }, onRetryStep: retryStepId ? () => requestStep(false, retryStepId) : undefined, onPreview: setPreview,
       onNextMenu: (id, point) => { setSelectedId(id); canvasActions.current.menu({ flowNodeId: id, canonicalId: id }, point); }, onMediaSize: (id, w, h) => canvasActions.current.size(id, w, h), onResize: (id, w, r, position) => canvasActions.current.resize(id, w, r, position),
       planTitle: graph.plans?.find(value => value.id === item.planId)?.title, methodTitle: graph.runs?.find(run => run.id === item.runId)?.method.title,
       dimmed: !!related && !related.has(item.id), related: !!related?.has(item.id), adopted: graph.plans?.some(value => value.adopted && value.selectedArtifactId === item.id) }, selected: item.id === selectedId };
     }));
-  }, [graph.nodes, graph.plans, graph.runs, selectedId, related, naturalRatios, project.assets, project.agentImages, project.generatedVideos, turnMode, filteredTurnCanvas, bracketMode, bracketCanvas, splitSelection, proposal, selectedInstance]);
+  }, [graph.nodes, graph.plans, graph.runs, selectedId, related, naturalRatios, project.assets, project.agentImages, project.generatedVideos, turnMode, filteredTurnCanvas, activeOutlineId, bracketMode, bracketCanvas, splitSelection, proposal, selectedInstance, previewByRun, onOpenCodeRun]);
   useEffect(() => {
     if (canvasStatus) {
       setModels(canvasModels(canvasStatus));
@@ -434,30 +437,40 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 4500); return () => clearTimeout(timer); }, [notice]);
   const initialViewportFitRef = useRef<string>('');
   useEffect(() => {
+    if (view !== 'execution') { initialViewportFitRef.current = ''; return; }
     if (!active || (!graph.nodes.length && !(bracketMode && bracketCanvas.nodes.length))) return;
-    const fitScopeKey = `${project.id}:${canvasMode}:${turnCraftFilter}:${turnStepFilterId || ''}`;
-    if (turnMode && initialTurnFit.current && initialViewportFitRef.current === fitScopeKey) return;
-    if (!turnMode && initialViewportFitRef.current === fitScopeKey) return;
+    const fitScopeKey = `${project.id}:${canvasMode}:${turnMode}:${turnCraftFilter}:${turnStepFilterId}:${turnDrawerOpen}`;
+    if (initialViewportFitRef.current === fitScopeKey && (!turnMode || initialTurnFit.current)) return;
     const timer = setTimeout(() => {
-      if (turnMode) {
-        const turn = filteredTurnCanvas.turns[0];
-        if (turn && flow.current) { void flow.current.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: .12, minZoom: .65, maxZoom: 1, duration: 0 }); setActiveTurnId(turn.id); initialTurnFit.current = true; initialViewportFitRef.current = fitScopeKey; }
-      } else if (flow.current) {
-        void flow.current.fitView({ padding: bracketMode ? .14 : .18, duration: 0, maxZoom: 1 });
-        initialViewportFitRef.current = fitScopeKey;
+      if (!flow.current) return;
+      if (turnMode && !overviewRequested.current) {
+        const turn = filteredTurnCanvas.turns.find(item => item.id === activeTurnId)
+          || (turnStepFilterId ? filteredTurnCanvas.turns.at(-1) : filteredTurnCanvas.turns[0]);
+        if (!turn) return;
+        void flow.current.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: turnPadding(filteredTurnCanvas.turns.length > 1), maxZoom: 1, duration: 0 });
+        setActiveTurnId(turn.id);
+      } else {
+        void flow.current.fitView({ padding: turnMode ? turnPadding(filteredTurnCanvas.turns.length > 1) : .18, duration: 0, maxZoom: 1 });
       }
+      overviewRequested.current = false;
+      initialTurnFit.current = turnMode;
+      initialViewportFitRef.current = fitScopeKey;
     }, 100);
     return () => clearTimeout(timer);
-  }, [active, project.id, canvasMode, graph.nodes.length, turnMode, bracketMode, bracketCanvas.nodes.length, filteredTurnCanvas.turns.length, turnCraftFilter, turnStepFilterId]);
+  }, [active, view, project.id, canvasMode, graph.nodes.length, turnMode, bracketMode, bracketCanvas.nodes.length, filteredTurnCanvas.turns.length, turnCraftFilter, turnStepFilterId, turnDrawerOpen]);
   useEffect(() => {
     if (!overviewFocus) return;
+    if (turnMode && turnFilter && !filteredTurnCanvas.items.some(item => item.stepId === overviewFocus || item.canonicalId === overviewFocus)) {
+      setTurnFilter(null);
+      return;
+    }
     const timer = setTimeout(() => {
       const owned = turnCanvas.turns.filter(turn => turn.stepId === overviewFocus).at(-1);
       const ids = turnMode ? turnCanvas.items.filter(item => item.role === 'output' && (item.canonicalId === overviewFocus || item.turnId === owned?.id)).map(item => ({ id: item.id })) : [{ id: overviewFocus }];
       void flow.current?.fitView({ nodes: ids, padding: .45, minZoom: .65, maxZoom: 1, duration: 0 }); setOverviewFocus(undefined);
     }, 150);
     return () => clearTimeout(timer);
-  }, [overviewFocus, canvasMode]);
+  }, [overviewFocus, canvasMode, turnFilter]);
   const run = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
     if (workingRef.current) return;
     workingRef.current = true; setWorking(true); setError('');
@@ -589,7 +602,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   }, resize: (id, width, aspectRatio, position) => { if (!busy) void mutate({ op: 'resize', id, width: Math.max(160, Math.min(720, width)), aspectRatio: Math.max(.1, Math.min(10, aspectRatio)), position }); } };
   const branchPlan = async () => { if (!plan) return; const updated = await mutate({ op: 'branch-plan', planId: plan.id }); if (updated) { setPlanId(updated.plans!.at(-1)!.id); setSelectedId(undefined); setDrawer('plan'); setNotice('已创建尚未执行的备选方案，原方案与已有结果保留。'); } };
   const addPlan = async () => { const updated = await mutate({ op: 'plan', title: '新的制作方案', goal: '' }); if (updated) { setPlanId(updated.plans!.at(-1)!.id); setSelectedId(undefined); setDrawer('plan'); } };
-  const fit = () => void flow.current?.fitView({ padding: 0.18, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240, maxZoom: 1 });
+  const fit = () => void flow.current?.fitView({ padding: turnMode ? turnPadding(filteredTurnCanvas.turns.length > 1) : .18, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240, maxZoom: 1 });
   const focusFlowNode = useCallback((flowNodeId: string) => {
     if (!flow.current) return;
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
@@ -753,7 +766,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   const addNode = async (fromSelection = true) => {
     const id = crypto.randomUUID(), point = flow.current?.screenToFlowPosition({ x: window.innerWidth * 0.58, y: window.innerHeight * 0.46 }) || { x: 0, y: 0 };
     const updated = await mutate({ op: 'upsert', nodes: [{ id, planId: plan?.id || selected?.planId, kind: 'step', title: '新的制作步骤', method: '', description: '', prompt: '', content: '', status: 'planned', inputs: fromSelection && selected ? [selected.id] : [], position: point }] });
-    if (updated) selectNode(id);
+    if (updated) { selectNode(id); setOverviewFocus(id); }
   };
   const addRecipe = async (recipe: typeof experimentRecipes[number]['id']) => {
     const updated = await mutate({ op: 'recipe', recipe });
@@ -861,16 +874,64 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
   };
   void sideChats; void sideChatOpen; void sideChatCreating; void onToggleSideChat; void onCreateSideChat;
 
+  const selectTurnFilter = (filter: TurnFilter) => {
+    setPlanId(filter && 'stepId' in filter ? graph.nodes.find(node => node.id === filter.stepId)?.planId || '' : '');
+    setSelectedId(undefined);
+    setSelectedInstance('');
+    setDrawer(null);
+    setInspectorOpen(false);
+    setContextMenu(null);
+    if (narrowCanvas) setTurnDrawerOpen(false);
+    if (!filter && !turnFilter && view === 'execution' && !narrowCanvas) { fit(); return; }
+    if (view === 'execution' && filter && 'stepId' in filter && filter.stepId === turnStepFilterId) {
+      if (activeOutlineId) handleOutlineSelect(activeOutlineId);
+      return;
+    }
+    initialTurnFit.current = false;
+    overviewRequested.current = !filter;
+    setActiveTurnId('');
+    setTurnFilter(filter);
+  };
+  const allSteps = (
+    <button type="button" className="lab-turn-all" aria-pressed={!turnFilter} title="显示全部步骤并适应画布"
+      onClick={() => selectTurnFilter(null)}>
+      <LayoutGrid size={14} />{turnFilter ? '查看全部步骤' : '全部步骤'} <span>{stepSummaries.length}</span>
+    </button>
+  );
+  const openExecution = (result?: { stepId: string; id: string }) => {
+    if (result && previewByRun.get(result.id)?.stepId === result.stepId) {
+      onOpenCodeRun(result.id);
+      return;
+    }
+    setView('execution');
+    setCanvasMode('turns');
+    selectTurnFilter(result ? { stepId: result.stepId } : null);
+    if (result) setActiveTurnId(turnCanvas.turns.find(turn => turn.runId === result.id)?.id || '');
+  };
+  const switchMode = (mode: 'turns' | 'nodes') => {
+    if (mode === canvasMode) return;
+    initialTurnFit.current = false;
+    setSelectedId(undefined);
+    setSelectedInstance('');
+    setPlanId('');
+    setDrawer(null);
+    setContextMenu(null);
+    setCanvasMode(mode);
+  };
+
   return <section className={`experiment-workbench intelligent-ui-surface${view === 'execution' ? ' lab-media-canvas' : ''}`} data-theme={theme} style={themeStyle} aria-label="创作实验台">
     <header className="lab-toolbar">
-      <nav className="lab-workbench-views" aria-label="实验台视图"><button type="button" aria-pressed={view === 'routes'} onClick={() => { setView('routes'); setDrawer(null); }}><GitBranch size={14} />路线提案{proposal && <span>{proposal.routes.length}</span>}</button><button type="button" aria-pressed={view === 'execution'} onClick={() => setView('execution')}><Workflow size={14} />执行画布{graph.nodes.length > 0 && <span>{graph.nodes.length}</span>}</button></nav>
-      {view === 'execution' && (graph.nodes.length > 0 || !!graph.proposals?.length) && (
+      <nav className="lab-workbench-views" aria-label="实验台视图"><button type="button" aria-pressed={view === 'routes'} onClick={() => { setView('routes'); setDrawer(null); }}><GitBranch size={14} />路线提案{proposal && <span>{proposal.routes.length}</span>}</button><button type="button" aria-pressed={view === 'execution'} title={`${graph.nodes.length} 个节点`} onClick={() => setView('execution')}><Workflow size={14} />执行画布</button></nav>
+      {view === 'execution' && turnCanvas.turns.length > 0 && (
         <div className="lab-canvas-mode-switch" role="group" aria-label="画布视图切换">
-          <button type="button" disabled aria-disabled="true" aria-pressed={false} title="演进分屏暂未开放"><GitBranch size={12} />演进分屏</button>
-          <button type="button" aria-pressed={canvasMode === 'turns'} title="左侧步骤演进抽屉 + 右侧轮次画布" onClick={() => { initialTurnFit.current = false; setCanvasMode('turns'); }}><LayoutGrid size={12} />树控轮次</button>
+          <button type="button" aria-pressed={turnMode} onClick={() => switchMode('turns')}><LayoutGrid size={13} />步骤视图</button>
+          <button type="button" aria-pressed={canvasMode === 'nodes'} onClick={() => switchMode('nodes')}><GitBranch size={13} />依赖图</button>
         </div>
       )}
-      {!!graph.nodes.length && <span className="lab-workbench-stats" title={`${graph.title} · ${graph.nodes.length} 个节点 · ${completed} 已完成${stale ? ` · ${stale} 需要更新` : ''}`}>{bracketMode ? `${bracketCanvas.roundCount > 1 ? `${bracketCanvas.roundCount} 轮 · ` : ''}${bracketCanvas.nodes.length} 树节点` : turnMode ? (turnFiltered ? `${filteredTurnCanvas.turns.length}/${turnCanvas.turns.length} 轮` : `${turnCanvas.turns.length} 轮尝试`) : <>{completed} 已完成{stale > 0 && <span> · {stale} 需更新</span>}</>}</span>}
+      {view === 'execution' && !!graph.nodes.length && <span className="lab-workbench-stats" role="status">
+        {turnMode ? `已完成 ${stepSummaries.filter(item => item.step.status === 'completed').length}/${stepSummaries.length} 步`
+          : <>{completed} 个节点已完成{stale > 0 && <span> · {stale} 需更新</span>}</>}
+      </span>}
       <div className="lab-toolbar-actions">
         <WorkbenchPopover className="lab-settings-menu" label={`实验设置：${policyName}`} summary={<><SlidersHorizontal size={14} /><span>{policyName}</span><ChevronDown size={12} /></>}>
           <ExperimentPolicyControl graph={graph} busy={busy} mutate={mutate} />
@@ -906,7 +967,26 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           <span className="lab-bracket-state-key is-awaiting-output"><span className="lab-bracket-state-swatch" />待产出</span>
         </div>
       </div>
-    ) : view === 'execution' && turnMode ? <div className="lab-plan-navigation lab-turn-navigation"><button type="button" className={`lab-turn-drawer-toggle${turnDrawerOpen ? ' is-open' : ''}`} aria-pressed={turnDrawerOpen} title={turnDrawerOpen ? '收起步骤演进侧栏' : '展开步骤演进侧栏'} onClick={() => setTurnDrawerOpen(value => !value)}><ChevronRight size={13} /><span>{hasVideoContext ? '演进树筛选' : '步骤演进'}</span></button><span className="lab-turn-nav-divider" aria-hidden="true" /><nav ref={turnNavRef} aria-label="尝试轮次">{filteredTurnCanvas.turns.map(turn => <button type="button" key={turn.id} data-turn-id={turn.id} className={turn.retryAttempt ? 'is-auto-retry' : undefined} aria-pressed={activeOutlineId === turn.id} title={turn.retryAttempt ? `Turn ${turn.index}（系统自动重试 #${turn.retryAttempt}）· ${turn.title}` : `Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id, 'click')}><span>Turn {turn.index}</span>{turn.retryAttempt ? <em className="lab-turn-pill-retry">系统重试 #{turn.retryAttempt}</em> : null}<small>{turn.title}</small></button>)}</nav>{turnFiltered && <button type="button" className="lab-turn-filter-reset" onClick={() => { initialTurnFit.current = false; setTurnCraftFilter('all'); setTurnStepFilterId(''); }}><X size={12} /><span>已筛选 {filteredTurnCanvas.turns.length}/{turnCanvas.turns.length} 轮 · 重置</span></button>}</div> : view === 'execution' && !!graph.plans?.length && <div className="lab-plan-navigation">
+    ) : view === 'execution' && turnMode ? (
+      (!turnDrawerOpen || hasRepeatedSteps) && <div className="lab-plan-navigation lab-turn-navigation">
+        {!turnDrawerOpen && <>
+          <button type="button" className="lab-turn-drawer-toggle" onClick={() => setTurnDrawerOpen(true)} title="展开步骤列表">
+            <ChevronRight size={14} />步骤列表
+          </button>
+          {turnFilter && allSteps}
+        </>}
+        <nav ref={turnNavRef} aria-label="尝试轮次">
+          {filteredTurnCanvas.turns.map(turn => (
+            <button type="button" key={turn.id} data-turn-id={turn.id} aria-pressed={activeOutlineId === turn.id}
+              title={`Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id)}>
+              <span>Turn {turn.index}</span>
+              {turn.retryAttempt ? <em className="lab-turn-pill-retry">系统重试 #{turn.retryAttempt}</em> : null}
+              <small>{turn.title}</small>
+            </button>
+          ))}
+        </nav>
+      </div>
+    ) : view === 'execution' && !!graph.plans?.length && <div className="lab-plan-navigation">
       <nav aria-label="制作方案"><button type="button" aria-pressed={!plan} onClick={() => setPlanId('')}>全部节点</button>{graph.plans.map(item => <button type="button" key={item.id} title={item.goal || item.title} aria-pressed={item.id === planId} onClick={() => { setPlanId(item.id); setSelectedId(undefined); }}>{item.adopted ? <Check size={13} /> : <GitBranch size={13} />}<span>{item.title}</span></button>)}</nav>
       <div className="lab-plan-actions">{plan && <button type="button" title={plan.goal || '方案详情'} aria-label="方案详情" onClick={() => setDrawer('plan')}><FileText size={13} /><span>方案详情</span></button>}<button type="button" aria-label="比较方案" title="比较方案" onClick={() => setDrawer('compare')}><GitBranch size={13} /><span>比较方案</span></button></div>
     </div>}
@@ -931,18 +1011,22 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
     {error && <div className="lab-message lab-error" role="alert"><span>{error}</span><button type="button" aria-label="关闭错误提示" onClick={() => setError('')}><X size={14} /></button></div>}
     {notice && <div className="lab-message" role="status"><Check size={14} /><span>{notice}</span></div>}
     <div className="lab-workbench-body">
-    {view === 'routes' ? <div className="lab-route-stage"><ExperimentRoutes graph={graph} busy={busy} mutate={mutate} onDraft={onDraft} onExecute={onExecute} onExecuteAction={onExecuteAction} onExecution={() => { setView('execution'); setSelectedId(undefined); }} /></div> : <div className={`lab-stage${selected && inspectorOpen ? ' has-inspector' : ''}`}>
+    {view === 'routes' ? <div className="lab-route-stage"><ExperimentRoutes graph={graph} busy={busy} mutate={mutate} onDraft={onDraft} onExecute={onExecute} onExecuteAction={onExecuteAction} onExecution={openExecution} /></div> : <div className={`lab-stage${selected && inspectorOpen ? ' has-inspector' : ''}`}>
       <div className="lab-viewport" ref={viewportElement}>
         {(() => {
           const flowElement = (
             <ReactFlow<CanvasFlowNode>
-              nodes={nodes} edges={bracketMode ? bracketCanvas.edges.map(edge => ({ id: edge.id, source: edge.source, target: edge.target, type: 'bracketEdge', data: { animated: edge.animated, dashed: edge.dashed, active: edge.active, accent: edge.accent, edgeKind: edge.edgeKind, edgeLabel: edge.edgeLabel } })) : turnMode ? filteredTurnCanvas.edges.map(edge => ({ ...edge, interactionWidth: 22, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.45, opacity: edge.dashed ? .52 : .55, ...(edge.dashed ? { strokeDasharray: '5 5' } : {}) } })) : graph.nodes.flatMap(n => n.inputs.map(id => ({ id: `${id}--${n.id}`, source: id, target: n.id, type: 'default', interactionWidth: 22, animated: n.status === 'running', style: { stroke: n.status === 'stale' ? 'var(--iui-warning)' : n.status === 'running' || selectedId && related?.has(n.id) && related.has(id) ? 'var(--lab-accent)' : 'var(--lab-wire)', opacity: selectedId && (!related?.has(n.id) || !related.has(id)) ? .2 : 1, strokeWidth: 1.6, strokeDasharray: n.status === 'stale' ? '5 5' : undefined } })))}
+              nodes={nodes} edges={bracketMode ? bracketCanvas.edges.map(edge => ({ id: edge.id, source: edge.source, target: edge.target, type: 'bracketEdge', data: { animated: edge.animated, dashed: edge.dashed, active: edge.active, accent: edge.accent, edgeKind: edge.edgeKind, edgeLabel: edge.edgeLabel } })) : turnMode ? filteredTurnCanvas.edges.map(edge => {
+                const edgeDimmed = filteredTurnCanvas.turns.length > 1 && !!activeOutlineId && edge.turnId !== activeOutlineId;
+                return { ...edge, interactionWidth: 22, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.45, opacity: edgeDimmed ? .14 : (edge.dashed ? .58 : .7), transition: 'opacity 180ms ease', ...(edge.dashed ? { strokeDasharray: '5 5' } : {}) } };
+              }) : graph.nodes.flatMap(n => n.inputs.map(id => ({ id: `${id}--${n.id}`, source: id, target: n.id, type: 'default', interactionWidth: 22, animated: n.status === 'running', style: { stroke: n.status === 'stale' ? 'var(--iui-warning)' : n.status === 'running' || selectedId && related?.has(n.id) && related.has(id) ? 'var(--lab-accent)' : 'var(--lab-wire)', opacity: selectedId && (!related?.has(n.id) || !related.has(id)) ? .2 : 1, strokeWidth: 1.6, strokeDasharray: n.status === 'stale' ? '5 5' : undefined } })))}
               nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={instance => { flow.current = instance; }} onNodesChange={onNodesChange}
               onNodeClick={(_, node) => {
                 setContextMenu(null);
                 if (bracketMode) { if ('onSelect' in node.data && typeof node.data.onSelect === 'function') node.data.onSelect(); return; }
                 if (!turnMode) { selectNode(node.id); return; }
-                const entry = turnCanvas.items.find(item => item.id === node.id); if (!entry || entry.role === 'heading') return;
+                const entry = turnCanvas.items.find(item => item.id === node.id); if (!entry) return;
+                if (entry.role === 'heading') { setActiveTurnId(entry.turnId); return; }
                 setActiveTurnId(entry.turnId); setSelectedInstance(entry.id);
                 if (entry.role === 'input') {
                   if (entry.canonicalId && graph.nodes.some(item => item.id === entry.canonicalId)) selectNode(entry.canonicalId);
@@ -1006,7 +1090,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
                 if (busy || bracketMode || !connection.source || !connection.target) return;
                 if (!turnMode) { void connectFrom(connection.source, connection.target).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。')); return; }
                 const source = turnCanvas.items.find(item => item.id === connection.source), target = turnCanvas.items.find(item => item.id === connection.target);
-                if (!source || !target || target.role !== 'output') return;
+                if (!source || !target || (target.role !== 'output' && target.role !== 'step')) return;
                 if (turnCanvas.turns.find(turn => turn.id === target.turnId)?.runId) { setNotice('这一轮已有执行记录。点击输出节点的 +，创建备选做法后再连接素材。'); return; }
                 void connectFrom(source.canonicalId || source.item.sourceId || source.item.id, target.stepId).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。'));
               }}
@@ -1027,10 +1111,9 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           );
           const canvasToolsOverlay = (
             <div className="lab-canvas-tools" role="toolbar" aria-label="画布工具">
-              <button type="button" className="lab-canvas-add" disabled={busy} onClick={event => { if (selected) { const rect = event.currentTarget.getBoundingClientRect(); const turnEntry = turnMode && selectedInstance ? turnCanvas.items.find(item => item.id === selectedInstance) : undefined; openNodeMenu({ flowNodeId: turnEntry?.id || selected.id, canonicalId: selected.id, turnEntry }, { x: rect.left, y: rect.top - 12 }); } else void addNode(false); }} title="添加制作步骤" aria-label="添加制作步骤"><Plus size={22} strokeWidth={1.6} /></button>
-              <button type="button" onClick={fit} title="适应画布" aria-label="适应画布"><Maximize2 size={18} strokeWidth={1.6} /></button>
+              <button type="button" className="lab-canvas-add" disabled={busy} onClick={event => { if (selected) { const rect = event.currentTarget.getBoundingClientRect(); const turnEntry = turnMode && selectedInstance ? turnCanvas.items.find(item => item.id === selectedInstance) : undefined; openNodeMenu({ flowNodeId: turnEntry?.id || selected.id, canonicalId: selected.id, turnEntry }, { x: rect.left, y: rect.top - 12 }); } else void addNode(false); }} title={selected ? '节点操作' : '添加制作步骤'} aria-label={selected ? '节点操作' : '添加制作步骤'}><Plus size={22} strokeWidth={1.6} /></button>
               <span className="lab-canvas-divider" />
-              <WorkbenchPopover className="lab-canvas-more" label="更多画布操作" summary={<Ellipsis size={18} />} closeOnAction><button type="button" disabled={busy} onClick={() => void addPlan()}><Plus size={15} />新建方案</button>{hasVideoContext && <button type="button" disabled={busy || completedImageIds.length < 2} title={completedImageIds.length < 2 ? '至少需要 2 张已完成关键帧图片' : '免费用本地 FFmpeg 合成动态分镜预演'} onClick={() => void buildAnimatic()}><Clapperboard size={15} />生成 Animatic 预演{completedImageIds.length >= 2 ? `（${Math.min(completedImageIds.length, 12)} 镜）` : ''}</button>}<button type="button" disabled={busy} onClick={() => setDrawer('recipes')}><Workflow size={15} />添加制作路径</button><button type="button" disabled={busy} onClick={() => { setDrawer('skill'); setChoices([]); setSkillPath(''); }}><Github size={15} />导入 Skill</button><button type="button" disabled={busy || !graph.nodes.length} onClick={() => { setTemplateTitle(plan?.title || graph.title); setDrawer('save'); }}><Save size={15} />保存配方</button><button type="button" onClick={() => setDrawer('templates')}><BookOpen size={15} />已保存的配方</button><button type="button" onClick={() => { initialTurnFit.current = false; setCanvasMode(mode => mode === 'nodes' ? 'turns' : 'nodes'); }}><GitBranch size={15} />{canvasMode === 'nodes' ? '回到树控轮次' : '查看完整依赖图'}</button><button type="button" disabled={busy} onClick={organize}><Boxes size={15} />自动整理节点</button><button type="button" onClick={exportGraph}><ArrowDownToLine size={15} />导出实验台</button></WorkbenchPopover>
+              <WorkbenchPopover className="lab-canvas-more" label="更多画布操作" summary={<Ellipsis size={18} />} closeOnAction><button type="button" disabled={busy} onClick={() => void addPlan()}><Plus size={15} />新建方案</button>{hasVideoContext && <button type="button" disabled={busy || completedImageIds.length < 2} title={completedImageIds.length < 2 ? '至少需要 2 张已完成关键帧图片' : '免费用本地 FFmpeg 合成动态分镜预演'} onClick={() => void buildAnimatic()}><Clapperboard size={15} />生成 Animatic 预演{completedImageIds.length >= 2 ? `（${Math.min(completedImageIds.length, 12)} 镜）` : ''}</button>}<button type="button" disabled={busy} onClick={() => setDrawer('recipes')}><Workflow size={15} />添加制作路径</button><button type="button" disabled={busy} onClick={() => { setDrawer('skill'); setChoices([]); setSkillPath(''); }}><Github size={15} />导入 Skill</button><button type="button" disabled={busy || !graph.nodes.length} onClick={() => { setTemplateTitle(plan?.title || graph.title); setDrawer('save'); }}><Save size={15} />保存配方</button><button type="button" onClick={() => setDrawer('templates')}><BookOpen size={15} />已保存的配方</button><button type="button" disabled={busy} onClick={organize}><Boxes size={15} />自动整理节点</button><button type="button" onClick={exportGraph}><ArrowDownToLine size={15} />导出实验台</button></WorkbenchPopover>
             </div>
           );
           if (bracketMode) {
@@ -1102,31 +1185,24 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
           if (turnMode) {
             return (
               <div className="lab-dual-shell">
-                <ExperimentTreeFilterDrawer
-                  graph={graph}
-                  sources={sources}
-                  open={turnDrawerOpen}
-                  craftFilter={turnCraftFilter}
-                  stepFilterId={turnStepFilterId}
+                {turnDrawerOpen && <ExperimentTreeFilterDrawer
+                  summaries={stepSummaries}
+                  filter={turnFilter}
+                  currentStepId={filteredTurnCanvas.turns.find(turn => turn.id === activeOutlineId)?.stepId}
                   hasVideoContext={hasVideoContext}
-                  onToggleOpen={() => setTurnDrawerOpen(value => !value)}
-                  onCraftFilter={craft => { initialTurnFit.current = false; setTurnCraftFilter(craft); }}
-                  onStepFilter={stepId => { initialTurnFit.current = false; setTurnStepFilterId(stepId); }}
-                />
+                  allSteps={allSteps}
+                  onClose={() => setTurnDrawerOpen(false)}
+                  onFilter={selectTurnFilter}
+                  previewByRun={previewByRun}
+                  onOpenCodeRun={onOpenCodeRun}
+                />}
                 <div className="lab-turns-right">
                   {flowElement}
-                  {filteredTurnCanvas.turns.length === 0 && (
-                    <div className="lab-turns-empty-filter">
-                      <span>当前筛选条件下没有匹配的轮次</span>
-                      <button type="button" className="lab-dual-btn is-primary" onClick={() => { initialTurnFit.current = false; setTurnCraftFilter('all'); setTurnStepFilterId(''); }}>显示全部轮次</button>
-                    </div>
-                  )}
                   {canvasToolsOverlay}
                   {zoomOverlay}
-                  {!!outlineItems.length && !inspectorOpen && !drawer && (
+                  {outlineItems.length > 1 && !inspectorOpen && !drawer && (
                     <ExperimentCanvasOutlineRail items={outlineItems} activeId={activeOutlineId} onSelect={handleOutlineSelect} />
                   )}
-                  <div className="lab-canvas-hint">{hasVideoContext ? '左侧演进树筛选工艺或步骤' : '左侧切换步骤演进'} · 右键画布创建 · 右键节点/连线操作 · 拖动 + 连接</div>
                 </div>
               </div>
             );
@@ -1199,8 +1275,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, onGraph,
               menuItems.push({ kind: 'divider', id: 'div-view' });
             } else {
               menuItems.push({
-                kind: 'item', id: 'switch-turns', label: '切换到树控轮次以编辑画布', icon: <LayoutGrid size={14} />,
-                onSelect: () => { initialTurnFit.current = false; setCanvasMode('turns'); },
+                kind: 'item', id: 'switch-turns', label: '切换到步骤视图以编辑画布', icon: <LayoutGrid size={14} />,
+                onSelect: () => switchMode('turns'),
               });
               menuItems.push({ kind: 'divider', id: 'div-bracket-view' });
             }

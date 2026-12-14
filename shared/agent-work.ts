@@ -1,4 +1,5 @@
 import type { AgentMessage, AgentWork, AgentWorkStep, AgentWorkStepKind } from './agent-message';
+import type { TokenUsage } from './token-usage';
 
 export type AgentWorkStepMeta = {
   at?: string;
@@ -103,15 +104,21 @@ export function finishAgentWork(
   status: Exclude<AgentWork['status'], 'running'>,
   at = new Date().toISOString(),
   error?: string,
+  usage?: TokenUsage,
 ) {
   // Steers share the active turn; finish the original request and its additions.
+  let lastRunningWork: AgentWork | undefined;
   for (const message of messages) {
     const work = message.work;
     if (work?.status === 'running') {
       work.status = status;
       work.finishedAt = at;
       if (status === 'failed' && error) work.error = error;
+      lastRunningWork = work;
     }
+  }
+  if (usage && lastRunningWork) {
+    lastRunningWork.usage = usage;
   }
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, ArrowLeft, CheckCircle2, Copy, ExternalLink, RefreshCw, Search, Settings2, Terminal, Wrench, Sparkles } from 'lucide-react';
 import type { LangfuseConfigStatus, LangfuseDevDashboard, LangfuseSpan, LangfuseTrace } from '../shared/langfuse';
+import { computeCacheHitRate, estimateTokenCostUsd, formatCacheHitRate, formatCompactTokens, formatUsd } from '../shared/token-usage';
 import { api } from './api';
 import './langfuse.css';
 
@@ -174,6 +175,10 @@ export default function LangfuseDevConsole({ onBack }: { onBack: () => void }) {
           <div className="lf-stat-card"><span>失败</span><strong>{data.stats.failedTraces}</strong></div>
           <div className="lf-stat-card"><span>平均耗时</span><strong>{fmtMs(data.stats.avgDurationMs)}</strong></div>
           <div className="lf-stat-card"><span>已同步外部 Langfuse</span><strong>{data.stats.syncedTraces}</strong></div>
+          <div className="lf-stat-card"><span>总 Input Tokens</span><strong>{data.stats.trackedTokenTraces > 0 ? formatCompactTokens(data.stats.totalInputTokens) : '—'}</strong></div>
+          <div className="lf-stat-card"><span>平均缓存命中率</span><strong>{data.stats.trackedTokenTraces > 0 ? formatCacheHitRate(data.stats.cacheHitRate) : '—'}</strong></div>
+          <div className="lf-stat-card"><span>总 Output Tokens</span><strong>{data.stats.trackedTokenTraces > 0 ? formatCompactTokens(data.stats.totalOutputTokens) : '—'}</strong></div>
+          <div className="lf-stat-card"><span>预估总费用</span><strong>{data.stats.trackedTokenTraces > 0 ? formatUsd(data.stats.estimatedCostUsd) : '—'}</strong></div>
         </div>
       )}
 
@@ -231,6 +236,15 @@ export default function LangfuseDevConsole({ onBack }: { onBack: () => void }) {
                 <div className="lf-step-badges">
                   {trace.model && <span className="lf-chip is-model">{trace.model}</span>}
                   <span className="lf-chip">{trace.spans.length} spans</span>
+                  {trace.tokenUsage && trace.tokenUsage.inputTokens > 0 && (() => {
+                    const rate = computeCacheHitRate(trace.tokenUsage.inputTokens, trace.tokenUsage.cachedInputTokens);
+                    const missWarn = trace.tokenUsage.inputTokens >= 20_000 && trace.tokenUsage.cachedInputTokens === 0;
+                    return (
+                      <span className={`lf-chip is-usage${missWarn ? ' is-cache-miss' : ''}`}>
+                        {formatCompactTokens(trace.tokenUsage.inputTokens)} in · {formatCacheHitRate(rate)} cache · {formatCompactTokens(trace.tokenUsage.outputTokens)} out
+                      </span>
+                    );
+                  })()}
                   {trace.externalSynced && <span className="lf-chip is-ok"><CheckCircle2 size={9} />synced</span>}
                   {trace.instructionsVersion && <span className="lf-chip">v:{trace.instructionsVersion.slice(0, 6)}</span>}
                 </div>
@@ -250,6 +264,22 @@ export default function LangfuseDevConsole({ onBack }: { onBack: () => void }) {
                   <strong style={{ fontSize: 14 }}>{activeTrace.projectTitle} · Span Waterfall</strong>
                   <div className="lf-step-badges" style={{ marginTop: 4 }}>
                     <span className="lf-chip">Trace: {activeTrace.id.slice(0, 12)}</span>
+                    {activeTrace.tokenUsage && activeTrace.tokenUsage.inputTokens > 0 && (() => {
+                      const u = activeTrace.tokenUsage;
+                      const rate = computeCacheHitRate(u.inputTokens, u.cachedInputTokens);
+                      const cost = typeof u.estimatedCostUsd === 'number' ? u.estimatedCostUsd : estimateTokenCostUsd(u, activeTrace.model);
+                      const missWarn = u.inputTokens >= 20_000 && u.cachedInputTokens === 0;
+                      return (
+                        <>
+                          <span className={`lf-chip is-usage${missWarn ? ' is-cache-miss' : ''}`}>
+                            Input {formatCompactTokens(u.inputTokens)} · Cache {formatCompactTokens(u.cachedInputTokens)} ({formatCacheHitRate(rate)})
+                          </span>
+                          <span className="lf-chip is-usage">
+                            Output {formatCompactTokens(u.outputTokens)} · {formatUsd(cost)}
+                          </span>
+                        </>
+                      );
+                    })()}
                     {activeTrace.loadedSkills.map((s) => <span key={s} className="lf-chip is-skill"><Sparkles size={9} />{s}</span>)}
                     {activeTrace.externalUrl && (
                       <a href={activeTrace.externalUrl} target="_blank" rel="noreferrer" className="lf-chip is-tool">

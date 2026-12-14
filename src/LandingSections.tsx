@@ -219,7 +219,7 @@ function CompareSection() {
 type ToolAction = 'enter' | 'made' | 'models' | 'creator' | 'pricing';
 type ToolColumn = { image: string; src?: string; video?: string; position?: string; actions: ToolAction[] };
 const toolColumns: ToolColumn[] = [
-  { image: 'tool-create', video: 'tool-create-lookbook', actions: ['enter', 'models'] },
+  { image: 'tool-create', video: 'tool-create-lookbook-5s', actions: ['enter', 'models'] },
   { image: 'stippling-lab-preview', src: '/assets/landing/stipple-lab-preview.jpg', actions: ['enter', 'models'] },
   { image: 'image-concept-crystal', src: '/assets/landing/image-concept-crystal.jpg', actions: ['enter', 'made'] },
 ];

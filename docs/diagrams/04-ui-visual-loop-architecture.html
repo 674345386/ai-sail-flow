@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UI 风险分层视觉闭环架构图（静态版）</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --surface: #f8fafc;
+      --card-bg: #fcfdff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 36px 24px 64px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Inter", sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 940px;
+      margin: 0 auto;
+    }
+
+    .doc-header {
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .doc-kicker {
+      display: inline-block;
+      margin-bottom: 8px;
+      padding: 2px 9px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: var(--surface);
+      color: #334155;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .doc-header h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .doc-header p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      max-width: 760px;
+    }
+
+    .diagram-box {
+      margin: 0 0 24px;
+      padding: 16px 18px 18px;
+      background: var(--card-bg);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .diagram-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #eef2f6;
+    }
+
+    .diagram-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e293b;
+      letter-spacing: -0.01em;
+    }
+
+    .diagram-legend {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .diagram-box svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .diagram-note {
+      margin: 10px 0 0;
+      font-size: 12px;
+      color: var(--subtle);
+    }
+
+    @media print {
+      body { padding: 0; }
+      .page { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="doc-header">
+      <span class="doc-kicker">Architecture Specification · Static Print Edition</span>
+      <h1>UI 风险分层视觉闭环架构（L0 / L1 / L2 Self-Healing Loop）</h1>
+      <p>
+        面向前端 UI 开发与重构的零拖慢视觉校验架构：通过三级风险门控（L0 静默防呆 / L1 几何断言 / L2 局部截屏看图）与三条速度铁律，在“平时零感知延迟”与“高风险视觉一次过关”之间建立自愈闭环。
+      </p>
+    </header>
+
+    <!-- ==================== Diagram 1: Risk-Tiered Visual Loop ==================== -->
+    <figure class="diagram-box">
+      <figcaption class="diagram-head">
+        <span class="diagram-title">架构示意 01 | 风险分层视觉闭环总架构（触发 → 分级门控 → 自愈回环）</span>
+        <span class="diagram-legend">
+          <span class="legend-item"><i class="legend-dot" style="background:#3b82f6"></i>静态设计规范（0s）</span>
+          <span class="legend-item"><i class="legend-dot" style="background:#f59e0b"></i>风险门控 &amp; DOM 断言（1-2s）</span>
+          <span class="legend-item"><i class="legend-dot" style="background:#0d9488"></i>视觉看图 &amp; 自愈闭环（5-8s）</span>
+        </span>
+      </figcaption>
+
+      <svg viewBox="0 0 860 356" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="UI 风险分层视觉闭环总架构图">
+        <defs>
+          <marker id="arr-slate" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#64748b" />
+          </marker>
+          <marker id="arr-blue" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#3b82f6" />
+          </marker>
+          <marker id="arr-amber" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#d97706" />
+          </marker>
+          <marker id="arr-teal" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#0d9488" />
+          </marker>
+        </defs>
+
+        <!-- Dashed System Boundary -->
+        <rect x="166" y="10" width="546" height="336" rx="10" fill="#f8fbff" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="5 4" />
+        <text x="182" y="30" font-size="11.5" font-weight="700" fill="#1e3a8a">UI 视觉质量保障引擎（Risk-Tiered Verification Gate + Auto-Fix Loop）</text>
+
+        <!-- Col 1: Input Trigger -->
+        <rect x="12" y="54" width="132" height="214" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2" />
+        <text x="78" y="78" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e293b">UI 变更输入</text>
+        <text x="78" y="94" text-anchor="middle" font-size="10.5" fill="#475569">自动 / 显式触发</text>
+        <rect x="22" y="108" width="112" height="38" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
+        <text x="78" y="124" text-anchor="middle" font-size="11" font-weight="600" fill="#1e293b">改 JSX / CSS</text>
+        <text x="78" y="138" text-anchor="middle" font-size="10.5" fill="#475569">自动按改动分级</text>
+        <rect x="22" y="156" width="112" height="38" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
+        <text x="78" y="172" text-anchor="middle" font-size="11" font-weight="600" fill="#1e293b">显式 Check / 重构</text>
+        <text x="78" y="186" text-anchor="middle" font-size="10.5" fill="#475569">强制升至 L2 闭环</text>
+        <rect x="22" y="204" width="112" height="38" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
+        <text x="78" y="220" text-anchor="middle" font-size="11" font-weight="600" fill="#1e293b">用户打回返工</text>
+        <text x="78" y="234" text-anchor="middle" font-size="10.5" fill="#475569">强制升级看图验收</text>
+
+        <!-- Col 2: Risk Tier Classifier -->
+        <rect x="184" y="66" width="142" height="190" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.4" />
+        <text x="255" y="90" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">风险分级门控</text>
+        <text x="255" y="106" text-anchor="middle" font-size="10.5" fill="#b45309">Risk Tier Gate</text>
+        <rect x="196" y="120" width="118" height="34" rx="5" fill="#ffffff" stroke="#fcd34d" stroke-width="1" />
+        <text x="255" y="135" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1d4ed8">文案 / Token / 逻辑</text>
+        <text x="255" y="148" text-anchor="middle" font-size="10.5" fill="#475569">路由至 L0</text>
+        <rect x="196" y="162" width="118" height="34" rx="5" fill="#ffffff" stroke="#fcd34d" stroke-width="1" />
+        <text x="255" y="177" text-anchor="middle" font-size="10.5" font-weight="600" fill="#92400e">工具栏 / 卡片增删项</text>
+        <text x="255" y="190" text-anchor="middle" font-size="10.5" fill="#b45309">路由至 L1</text>
+        <rect x="196" y="204" width="118" height="34" rx="5" fill="#ffffff" stroke="#fcd34d" stroke-width="1" />
+        <text x="255" y="219" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0f766e">新组件 / 重构 / Check</text>
+        <text x="255" y="232" text-anchor="middle" font-size="10.5" fill="#115e59">路由至 L2</text>
+
+        <!-- Col 3: Three Execution Lanes -->
+        <!-- L0 -->
+        <rect x="366" y="44" width="324" height="60" rx="7" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.3" />
+        <text x="380" y="67" font-size="12" font-weight="700" fill="#1d4ed8">L0 · 静默防呆（静态规范门禁）</text>
+        <rect x="636" y="52" width="42" height="19" rx="9" fill="#0d9488" />
+        <text x="657" y="65" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">0s</text>
+        <text x="380" y="88" font-size="10.5" fill="#1e40af">仅做 DESIGN.md 与五项减法自检 · 不启动浏览器</text>
+
+        <!-- L1 -->
+        <rect x="366" y="118" width="324" height="60" rx="7" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+        <text x="380" y="141" font-size="12" font-weight="700" fill="#92400e">L1 · DOM 几何断言（无截图快检）</text>
+        <rect x="630" y="126" width="48" height="19" rx="9" fill="#0d9488" />
+        <text x="654" y="139" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">1-2s</text>
+        <text x="380" y="162" font-size="10.5" fill="#b45309">校验高度 &lt;= 44px、无横向溢出、纯文本无媒体按钮</text>
+
+        <!-- L2 -->
+        <rect x="366" y="192" width="324" height="72" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4" />
+        <text x="380" y="215" font-size="12" font-weight="700" fill="#0f766e">L2 · 局部截屏 + 多模态看图自审</text>
+        <rect x="630" y="200" width="48" height="19" rx="9" fill="#0d9488" />
+        <text x="654" y="213" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">5-8s</text>
+        <text x="380" y="234" font-size="10.5" fill="#115e59">仅复用已运行本地服务 · 裁剪目标元素 + 邻近 Tab 参照</text>
+        <text x="380" y="250" font-size="10.5" fill="#115e59">读图对照排查折行、大蓝药丸、简陋感（离线降级 L0）</text>
+
+        <!-- Bottom Feedback Loop: Auto-Fix -->
+        <rect x="184" y="286" width="506" height="46" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4" />
+        <text x="200" y="306" font-size="12" font-weight="700" fill="#0f766e">Self-Healing Auto-Fix Loop（断言失败 / 看图发现瑕疵 → 自动修复回环）</text>
+        <text x="200" y="323" font-size="10.5" fill="#115e59">直接修正 JSX / CSS → Vite HMR 秒级热更新 → 回流重验，直至通过再交付</text>
+
+        <!-- Col 4: Solid Dark Blue Endpoint -->
+        <rect x="734" y="96" width="114" height="130" rx="8" fill="#1e3a8a" />
+        <text x="791" y="132" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">一次交付</text>
+        <line x1="750" y1="144" x2="832" y2="144" stroke="#60a5fa" stroke-width="1" />
+        <text x="791" y="164" text-anchor="middle" font-size="11" fill="#dbeafe">零 AI 味</text>
+        <text x="791" y="181" text-anchor="middle" font-size="11" fill="#dbeafe">视觉已核验</text>
+        <text x="791" y="198" text-anchor="middle" font-size="10.5" fill="#93c5fd">不拖慢日常</text>
+
+        <!-- Orthogonal Connectors -->
+        <path d="M144,161 L182,161" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr-slate)" />
+
+        <path d="M326,137 L346,137 L346,74 L364,74" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arr-blue)" />
+        <path d="M326,179 L346,179 L346,148 L364,148" fill="none" stroke="#d97706" stroke-width="1.5" marker-end="url(#arr-amber)" />
+        <path d="M326,221 L346,221 L346,228 L364,228" fill="none" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr-teal)" />
+
+        <path d="M690,74 L714,74 L714,132 L732,132" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arr-blue)" />
+        <path d="M690,148 L714,148 L714,161 L732,161" fill="none" stroke="#d97706" stroke-width="1.5" marker-end="url(#arr-amber)" />
+        <path d="M690,228 L714,228 L714,190 L732,190" fill="none" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr-teal)" />
+
+        <!-- Fail Loop Paths -->
+        <path d="M528,178 L528,186 L698,186 L698,274 L568,274 L568,284" fill="none" stroke="#d97706" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-amber)" />
+        <path d="M568,264 L568,284" fill="none" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-teal)" />
+        <path d="M255,286 L255,258" fill="none" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-teal)" />
+
+        <text x="576" y="278" font-size="10.5" font-weight="600" fill="#0f766e">不通过拦截</text>
+        <text x="263" y="275" font-size="10.5" font-weight="600" fill="#0f766e">HMR 热更重验</text>
+      </svg>
+    </figure>
+
+    <!-- ==================== Diagram 2: L2 Zero-Cold-Start Speed Constraints ==================== -->
+    <figure class="diagram-box">
+      <figcaption class="diagram-head">
+        <span class="diagram-title">架构示意 02 | L2 极速视觉闭环内部时序与三条速度硬约束</span>
+        <span class="diagram-legend">
+          <span class="legend-item"><i class="legend-dot" style="background:#f59e0b"></i>探活与离线降级</span>
+          <span class="legend-item"><i class="legend-dot" style="background:#3b82f6"></i>免登录路由定位</span>
+          <span class="legend-item"><i class="legend-dot" style="background:#0d9488"></i>裁剪截屏与自修回环</span>
+        </span>
+      </figcaption>
+
+      <svg viewBox="0 0 860 296" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="L2 零冷启动视觉闭环与三条速度铁律图">
+        <defs>
+          <marker id="arr2-amber" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#d97706" />
+          </marker>
+          <marker id="arr2-blue" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#3b82f6" />
+          </marker>
+          <marker id="arr2-teal" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#0d9488" />
+          </marker>
+        </defs>
+
+        <rect x="12" y="10" width="836" height="276" rx="10" fill="#f8fbff" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="5 4" />
+        <text x="28" y="30" font-size="11.5" font-weight="700" fill="#1e3a8a">三条速度硬约束：仅复用运行中服务 · 裁剪目标+邻近参照 · 优先免登录预览路由</text>
+
+        <!-- Step 1 -->
+        <rect x="28" y="46" width="174" height="90" rx="7" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+        <text x="115" y="68" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">1. 探活本地端口</text>
+        <text x="115" y="86" text-anchor="middle" font-size="10.5" fill="#b45309">探测 4317 / 5173 / 3000</text>
+        <text x="115" y="102" text-anchor="middle" font-size="10.5" fill="#b45309">直接复用 Vite HMR</text>
+        <rect x="57" y="111" width="116" height="19" rx="5" fill="#ffffff" stroke="#fcd34d" stroke-width="1" />
+        <text x="115" y="124" text-anchor="middle" font-size="10.5" font-weight="600" fill="#92400e">绝不冷启动/全量构建</text>
+
+        <!-- Step 2 -->
+        <rect x="234" y="46" width="178" height="90" rx="7" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.3" />
+        <text x="323" y="68" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">2. 免登录预览路由</text>
+        <text x="323" y="86" text-anchor="middle" font-size="10.5" fill="#1e40af">优先 component-library</text>
+        <text x="323" y="102" text-anchor="middle" font-size="10.5" fill="#1e40af">或 ?preview= 独立入口</text>
+        <rect x="262" y="111" width="122" height="19" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="1" />
+        <text x="323" y="124" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1e3a8a">跳过登录与造数据</text>
+
+        <!-- Step 3 -->
+        <rect x="444" y="46" width="178" height="90" rx="7" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.4" />
+        <text x="533" y="68" text-anchor="middle" font-size="12" font-weight="700" fill="#0f766e">3. 局部裁剪截屏</text>
+        <text x="533" y="86" text-anchor="middle" font-size="10.5" fill="#115e59">仅裁目标选择器 + 邻近参照</text>
+        <text x="533" y="102" text-anchor="middle" font-size="10.5" fill="#115e59">不截整页大图 · 细节更锐利</text>
+        <rect x="475" y="111" width="116" height="19" rx="5" fill="#ffffff" stroke="#5eead4" stroke-width="1" />
+        <text x="533" y="124" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0f766e">输出 .tmp-shots/</text>
+
+        <!-- Step 4 -->
+        <rect x="654" y="46" width="178" height="90" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5" />
+        <text x="743" y="68" text-anchor="middle" font-size="12" font-weight="700" fill="#0f766e">4. 多模态看图自审</text>
+        <text x="743" y="86" text-anchor="middle" font-size="10.5" fill="#115e59">直读 PNG 对照相邻视图</text>
+        <text x="743" y="102" text-anchor="middle" font-size="10.5" fill="#115e59">核查折行 / 密度 / AI 味</text>
+        <rect x="687" y="111" width="112" height="19" rx="9" fill="#0d9488" />
+        <text x="743" y="124" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">睁眼验收 · 零盲写</text>
+
+        <!-- Lower Left: Offline Fallback -->
+        <rect x="28" y="182" width="234" height="86" rx="7" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+        <text x="145" y="206" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">离线降级保护 → 退回 L0</text>
+        <text x="145" y="225" text-anchor="middle" font-size="10.5" fill="#b45309">本地无运行服务且非显式看图时</text>
+        <text x="145" y="241" text-anchor="middle" font-size="10.5" fill="#b45309">自动降级静态自检并简要告知</text>
+        <text x="145" y="257" text-anchor="middle" font-size="10.5" font-weight="600" fill="#92400e">绝不卡住日常任务</text>
+
+        <!-- Lower Center: HMR Self-Fix -->
+        <rect x="304" y="182" width="318" height="86" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4" />
+        <text x="463" y="206" text-anchor="middle" font-size="12" font-weight="700" fill="#0f766e">有视觉瑕疵 → HMR 自修 Loop</text>
+        <text x="463" y="225" text-anchor="middle" font-size="10.5" fill="#115e59">改 JSX / CSS（换微缩窗栏 / 删多余按钮）</text>
+        <text x="463" y="241" text-anchor="middle" font-size="10.5" fill="#115e59">Vite HMR 毫秒级热更新生效</text>
+        <text x="463" y="257" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0f766e">直连「局部裁剪截屏」重审，无需重启</text>
+
+        <!-- Lower Right: Pass -->
+        <rect x="664" y="182" width="168" height="86" rx="8" fill="#1e3a8a" />
+        <text x="748" y="212" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">视觉验收通过</text>
+        <line x1="686" y1="224" x2="810" y2="224" stroke="#60a5fa" stroke-width="1" />
+        <text x="748" y="243" text-anchor="middle" font-size="11" fill="#dbeafe">退出闭环 · 完成交付</text>
+        <text x="748" y="259" text-anchor="middle" font-size="10.5" fill="#93c5fd">全程 5-8 秒</text>
+
+        <!-- Connectors -->
+        <path d="M202,91 L232,91" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arr2-blue)" />
+        <path d="M412,91 L442,91" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arr2-blue)" />
+        <path d="M622,91 L652,91" fill="none" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr2-teal)" />
+        <path d="M115,136 L115,180" fill="none" stroke="#d97706" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-amber)" />
+        <path d="M748,136 L748,180" fill="none" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr2-teal)" />
+        <path d="M694,136 L694,158 L640,158 L640,225 L624,225" fill="none" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr2-teal)" />
+        <path d="M533,182 L533,138" fill="none" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr2-teal)" />
+
+        <text x="123" y="162" font-size="10.5" font-weight="600" fill="#b45309">无服务</text>
+        <text x="646" y="152" font-size="10.5" font-weight="600" fill="#0f766e">有瑕疵</text>
+        <text x="541" y="164" font-size="10.5" font-weight="600" fill="#0f766e">HMR 重截</text>
+        <text x="756" y="162" font-size="10.5" font-weight="600" fill="#0f766e">通过</text>
+      </svg>
+    </figure>
+
+    <!-- ==================== Diagram 3: Defect Interception Matrix ==================== -->
+    <figure class="diagram-box">
+      <figcaption class="diagram-head">
+        <span class="diagram-title">架构示意 03 | 高频 UI 瑕疵与分级拦截分工对照</span>
+        <span class="diagram-legend">
+          <span class="legend-item"><i class="legend-dot" style="background:#f59e0b"></i>高频视觉 / 交互痛点</span>
+          <span class="legend-item"><i class="legend-dot" style="background:#3b82f6"></i>命中拦截层级</span>
+          <span class="legend-item"><i class="legend-dot" style="background:#0d9488"></i>自动收敛标准</span>
+        </span>
+      </figcaption>
+
+      <svg viewBox="0 0 860 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="高频 UI 瑕疵与分级拦截分工对照图">
+        <defs>
+          <marker id="arr3-slate" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#64748b" />
+          </marker>
+          <marker id="arr3-teal" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#0d9488" />
+          </marker>
+        </defs>
+
+        <!-- Column Headers -->
+        <text x="148" y="20" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">典型视觉 / 交互瑕疵</text>
+        <text x="412" y="20" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d4ed8">命中拦截层级</text>
+        <text x="702" y="20" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f766e">自动收敛后的克制标准</text>
+
+        <!-- Row 1 -->
+        <rect x="12" y="32" width="272" height="44" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" />
+        <text x="24" y="50" font-size="11.5" font-weight="700" fill="#92400e">筛选条多塞模型名，换行占两行</text>
+        <text x="24" y="66" font-size="10.5" fill="#b45309">代码合法，但画面杂乱且相邻 Tab 不一致</text>
+        <path d="M284,54 L334,54" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr3-slate)" />
+        <rect x="336" y="32" width="152" height="44" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.2" />
+        <text x="412" y="51" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d4ed8">L1 几何断言</text>
+        <text x="412" y="66" text-anchor="middle" font-size="10.5" fill="#1e40af">高度 &lt;= 44px · 无溢出</text>
+        <path d="M488,54 L538,54" fill="none" stroke="#0d9488" stroke-width="1.4" marker-end="url(#arr3-teal)" />
+        <rect x="540" y="32" width="308" height="44" rx="6" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.3" />
+        <text x="554" y="50" font-size="11.5" font-weight="700" fill="#0f766e">单行横向滚动 + 省略号截断 + title</text>
+        <text x="554" y="66" font-size="10.5" fill="#115e59">剔除卡片已有的冗余模型名，与执行画布对齐</text>
+
+        <!-- Row 2 -->
+        <rect x="12" y="88" width="272" height="44" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" />
+        <text x="24" y="106" font-size="11.5" font-weight="700" fill="#92400e">纯文本浮窗带空白图片框与生图按钮</text>
+        <text x="24" y="122" font-size="10.5" fill="#b45309">把通用媒体模板硬套给阅读型节点</text>
+        <path d="M284,110 L334,110" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr3-slate)" />
+        <rect x="336" y="88" width="152" height="44" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.2" />
+        <text x="412" y="107" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d4ed8">L0 规范 + L1 断言</text>
+        <text x="412" y="122" text-anchor="middle" font-size="10.5" fill="#1e40af">零媒体占位 · 零多余钮</text>
+        <path d="M488,110 L538,110" fill="none" stroke="#0d9488" stroke-width="1.4" marker-end="url(#arr3-teal)" />
+        <rect x="540" y="88" width="308" height="44" rx="6" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.3" />
+        <text x="554" y="106" font-size="11.5" font-weight="700" fill="#0f766e">极简只读全文浮窗（仅保留阅读与复制）</text>
+        <text x="554" y="122" font-size="10.5" fill="#115e59">数据类型决定控件形态，绝不堆砌无关功能</text>
+
+        <!-- Row 3 -->
+        <rect x="12" y="144" width="272" height="44" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" />
+        <text x="24" y="162" font-size="11.5" font-weight="700" fill="#92400e">画布卡片内高饱和大蓝药丸 + 粗白边</text>
+        <text x="24" y="178" font-size="10.5" fill="#b45309">典型 AI Demo 廉价感，挤压预览画面</text>
+        <path d="M284,166 L334,166" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr3-slate)" />
+        <rect x="336" y="144" width="152" height="44" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.3" />
+        <text x="412" y="163" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f766e">L2 局部看图自审</text>
+        <text x="412" y="178" text-anchor="middle" font-size="10.5" fill="#115e59">裁剪卡片 + 邻近对照</text>
+        <path d="M488,166 L538,166" fill="none" stroke="#0d9488" stroke-width="1.4" marker-end="url(#arr3-teal)" />
+        <rect x="540" y="144" width="308" height="44" rx="6" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.3" />
+        <text x="554" y="162" font-size="11.5" font-weight="700" fill="#0f766e">微缩浏览器顶栏 + 全幅预览 + 克制文字链</text>
+        <text x="554" y="178" font-size="10.5" fill="#115e59">等宽文件名 + 状态点/分 + 悬停柔和浮层</text>
+
+        <!-- Row 4 -->
+        <rect x="12" y="200" width="272" height="44" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" />
+        <text x="24" y="218" font-size="11.5" font-weight="700" fill="#92400e">多 Turn 画布无焦点 / 误伤暗色主题态</text>
+        <text x="24" y="234" font-size="10.5" fill="#b45309">选中不聚焦或高优先级 CSS 覆盖主题底色</text>
+        <path d="M284,222 L334,222" fill="none" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr3-slate)" />
+        <rect x="336" y="200" width="152" height="44" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.3" />
+        <text x="412" y="219" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f766e">L0 避坑 + L2 审视</text>
+        <text x="412" y="234" text-anchor="middle" font-size="10.5" fill="#115e59">全仓主题检查 + 视觉态</text>
+        <path d="M488,222 L538,222" fill="none" stroke="#0d9488" stroke-width="1.4" marker-end="url(#arr3-teal)" />
+        <rect x="540" y="200" width="308" height="44" rx="6" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.3" />
+        <text x="554" y="218" font-size="11.5" font-weight="700" fill="#0f766e">平滑淡化非当前组 + 语义 Token 继承</text>
+        <text x="554" y="234" font-size="10.5" fill="#115e59">点击/滚动聚焦当前 Turn，跨主题样式一致</text>
+      </svg>
+    </figure>
+  </main>
+</body>
+</html>

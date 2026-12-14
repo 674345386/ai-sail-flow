@@ -514,7 +514,13 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         <button type="button" className="lab-composer-generate" disabled={busy || uploading || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}<span>{primaryActionLabel}</span>{!busy && <span className="lab-btn-hint" aria-hidden="true">⌘↵</span>}</button>
       </footer>
       <input type="file" ref={file} multiple hidden style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" onChange={event => { const selectedFiles = event.target.files ? Array.from(event.target.files) : []; event.target.value = ''; if (selectedFiles.length) void uploadFiles(selectedFiles); }} />
-    </> : <div className="lab-composer-source">
+    </> : (!selected.url && selected.mediaType !== 'image' && selected.mediaType !== 'video') ? (
+      <div className="lab-composer-text-viewer">
+        <div className="lab-composer-text-body">
+          {sourcePrompt || '暂无文本内容'}
+        </div>
+      </div>
+    ) : <div className="lab-composer-source">
       <div className="lab-composer-source-hero">
         {selected.url && selected.mediaType === 'image' ? (
           <button type="button" className="lab-composer-source-thumb" onClick={onPreview} disabled={!onPreview} title="放大预览原图" aria-label="放大预览原图">

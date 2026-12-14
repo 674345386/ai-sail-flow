@@ -1,15 +1,16 @@
 import type { Project } from '../shared/domain';
 import { MAX_IN_PLACE_RETRIES } from '../shared/failure-diagnostics';
 import { minimaxVideoRecoverable, VIDEO_STATUS_UNCONFIRMED } from '../shared/minimax-video';
-import { activeExperimentMethod, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentRun } from '../shared/experiment';
+import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentRun } from '../shared/experiment';
 import type { WorkbenchSource } from './ExperimentPlans';
 import { canvasNodeRatio, canvasOutputKind } from './experiment-canvas-model';
+import type { BracketCraftKind } from './experiment-bracket';
 import { pruneSupersededFailedArtifacts } from './experiment-status';
 
 export type TurnPosition = { x: number; y: number; width?: number; ratio?: number };
 export type TurnCanvasItem = {
   id: string; turnId: string; stepId: string; canonicalId?: string;
-  role: 'input' | 'output' | 'heading'; inputKind?: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame'; item: ExperimentNode;
+  role: 'input' | 'step' | 'output' | 'heading'; inputKind?: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame'; item: ExperimentNode;
   position: { x: number; y: number }; width: number; ratio: number;
   retryAttempt?: number; retryOfTurnIndex?: number;
 };
@@ -32,7 +33,7 @@ function sameMethodCore(a: ExperimentMethod, b: ExperimentMethod) {
 export function executionTurnCanvas(graph: ExperimentGraph, project: Project, sources: WorkbenchSource[], natural: Record<string, number> = {}, saved: Record<string, TurnPosition> = {}) {
   const byId = new Map(graph.nodes.map(node => [node.id, node]));
   const unconfirmedVideos = new Set(project.generatedVideos.filter(minimaxVideoRecoverable).map(video => video.id));
-  const items: TurnCanvasItem[] = [], turns: CanvasTurn[] = [], edges: { id: string; source: string; target: string; animated: boolean; dashed?: boolean }[] = [];
+  const items: TurnCanvasItem[] = [], turns: CanvasTurn[] = [], edges: { id: string; turnId: string; source: string; target: string; animated: boolean; dashed?: boolean }[] = [];
   const counts = new Map<string, number>();
   let y = 120;
   const sameMethod = (a: ExperimentMethod, b: ExperimentMethod) => methodSignature(a) === methodSignature(b);
@@ -129,7 +130,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
       const override = saved[id];
       const ratio = override?.ratio || canvasNodeRatio(item, graph, project, natural[id] || natural[item.sourceId || item.id]);
       const media = item.mediaType === 'image' || item.mediaType === 'video';
-      const width = override?.width || (media ? ratio > 1.3 ? 280 : 200 : 250);
+      const width = override?.width || (media ? ratio > 1.3 ? 280 : 200 : 280);
       const entry: TurnCanvasItem = {
         id, turnId, stepId: step.id, canonicalId, role, ...(inputKind ? { inputKind } : {}), ...(inputRole ? { inputRole } : {}), item,
         position: override ? { x: override.x, y: override.y } : { x, y: top }, width, ratio,
@@ -140,7 +141,8 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
     };
     const failedOutputs = attempt.outputs.filter(output => output.status === 'failed');
     const awaitingConfirmation = failedOutputs.length > 0 && failedOutputs.every(output => output.sourceId && unconfirmedVideos.has(output.sourceId));
-    const runStateText = !run ? '待执行' : run.status === 'running' ? '执行中' : run.status === 'failed' ? awaitingConfirmation ? VIDEO_STATUS_UNCONFIRMED : '执行失败' : '已执行';
+    const status = run?.status || step.status;
+    const runStateText = status === 'failed' && awaitingConfirmation ? VIDEO_STATUS_UNCONFIRMED : experimentStatusLabels[status];
     const retryText = retryAttempt
       ? run?.status === 'failed' && retryAttempt >= MAX_IN_PLACE_RETRIES
         ? ` · 已达原地重试上限（${retryAttempt}/${MAX_IN_PLACE_RETRIES} 次）`
@@ -158,9 +160,9 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
         : inputs.length > 0
           ? `${inputs.length} 个输入`
           : '纯文本生成';
-    const heading: ExperimentNode = { ...step, title: `Turn ${turn.index} · ${step.title}`, description: `${inputSummary} → ${attempt.outputs.length || 1} 个输出 · ${runStateText}${retryText}`, content: run?.status === 'failed' ? '' : method.model || method.title, inputs: [], position: { x: 0, y }, status: run?.status || step.status };
+    const heading: ExperimentNode = { ...step, title: `Turn ${turn.index} · ${step.title}`, description: `${inputSummary} → ${attempt.outputs.length || 1} 个输出 · ${runStateText}${retryText}`, content: status === 'failed' ? '' : method.model || (method.title === step.title ? '' : method.title), inputs: [], position: { x: 0, y }, status };
     const header = add(heading, 'heading', `${turnId}:heading`, 0, y - 108, step.id);
-    header.entry.width = 1200;
+    const firstCardIndex = items.length;
     let inputBottom = y, outputBottom = y;
     const inputColumns = inputs.length > 2 ? 2 : 1, inputBottoms = [y, y];
     const inputEntries: { id: string; inputKind: 'reference' | 'upstream' }[] = [];
@@ -169,18 +171,59 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
       const added = add(input.item, 'input', `${turnId}:input:${input.item.sourceId || input.item.id}`, column * 360, inputBottoms[column], input.canonicalId, input.inputKind, input.inputRole);
       inputEntries.push({ id: added.entry.id, inputKind: input.inputKind }); inputBottoms[column] += added.height + 48; inputBottom = Math.max(...inputBottoms);
     });
+    const stepItem: ExperimentNode = {
+      ...step,
+      status,
+      prompt: method.prompt || step.prompt,
+      description: method.prompt || step.description || step.prompt,
+      method: method.model || step.method,
+    };
+    const stepX = inputs.length === 0 ? 0 : inputColumns === 2 ? 820 : 400;
+    const stepAdded = add(stepItem, 'step', `${turnId}:step`, stepX, y, step.id);
+    const stepBottom = y + stepAdded.height;
+    for (const inputEntry of inputEntries) {
+      edges.push({
+        id: `${inputEntry.id}->${stepAdded.entry.id}`,
+        turnId,
+        source: inputEntry.id,
+        target: stepAdded.entry.id,
+        animated: run?.status === 'running',
+        dashed: inputEntry.inputKind === 'upstream',
+      });
+    }
     const outputs = attempt.outputs.length ? attempt.outputs : [{ ...step, kind: 'artifact' as const, status: run?.status || step.status, title: `输出 · ${step.title}`, content: '', prompt: '', method: '', mediaType: canvasOutputKind(graph, step), inputs: [step.id], sourceId: undefined, url: undefined, runId: undefined }];
-    // Outputs use a non-overlapping grid with generous stride (380px) so wide 16:9 cards never collide.
-    const outputStartX = inputs.length === 0 ? 0 : inputColumns === 2 ? 820 : 460;
+    // Outputs sit to the right of the prompt/step card with generous stride (380px) so wide 16:9 cards never collide.
+    const outputStartX = stepX + 380;
     const columnBottoms = [y, y, y];
     outputs.forEach((output, index) => {
       const column = index % 3;
       const added = add(output, 'output', `${turnId}:output:${index}`, outputStartX + column * 380, columnBottoms[column], byId.has(output.id) ? output.id : undefined);
       columnBottoms[column] += added.height + 36;
       outputBottom = Math.max(outputBottom, columnBottoms[column]);
-      for (const inputEntry of inputEntries) edges.push({ id: `${inputEntry.id}->${added.entry.id}`, source: inputEntry.id, target: added.entry.id, animated: run?.status === 'running' || output.status === 'running', dashed: inputEntry.inputKind === 'upstream' });
+      edges.push({
+        id: `${stepAdded.entry.id}->${added.entry.id}`,
+        turnId,
+        source: stepAdded.entry.id,
+        target: added.entry.id,
+        animated: run?.status === 'running' || output.status === 'running',
+      });
     });
-    y = Math.max(inputBottom, outputBottom, y + 360) + 140;
+    // The heading participates in React Flow's fit bounds. Match its width to the cards.
+    const cards = items.slice(firstCardIndex);
+    header.entry.position.x = Math.min(...cards.map(card => card.position.x));
+    header.entry.width = Math.max(360, ...cards.map(card => card.position.x + card.width - header.entry.position.x));
+    y = Math.max(inputBottom, stepBottom, outputBottom, y + 360) + 140;
   }
   return { items, turns, edges };
+}
+
+export type TurnFilter = { stepId: string } | { craft: BracketCraftKind } | null;
+
+export function filterTurnCanvas(canvas: ReturnType<typeof executionTurnCanvas>, filter: TurnFilter, crafts: ReadonlyMap<string, BracketCraftKind>) {
+  if (!filter) return canvas;
+  const turns = canvas.turns.filter(turn => 'stepId' in filter ? turn.stepId === filter.stepId : crafts.get(turn.stepId) === filter.craft);
+  const ids = new Set(turns.map(turn => turn.id));
+  const items = canvas.items.filter(item => ids.has(item.turnId));
+  const itemIds = new Set(items.map(item => item.id));
+  return { turns, items, edges: canvas.edges.filter(edge => itemIds.has(edge.source) && itemIds.has(edge.target)) };
 }

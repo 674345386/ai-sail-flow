@@ -60,8 +60,8 @@
 .lab-media-canvas .lab-node-excerpt { display: -webkit-box; -webkit-line-clamp: 4; min-height: 0; max-height: 88px; margin: 0; color: #aaa; font-size: 11px; line-height: 1.8; text-align: center; }
 .lab-media-canvas .lab-node-execution-hint { margin: 0; color: #c2b89f; font-size: 10px; line-height: 1.7; text-align: center; }
 .lab-media-canvas .lab-node-method { justify-content: center; margin: 0; color: #c0d4c4; font-size: 10px; }
-.lab-media-canvas .lab-node-badges { position: absolute; z-index: 2; top: 9px; left: 9px; right: 9px; display: flex; align-items: flex-start; justify-content: flex-end; gap: 6px; pointer-events: none; }
-.lab-media-canvas .lab-node-badges .lab-status, .lab-media-canvas .lab-node-badges .lab-adopted { display: inline-flex; align-items: center; gap: 4px; min-height: 21px; padding: 3px 6px; border-radius: 5px; background: #191919de; color: #c2c2c2; font-size: 9px; line-height: 1.4; }
+.lab-media-canvas .lab-node-badges { position: absolute; z-index: 2; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; pointer-events: none; }
+.lab-media-canvas .lab-node-badges .lab-status, .lab-media-canvas .lab-node-badges .lab-adopted { display: inline-flex; align-items: center; gap: 4px; min-height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid transparent; background: #191919de; color: #c2c2c2; font-size: 10px; font-weight: 500; line-height: 1; }
 .lab-media-canvas .lab-node-badges .lab-adopted { margin-right: auto; color: #c7e3ce; }
 .lab-media-canvas .lab-node-state-dot { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .lab-media-canvas .lab-status-completed { color: #c2dfcb; }
@@ -146,11 +146,11 @@
 }
 
 /* Phase 2: Asset Bible anchor strip, node role badges & VLM QC badges/cards */
-.lab-media-canvas .lab-node-badges .lab-asset-role { display: inline-flex; align-items: center; gap: 3px; min-height: 21px; padding: 3px 6px; border-radius: 5px; background: rgba(59, 147, 240, .24); color: #cde6ff; font-size: 9px; line-height: 1.4; }
-.lab-media-canvas .lab-node-badges .lab-qc-badge { display: inline-flex; align-items: center; gap: 3px; min-height: 21px; padding: 3px 6px; border-radius: 5px; font-size: 9px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.lab-media-canvas .lab-node-badges .lab-qc-badge.is-pass { background: rgba(46, 160, 99, .26); color: #b7f2d0; }
-.lab-media-canvas .lab-node-badges .lab-qc-badge.is-warn { background: rgba(217, 154, 38, .28); color: #fce1a6; }
-.lab-media-canvas .lab-node-badges .lab-qc-badge.is-fail { background: rgba(214, 72, 63, .3); color: #ffc1bc; }
+.lab-media-canvas .lab-node-badges .lab-asset-role { display: inline-flex; align-items: center; gap: 3.5px; min-height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid transparent; background: rgba(59, 147, 240, .24); color: #cde6ff; font-size: 10px; font-weight: 500; line-height: 1; }
+.lab-media-canvas .lab-node-badges .lab-qc-badge { display: inline-flex; align-items: center; gap: 3.5px; min-height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid transparent; font-size: 10px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.lab-media-canvas .lab-node-badges .lab-qc-badge.is-pass { background: var(--iui-badge-success-soft, rgba(46, 160, 99, .26)); color: var(--iui-badge-success, #b7f2d0); }
+.lab-media-canvas .lab-node-badges .lab-qc-badge.is-warn { background: var(--iui-badge-warning-soft, rgba(217, 154, 38, .28)); color: var(--iui-badge-warning, #fce1a6); }
+.lab-media-canvas .lab-node-badges .lab-qc-badge.is-fail { background: var(--iui-badge-danger-soft, rgba(214, 72, 63, .3)); color: var(--iui-badge-danger, #ffc1bc); }
 .lab-asset-bible-bar { display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--lab-line, #303030); background: var(--lab-paper, #1f1f1f); overflow-x: auto; scrollbar-width: thin; }
 .lab-asset-bible-label { display: inline-flex; flex: none; align-items: center; gap: 5px; font-size: 11px; color: var(--lab-muted, #a4a4a4); white-space: nowrap; }
 .lab-asset-bible-list { display: flex; align-items: center; gap: 6px; min-width: 0; }

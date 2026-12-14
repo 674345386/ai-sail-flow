@@ -27,6 +27,8 @@ import { syncExperimentSources } from './experiment-workbench';
 import { experimentWorkspace } from './experiment-runtime';
 import { officialJobFor } from './skill-assets';
 import { finishLangfuseTrace, recordLangfuseAssistantEnd, recordLangfuseAssistantStart, recordLangfuseToolEnd, recordLangfuseToolStart, startLangfuseTrace } from './langfuse';
+import { parseCodexTokenUsageNotification, readLatestThreadTokenUsage } from './codex-token-usage';
+import type { TokenUsage } from '../shared/token-usage';
 import type { OrcaBakeoffRequest, OrcaLlmReviewRequest, OrcaPipelineRequest, OrcaProposeRoutesRequest, PublishCodingPreviewInput } from '../shared/orca';
 import type { SideChatImageOutput, SideChatSession, SideChatTarget } from '../shared/side-chat';
 import { adoptCodingRun, getOrcaOverview, launchOrcaBakeoff, launchOrcaPipeline, proposeOrcaRoutes, publishCodingPreview, reportCodingRuntimeErrors, rerunCodingJudge, reviewCodingRunWithLlm } from './orca/orchestrator';
@@ -46,6 +48,7 @@ const projectClients = new Map<string, AppServerClient>();
 const startingTurns = new Set<string>();
 const drainingQueues = new Set<string>();
 const steeringQueuedMessages = new Set<string>();
+const latestTurnTokenUsage = new Map<string, TokenUsage>();
 type ReferenceVideoWork = {
   mode: ReferenceVideoWorkflow; videoId: string; continuedFrom?: string; cancelled?: boolean;
   previousDraft?: { updatedAt?: string; proposalId?: string };
@@ -614,12 +617,15 @@ function finishAgentTurn(id: string, state: AgentState, status?: string, error?:
   state.status = status === 'completed' || status === 'interrupted' ? 'idle' : 'failed';
   state.error = state.status === 'failed' ? error || 'Agent 执行失败，请重试。' : undefined;
   if (state.status === 'failed') console.warn(`Creative agent turn failed [${id}] model=${state.model} effort=${state.effort}: ${state.error}`);
-  finishAgentWork(state.messages, normalizedStatus, undefined, state.status === 'failed' ? formatPublicAgentError(state.error) : undefined);
+  const tokenUsage = latestTurnTokenUsage.get(id)
+    ?? (state.threadId ? readLatestThreadTokenUsage(agentCodexHome(dataDir), state.threadId, state.model) : undefined);
+  latestTurnTokenUsage.delete(id);
+  finishAgentWork(state.messages, normalizedStatus, undefined, state.status === 'failed' ? formatPublicAgentError(state.error) : undefined, tokenUsage);
   state.turnId = undefined;
   state.activity = undefined;
   if (status !== 'completed') state.queuePaused = true;
   const lastReply = [...state.messages].reverse().find(message => message.role === 'assistant')?.text;
-  finishLangfuseTrace(id, { status: normalizedStatus, output: lastReply, error: state.error });
+  finishLangfuseTrace(id, { status: normalizedStatus, output: lastReply, error: state.error, tokenUsage });
   save(id);
   if (status === 'completed') void drainAgentQueue(id);
 }
@@ -749,6 +755,11 @@ function onNotification(id: string, message: Wire) {
   const matchedSideChat = state.sideChats?.find(chat => (msgThreadId && chat.threadId === msgThreadId) || (msgTurnId && chat.turnId === msgTurnId));
   if (matchedSideChat) {
     onSideChatNotification(id, state, matchedSideChat, message);
+    return;
+  }
+  const parsedTokenUsage = message.method ? parseCodexTokenUsageNotification(message.method, params, state.model) : null;
+  if (parsedTokenUsage) {
+    latestTurnTokenUsage.set(id, parsedTokenUsage);
     return;
   }
   if (message.method === 'turn/started' && state.status === 'running') {
@@ -920,6 +931,7 @@ export async function listAgentModels(id?: string, onLoading?: () => void): Prom
 export async function startAgentTurn(id: string, prompt: string, imageIds?: string[], videoIds?: string[], attachmentOrder?: string[], audioIds?: string[], onAccepted?: (state: AgentState) => void, refreshReferencePlan = false, action?: AgentTurnAction): Promise<AgentState> {
   const state = getAgentState(id);
   if (state.status === 'running') throw new AgentTurnConflictError('Agent 正在执行，请等待或先停止。');
+  latestTurnTokenUsage.delete(id);
   const resolvedAction = action?.type === 'execute-routes'
     ? resolveExecuteRoutesAction(state.experiment, action.proposalId, action.routeIds)
     : action?.type === 'execute-step'

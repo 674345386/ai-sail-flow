@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react';
-import { AlertTriangle, ArrowRight, Bookmark, Check, FileText, Film, GitBranch, GitFork as Github, GripVertical, Image, LoaderCircle, Maximize2, Play, Plus, RotateCw, ShieldCheck, Workflow, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUpRight, Bookmark, Check, Code2, Eye, FileText, Film, GitBranch, GitFork as Github, GripVertical, Image, LoaderCircle, Maximize2, Play, Plus, RotateCw, ShieldCheck, Workflow, XCircle } from 'lucide-react';
 import { activeExperimentMethod, assetRoleLabels, experimentKindLabels, type ExperimentNode } from '../shared/experiment';
 import { CANVAS_REFERENCE_MIME } from './experiment-canvas-model';
 import type { ExperimentNodePresentation } from './experiment-status';
@@ -8,10 +8,11 @@ import type { ExperimentNodePresentation } from './experiment-status';
 export type ExperimentCanvasFlowNode = Node<{
   item: ExperimentNode; planTitle?: string; methodTitle?: string; dimmed?: boolean; related?: boolean; adopted?: boolean;
   ratio: number; presentation: ExperimentNodePresentation;
+  codePreview?: { entry: string; summary: string; thumbnail?: string; adopted?: boolean; open: () => void };
   onOpenCompleted: (id: string) => void; onRetryStep?: () => void; onNextMenu: (id: string, point: { x: number; y: number }) => void;
   onPreview: (id: string) => void; onMediaSize: (id: string, width: number, height: number) => void;
   onResize: (id: string, width: number, ratio: number, position: { x: number; y: number }) => void;
-  role?: 'input' | 'output' | 'heading'; inputKind?: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame'; referenceId?: string;
+  role?: 'input' | 'step' | 'output' | 'heading'; inputKind?: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame'; referenceId?: string;
   retryAttempt?: number; retryOfTurnIndex?: number;
 }, 'experiment'>;
 const kindIcons = { asset: Image, step: Workflow, skill: Github, artifact: Film, compare: GitBranch };
@@ -120,12 +121,15 @@ function GeneratingDotCanvas({ label }: { label: string }) {
 export function ExperimentCanvasNode({ data, selected, id }: NodeProps<ExperimentCanvasFlowNode>) {
   const n = data.item;
   const hasMedia = !!n.url && (n.mediaType === 'image' || n.mediaType === 'video');
-  const textBody = (n.content || n.prompt || n.description || '').trim();
-  const isTextCard = !hasMedia && !n.skill && (n.kind === 'asset' || n.kind === 'artifact') && n.mediaType !== 'image' && n.mediaType !== 'video' && !!textBody;
-  const Icon = n.mediaType === 'video' ? Film : n.mediaType === 'image' ? Image : isTextCard || n.mediaType === 'text' ? FileText : kindIcons[n.kind];
+  const code = data.codePreview;
+  const openPreview = (event: React.MouseEvent) => { event.stopPropagation(); code?.open(); };
+  // Planned artifacts describe an intended outcome, not an existing text deliverable.
+  const textBody = (n.kind === 'artifact' && n.status !== 'completed' ? n.content : n.content || n.prompt || n.description || '').trim();
+  const isTextCard = !code && !hasMedia && !n.skill && (n.kind === 'asset' || n.kind === 'artifact') && n.mediaType !== 'image' && n.mediaType !== 'video' && !!textBody;
+  const Icon = code ? Code2 : n.mediaType === 'video' ? Film : n.mediaType === 'image' ? Image : isTextCard || n.mediaType === 'text' ? FileText : kindIcons[n.kind];
   if (data.role === 'heading') {
     return (
-      <div className={`lab-turn-heading${data.retryAttempt ? ' is-auto-retry' : ''}`}>
+      <div className={`lab-turn-heading${data.retryAttempt ? ' is-auto-retry' : ''}${data.dimmed ? ' is-dimmed' : ''}`}>
         <div className="lab-turn-heading-title">
           <strong>{n.title}</strong>
           {data.retryAttempt ? (
@@ -141,15 +145,15 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
   }
   const emptyArtifact = n.kind === 'artifact' && !n.url && !n.content;
   const displayStatus = data.presentation.awaitingConfirmation ? 'unconfirmed' : n.status;
-  const isGeneratingPlaceholder = emptyArtifact && n.status === 'running';
+  const isGeneratingPlaceholder = !code && emptyArtifact && n.status === 'running';
   const generatingLabel = n.mediaType === 'video' ? '正在生成视频…' : n.mediaType === 'image' ? '正在生成图片…' : '正在生成…';
   const visual = hasMedia || emptyArtifact && (n.mediaType === 'image' || n.mediaType === 'video');
   const method = n.kind === 'step' ? activeExperimentMethod(n) : undefined;
   const menu = (element: HTMLElement) => { const rect = element.getBoundingClientRect(); data.onNextMenu(n.id, { x: rect.right + 8, y: rect.top }); };
   const refLabel = data.inputRole === 'first_frame' ? '首帧' : data.inputRole === 'last_frame' ? '尾帧' : n.mediaType === 'video' ? '参考视频' : '参考图';
-  const roleLabel = data.role === 'input' ? (data.inputKind === 'reference' ? refLabel : data.inputKind === 'upstream' ? '上游' : '输入') : data.role === 'output' ? '输出' : undefined;
+  const roleLabel = data.role === 'input' ? (data.inputKind === 'reference' ? refLabel : data.inputKind === 'upstream' ? '上游' : '输入') : data.role === 'step' ? 'Prompt' : data.role === 'output' ? '输出' : undefined;
   return <article className={`lab-node lab-node-${n.kind}${hasMedia ? ' has-media' : ''}${visual ? ' has-media-ratio' : ''}${isTextCard ? ' is-text-card' : ''}${isGeneratingPlaceholder ? ' is-generating-placeholder' : ''}${data.inputKind === 'upstream' ? ' is-upstream-input' : ''}${selected ? ' is-selected' : ''}${data.dimmed ? ' is-dimmed' : ''}${data.related ? ' is-related' : ''}`}
-    data-status={displayStatus} data-canvas-node={id} style={{ '--lab-node-ratio': data.ratio } as CSSProperties} aria-label={`${data.role === 'input' ? (data.inputKind === 'reference' ? `${refLabel}输入` : '上游输入') : data.role === 'output' ? '本轮输出' : experimentKindLabels[n.kind]}：${n.title}，${data.presentation.label}`}>
+    data-status={displayStatus} data-canvas-node={id} style={{ '--lab-node-ratio': data.ratio } as CSSProperties} aria-label={`${data.role === 'input' ? (data.inputKind === 'reference' ? `${refLabel}输入` : '上游输入') : data.role === 'step' ? 'Prompt 步骤' : data.role === 'output' ? '本轮输出' : experimentKindLabels[n.kind]}：${n.title}，${data.presentation.label}`}>
     <NodeResizer isVisible={!!selected && visual} keepAspectRatio minWidth={160} maxWidth={720} minHeight={40} maxHeight={7200} color="#c7dce9" onResizeEnd={(_, params) => data.onResize(n.id, params.width, data.ratio, { x: params.x, y: params.y })} />
     <div className="lab-node-caption">
       {roleLabel && <span className={`lab-turn-role${data.inputKind === 'upstream' ? ' is-upstream' : ''}`}>{roleLabel}</span>}
@@ -158,8 +162,60 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
     </div>
     {data.role !== 'input' && <Handle type="target" position={Position.Left} className="lab-node-port" aria-label="上游输入连接点" title="拖动连接上游输入"><Plus size={12} strokeWidth={1.7} /></Handle>}
     <div className="lab-node-surface">
-      {!isGeneratingPlaceholder && <div className="lab-node-badges">{data.retryAttempt ? <span className="lab-retry-badge" title={`本节点已原地重试 ${data.retryAttempt} 次（上限 2 次）`}><RotateCw size={10} strokeWidth={2} />原地重试 {data.retryAttempt}/2</span> : null}{n.assetRole && <span className="lab-asset-role" title={`Asset Bible · ${assetRoleLabels[n.assetRole]}`}><Bookmark size={10} />{assetRoleLabels[n.assetRole]}</span>}{n.qualityCheck && <span className={`lab-qc-badge is-${n.qualityCheck.status}`} title={`${n.qualityCheck.summary}${n.qualityCheck.suggestion ? ` · 建议：${n.qualityCheck.suggestion}` : ''}`}>{n.qualityCheck.status === 'pass' ? <ShieldCheck size={11} /> : n.qualityCheck.status === 'warn' ? <AlertTriangle size={11} /> : <XCircle size={11} />}质检 {Math.round(n.qualityCheck.score)}</span>}{data.adopted && <span className="lab-adopted"><Check size={11} />已采用</span>}<span className={`lab-status lab-status-${displayStatus}`} title={data.presentation.hint}>{n.status === 'running' ? <LoaderCircle size={11} className="lab-spin" /> : n.status === 'completed' ? <Check size={11} /> : <span className="lab-node-state-dot" />}{data.presentation.label}</span></div>}
-      {n.url && n.mediaType === 'image' ? <img className="lab-node-image" src={n.url} alt={n.title} loading="lazy" draggable={false} onLoad={event => data.onMediaSize(n.id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onDoubleClick={event => { event.stopPropagation(); data.onPreview(n.id); }} />
+      {!code && !isGeneratingPlaceholder && (
+        <div className="lab-node-badges">
+          {data.retryAttempt ? <span className="lab-retry-badge" title={`本节点已原地重试 ${data.retryAttempt} 次（上限 2 次）`}><RotateCw size={10} strokeWidth={2} />原地重试 {data.retryAttempt}/2</span> : null}
+          {n.assetRole && <span className="lab-asset-role" title={`Asset Bible · ${assetRoleLabels[n.assetRole]}`}><Bookmark size={10} />{assetRoleLabels[n.assetRole]}</span>}
+          {n.qualityCheck && (
+            <span className={`lab-qc-badge is-${n.qualityCheck.status}`} title={`${n.qualityCheck.summary}${n.qualityCheck.suggestion ? ` · 建议：${n.qualityCheck.suggestion}` : ''}`}>
+              {n.qualityCheck.status === 'pass' ? <ShieldCheck size={11} /> : n.qualityCheck.status === 'warn' ? <AlertTriangle size={11} /> : <XCircle size={11} />}
+              质检 {Math.round(n.qualityCheck.score)}
+            </span>
+          )}
+          {data.adopted && <span className="lab-adopted"><Check size={11} />已采用</span>}
+          {!(n.qualityCheck?.status === 'pass' && displayStatus === 'completed') && (
+            <span className={`lab-status lab-status-${displayStatus}`} title={data.presentation.hint}>
+              {n.status === 'running' ? <LoaderCircle size={11} className="lab-spin" /> : n.status === 'completed' ? <Check size={11} /> : <span className="lab-node-state-dot" />}
+              {data.presentation.label}
+            </span>
+          )}
+        </div>
+      )}
+      {code ? (
+        <div className="lab-code-result">
+          <div className="lab-code-bar">
+            <Code2 size={11} strokeWidth={1.75} className="lab-code-bar-icon" aria-hidden="true" />
+            <code className="lab-code-entry" title={code.entry}>{code.entry}</code>
+            <div className="lab-code-bar-meta">
+              {code.adopted && <span className="lab-code-adopted">已采纳</span>}
+              {n.qualityCheck && (
+                <span className="lab-code-score" data-check={n.qualityCheck.status} title={`${n.qualityCheck.summary}${n.qualityCheck.suggestion ? ` · 建议：${n.qualityCheck.suggestion}` : ''}`}>
+                  {n.qualityCheck.status === 'pass' ? <ShieldCheck size={10.5} /> : n.qualityCheck.status === 'warn' ? <AlertTriangle size={10.5} /> : <XCircle size={10.5} />}
+                  <span>质检 {Math.round(n.qualityCheck.score)}</span>
+                </span>
+              )}
+            </div>
+          </div>
+          {code.thumbnail ? (
+            <div className="lab-code-thumbnail nodrag" title={code.summary || `打开预览 · ${n.title}`} onClick={openPreview}>
+              <iframe title={n.title} srcDoc={code.thumbnail} tabIndex={-1} aria-hidden="true" sandbox="" loading="lazy" referrerPolicy="no-referrer" />
+            </div>
+          ) : <div className="lab-code-fallback"><p className="lab-node-text-body" title={code.summary}>{code.summary}</p></div>}
+          <div className="lab-code-foot">
+            <span className="lab-code-status" data-status={displayStatus}>
+              {displayStatus === 'completed'
+                ? <i className="lab-code-status-dot" aria-hidden="true" />
+                : displayStatus === 'running'
+                  ? <LoaderCircle size={11} className="lab-spin" />
+                  : <AlertTriangle size={11} />}
+              <span>{data.presentation.label}</span>
+            </span>
+            <button type="button" className="lab-code-open-link nodrag" aria-label={`预览网页 · ${n.title}`} onClick={openPreview}>
+              <span>打开预览</span><ArrowUpRight size={12} />
+            </button>
+          </div>
+        </div>
+      ) : n.url && n.mediaType === 'image' ? <img className="lab-node-image" src={n.url} alt={n.title} loading="lazy" draggable={false} onLoad={event => data.onMediaSize(n.id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onDoubleClick={event => { event.stopPropagation(); data.onPreview(n.id); }} />
         : n.url && n.mediaType === 'video' ? <video className="lab-node-image nodrag nowheel" src={n.url} poster={`${n.url}.jpg`} controls playsInline preload={data.role === 'input' ? 'none' : 'metadata'} onLoadedMetadata={event => data.onMediaSize(n.id, event.currentTarget.videoWidth, event.currentTarget.videoHeight)} onDoubleClick={event => { event.stopPropagation(); data.onPreview(n.id); }} />
         : isTextCard ? <div className="lab-node-content lab-node-text-card">
           <div className="lab-node-text-kicker"><FileText size={12} strokeWidth={1.7} /><span>{data.role === 'input' ? '文本输入' : n.kind === 'artifact' ? '文本产物' : '文本素材'}</span></div>

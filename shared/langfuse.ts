@@ -1,3 +1,5 @@
+import type { TokenUsage, TokenUsageSummary } from './token-usage';
+
 export type LangfuseSpanKind = 'turn' | 'skill' | 'tool' | 'generation' | 'qc' | 'compose' | 'status';
 
 export type LangfuseSwimlaneLane = 'input' | 'skill' | 'tool' | 'generation' | 'qc';
@@ -110,6 +112,7 @@ export interface LangfuseTrace {
   output?: string;
   spans: LangfuseSpan[];
   trajectoryEntries?: TrajectoryEntry[];
+  tokenUsage?: TokenUsage;
   source: 'live' | 'synthesized';
   externalSynced?: boolean;
   externalUrl?: string;
@@ -159,6 +162,7 @@ export interface ProjectLangfuseSnapshot {
   adoptedSkills: AdoptedExternalSkill[];
   traces: LangfuseTrace[];
   trajectory?: ProjectTrajectory;
+  tokenSummary?: TokenUsageSummary;
   langfuse: LangfuseConfigStatus;
 }
 
@@ -171,6 +175,12 @@ export interface LangfuseDevDashboard {
     failedTraces: number;
     avgDurationMs: number;
     syncedTraces: number;
+    totalInputTokens: number;
+    totalCachedInputTokens: number;
+    totalOutputTokens: number;
+    cacheHitRate: number | null;
+    estimatedCostUsd: number;
+    trackedTokenTraces: number;
   };
   toolBreakdown: { name: string; count: number }[];
   skillBreakdown: { id: string; count: number }[];

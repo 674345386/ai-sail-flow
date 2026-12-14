@@ -97,7 +97,11 @@
 .intelligent-agent .iua-work-header:hover .iua-work-chevron { color: var(--iua-text); opacity: 1; }
 .iua-work-dot { flex: none; opacity: .5; }
 .iua-work-preview { flex: 1; min-width: 0; overflow: hidden; color: var(--iua-muted); text-overflow: ellipsis; white-space: nowrap; }
-.iua-work-duration { flex: none; margin-left: 8px; color: var(--iua-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .7; }
+.iua-work-usage { flex: none; margin-left: 8px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--iua-text) 5%, transparent); color: var(--iua-muted); font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .82; transition: opacity .15s ease, color .15s ease; }
+.intelligent-agent .iua-work-header:hover .iua-work-usage { opacity: 1; color: var(--iua-text); }
+.iua-work-usage.is-cache-miss { color: #b45309; background: rgba(217, 119, 6, .1); opacity: .92; }
+.intelligent-ui-surface[data-theme="dark"] .iua-work-usage.is-cache-miss { color: #fbbf24; background: rgba(251, 191, 36, .12); }
+.iua-work-duration { flex: none; margin-left: 6px; color: var(--iua-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .7; }
 .iua-work-orbit { display: block; flex: none; transform-origin: center; }
 .iua-work-orbit.is-active { animation: iua-work-orbit-spin 2.8s cubic-bezier(.45, .05, .55, .95) infinite; }
 .iua-work-orbit.is-active .iua-work-orbit-dot { transform-box: fill-box; transform-origin: center; animation: iua-work-dot-pulse 1.6s ease-in-out infinite; }
@@ -228,6 +232,8 @@
 .iua-composer-actions > button { display: grid; flex: none; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--iua-text); color: var(--iui-on-ink); }
 .iua-context-indicator { position: relative; display: inline-flex; align-items: center; flex: none; }
 .intelligent-agent .iua-context-ring-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--iua-muted); cursor: pointer; transition: background .14s ease, color .14s ease; }
+.intelligent-agent .iua-context-ring-btn.has-readout { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 7px 0 6px; border-radius: 999px; }
+.iua-context-ring-text { font-size: 11px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .88; }
 .intelligent-agent .iua-context-ring-btn:hover, .intelligent-agent .iua-context-ring-btn[aria-expanded="true"] { background: var(--iui-hover); color: var(--iua-text); }
 .iua-context-ring-btn svg { transform: rotate(-90deg); }
 .iua-context-ring-track { fill: none; stroke: color-mix(in srgb, currentColor 22%, transparent); stroke-width: 2.2; }

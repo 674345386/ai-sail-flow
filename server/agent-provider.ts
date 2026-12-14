@@ -149,6 +149,14 @@ export function providerStandaloneWebSearchEnabled(provider: AgentProviderConfig
     && process.env.SOP_AGENT_WEB_SEARCH_ENABLED?.trim() !== 'false';
 }
 
+const DISABLED_REMOTE_FEATURES = [
+  'apps',
+  'plugins',
+  'remote_plugin',
+  'plugin_discovery_prefetch',
+  'tool_suggest',
+] as const;
+
 export function restrictedAgentFeatures(provider: AgentProviderConfig = agentProvider) {
   return {
     shell_tool: false,
@@ -156,12 +164,18 @@ export function restrictedAgentFeatures(provider: AgentProviderConfig = agentPro
     code_mode: false,
     apply_patch_freeform: false,
     skip_host_skill_discovery: true,
+    apps: false,
+    plugins: false,
+    remote_plugin: false,
+    plugin_discovery_prefetch: false,
+    tool_suggest: false,
     ...(providerStandaloneWebSearchEnabled(provider) ? { standalone_web_search: true } : {}),
   };
 }
 
 export function agentProviderArgs(provider: AgentProviderConfig = agentProvider, model = provider.model, effort = provider.effort): string[] {
   const config: Record<string, string | boolean> = { model, model_reasoning_effort: effort };
+  for (const feature of DISABLED_REMOTE_FEATURES) config[`features.${feature}`] = false;
   if (provider.custom) {
     if (!provider.baseUrl) throw new Error(`自定义 Agent provider (${provider.id}) 需要配置 baseUrl。`);
     if (!process.env[provider.apiKeyEnv]?.trim()) throw new Error(`请在服务端配置 ${provider.apiKeyEnv}。`);

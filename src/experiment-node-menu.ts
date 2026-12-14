@@ -171,7 +171,7 @@ export function buildNodeContextMenuSpec({
     items.push({
       kind: 'item',
       id: 'bracket-to-turns',
-      label: '在树控轮次中编辑',
+      label: '在步骤视图中编辑',
       icon: 'layout-grid',
       action: { type: 'bracket-to-turns', nodeId: canonicalNode.id },
     });

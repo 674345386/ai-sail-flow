@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -7,6 +7,7 @@ import {
   Copy,
   Cpu,
   Eye,
+  GitBranch,
   GitCompare,
   LoaderCircle,
   Play,
@@ -31,6 +32,7 @@ import {
 } from '../shared/orca';
 import { AGENT_MODELS } from '../shared/agent-models';
 import { api } from './api';
+import { codePreviewHtml } from './experiment-code-runs';
 import './orca-code-lab.css';
 
 interface OrcaOverviewResponse {
@@ -113,7 +115,7 @@ function formatDuration(ms?: number): string {
 
 function OrcaLiveFrame({ artifact, reloadKey }: { artifact: OrcaCodingArtifact; reloadKey: number }) {
   const srcDoc = useMemo(() => {
-    const raw = artifact.html || artifact.files.find(file => file.path === artifact.entryPath)?.content || artifact.files.find(file => file.path.endsWith('.html'))?.content || '';
+    const raw = codePreviewHtml(artifact);
     if (!raw.trim()) return '';
     return buildSandboxedDocument(raw, artifact.runId);
   }, [artifact.html, artifact.files, artifact.entryPath, artifact.runId]);
@@ -157,6 +159,7 @@ export default function OrcaCodeLabPanel({
   currentEffort,
   disabled = false,
   active,
+  openRequest,
   onOrcaChange,
   onDraft,
   onSendPrompt,
@@ -170,6 +173,7 @@ export default function OrcaCodeLabPanel({
   currentEffort: string;
   disabled?: boolean;
   active: boolean;
+  openRequest?: { runId: string };
   onOrcaChange?: (next: OrcaAgentState) => void;
   onDraft: (text: string) => void;
   onSendPrompt: (text: string) => void;
@@ -285,6 +289,16 @@ export default function OrcaCodeLabPanel({
     if (active) void refreshOverview();
   }, [active, refreshOverview]);
 
+  // A fresh request also reopens the same result after the user switched to compare/code.
+  useLayoutEffect(() => {
+    if (!openRequest) return;
+    setSelectedRunId(openRequest.runId);
+    setViewMode('single');
+    setStageMode('preview');
+    setRunMenuOpen(false);
+    setJudgeOpen(false);
+  }, [openRequest]);
+
   // Keep selectedRunId valid
   useEffect(() => {
     if (!runs.length) {
@@ -312,13 +326,23 @@ export default function OrcaCodeLabPanel({
     }
   }, [selectedRun, selectedFilePath]);
 
-  // Keep compareIds valid (up to 4 for 2x2 matrix)
+  const defaultCompareIds = useMemo(
+    () => runs.slice(-Math.min(4, runs.length)).map(run => run.runId),
+    [runs],
+  );
+
+  // Keep compareIds valid (1–4 selected runs, ordered consistently with runs)
   const effectiveCompareIds = useMemo(() => {
-    const valid = compareIds.filter(id => runs.some(run => run.runId === id));
-    if (valid.length >= 2) return valid.slice(0, 4);
-    if (runs.length >= 2) return runs.slice(-Math.min(4, runs.length)).map(run => run.runId);
-    return runs.map(run => run.runId);
-  }, [compareIds, runs]);
+    const validSet = new Set(compareIds.filter(id => runs.some(run => run.runId === id)));
+    if (validSet.size > 0) {
+      return runs.filter(run => validSet.has(run.runId)).map(run => run.runId).slice(0, 4);
+    }
+    return defaultCompareIds;
+  }, [compareIds, runs, defaultCompareIds]);
+
+  const allDefaultCompared = defaultCompareIds.length > 0
+    && effectiveCompareIds.length === defaultCompareIds.length
+    && defaultCompareIds.every(id => effectiveCompareIds.includes(id));
 
   // Listen for iframe runtime errors and report them to Objective Judge
   const runtimeBufferRef = useRef<Map<string, Set<string>>>(new Map());
@@ -640,11 +664,13 @@ export default function OrcaCodeLabPanel({
   };
 
   const toggleCompareRun = (runId: string) => {
-    setCompareIds(prev => {
-      if (prev.includes(runId)) return prev.filter(id => id !== runId);
-      if (prev.length >= 4) return [...prev.slice(1), runId];
-      return [...prev, runId];
-    });
+    const current = effectiveCompareIds;
+    if (current.includes(runId)) {
+      if (current.length <= 1) return;
+      setCompareIds(current.filter(id => id !== runId));
+      return;
+    }
+    setCompareIds(current.length >= 4 ? [...current.slice(1), runId] : [...current, runId]);
   };
 
   const activeCodeContent = useMemo(() => {
@@ -1276,25 +1302,43 @@ export default function OrcaCodeLabPanel({
         </div>
       ) : viewMode === 'compare' ? (
         <div className="orca-compare-body">
-          <div className="orca-run-strip" aria-label="选择参与并排对比的运行结果（最多 4 个）">
-            <span style={{ fontSize: 12, color: 'var(--iui-muted)', whiteSpace: 'nowrap' }}>选择对比项（最多 4 路）：</span>
-            {runs.map(run => {
-              const checked = effectiveCompareIds.includes(run.runId);
-              return (
-                <button
-                  key={run.runId}
-                  type="button"
-                  className={`orca-run-pill${checked ? ' is-selected' : ''}`}
-                  onClick={() => toggleCompareRun(run.runId)}
-                >
-                  {checked && <Check size={12} />}
-                  <span>{run.title}</span>
-                  <span className="orca-run-pill-model">{run.model}</span>
-                  {run.judge && <span className={`orca-score-badge is-${run.judge.status}`}>{run.judge.score}</span>}
-                  {run.llmReview && <span className={`orca-score-badge is-${run.llmReview.status}`}>LLM {run.llmReview.score}</span>}
-                </button>
-              );
-            })}
+          <div className="orca-compare-nav" role="region" aria-label="选择参与并排对比的运行结果（最多 4 路）">
+            <nav className="orca-compare-nav-list" aria-label="对比方案筛选">
+              <button
+                type="button"
+                className="orca-compare-pill"
+                aria-pressed={allDefaultCompared}
+                title={`选中最近 ${defaultCompareIds.length} 路进行对比`}
+                onClick={() => setCompareIds(defaultCompareIds)}
+              >
+                <span>全部对比</span>
+              </button>
+              {runs.map(run => {
+                const checked = effectiveCompareIds.includes(run.runId);
+                const onlyOneLeft = checked && effectiveCompareIds.length <= 1;
+                const tooltip = [
+                  run.title,
+                  run.model,
+                  run.judge ? `质检 ${run.judge.score}` : '',
+                  onlyOneLeft ? '至少保留 1 路对比' : '',
+                ].filter(Boolean).join(' · ');
+                return (
+                  <button
+                    key={run.runId}
+                    type="button"
+                    className={`orca-compare-pill${checked ? ' is-selected' : ''}`}
+                    aria-pressed={checked}
+                    title={tooltip}
+                    onClick={() => toggleCompareRun(run.runId)}
+                  >
+                    {checked ? <Check size={13} aria-hidden="true" /> : <GitBranch size={13} aria-hidden="true" />}
+                    <span className="orca-compare-pill-title">{run.title}</span>
+                    {run.judge && <span className={`orca-score-badge is-${run.judge.status}`}>{run.judge.score}</span>}
+                  </button>
+                );
+              })}
+            </nav>
+            <span className="orca-compare-nav-meta">已选 {effectiveCompareIds.length}/{Math.min(4, runs.length)}</span>
           </div>
           <div className="orca-compare-grid" data-count={effectiveCompareIds.length}>
             {effectiveCompareIds.map(id => {

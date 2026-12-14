@@ -27,55 +27,27 @@
   min-height: 0;
 }
 
-.lab-turns-right .lab-canvas-hint {
-  max-width: calc(100% - 280px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.lab-turns-overlay-bar {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 8;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  pointer-events: auto;
-}
-
-.lab-turns-empty-filter {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: color-mix(in srgb, var(--lab-bg) 88%, transparent);
-  color: var(--lab-muted);
-  font-size: 13px;
-}
-
-/* Left collapsible tree filter rail */
+/* Keep the step selector next to the graph. Narrow panes use an overlay. */
 .lab-dual-tree {
-  width: 288px;
+  width: clamp(228px, 23cqi, 280px);
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--lab-line);
   background: var(--lab-paper);
-  transition: width .16s ease;
   overflow: hidden;
 }
 
-.lab-dual-tree.is-collapsed {
-  width: 0;
-  border-right: 0;
+.lab-dual-shell { container: turn-canvas / inline-size; }
+@container turn-canvas (width < 760px) {
+  .lab-dual-tree {
+    position: absolute;
+    z-index: 9;
+    inset: 0 auto 0 0;
+    width: min(288px, 90%);
+    box-shadow: var(--iui-shadow);
+  }
 }
 
 .lab-dual-tree-head {
@@ -109,72 +81,69 @@
   scrollbar-color: var(--lab-line) transparent;
 }
 
-/* Higher specificity so .experiment-workbench button / theme rules don't collapse or override flex-column cards */
-.experiment-workbench.lab-media-canvas .lab-dual-step-item,
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item {
-  width: 100%;
+.lab-step-row {
   flex: none;
-  flex-shrink: 0;
-  min-height: auto;
-  height: auto;
-  margin-left: 0;
-  padding: 9px 11px;
-  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
   border: 1px solid var(--lab-line);
-  border-left: 4px solid var(--dual-accent, #64748b);
-  background: var(--lab-paper);
-  color: var(--lab-ink);
+  border-radius: 10px;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.lab-step-row:hover { background: var(--iui-hover); }
+.lab-step-row.is-current { border-color: var(--lab-cobalt-border); }
+.lab-step-row.is-active {
+  background: var(--lab-cobalt-soft);
+  border-color: var(--lab-cobalt-ink);
+  box-shadow: inset 3px 0 var(--lab-cobalt-ink);
+}
+
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-step-row button.lab-dual-step-item {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 6px 11px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
   text-align: left;
-  cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  justify-content: flex-start;
   gap: 5px;
-  transition: background .14s ease, border-color .14s ease, box-shadow .14s ease, opacity .14s ease;
+  white-space: normal;
 }
 
-.experiment-workbench.lab-media-canvas .lab-dual-step-item:hover,
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item:hover {
-  background: var(--iui-hover, rgb(0 0 0 / 4%));
-  border-color: var(--lab-line);
-  border-left-color: var(--dual-accent, #64748b);
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-step-row .lab-step-preview {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--lab-cobalt-ink);
+}
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-step-row .lab-step-preview:hover {
+  background: var(--lab-cobalt-soft-hover);
 }
 
-.experiment-workbench.lab-media-canvas .lab-dual-step-item.is-active,
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item.is-active {
-  border-color: var(--dual-accent, #2B77F5);
-  border-left-color: var(--dual-accent, #2B77F5);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dual-accent, #2B77F5) 18%, transparent);
-  background: color-mix(in srgb, var(--dual-accent, #2B77F5) 7%, var(--lab-paper));
-}
-
-.experiment-workbench.lab-media-canvas .lab-dual-step-item.is-dimmed,
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item.is-dimmed {
-  opacity: .56;
-}
-
-.experiment-workbench.lab-media-canvas .lab-dual-step-item.is-dimmed:hover,
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-dual-step-item.is-dimmed:hover {
-  opacity: .92;
-}
-
-.lab-dual-step-top {
+.lab-dual-step-top, .lab-step-state {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  font-size: 10px;
-  line-height: 1.3;
-}
-
-.lab-dual-step-code {
-  font-weight: 700;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.4;
   color: var(--lab-muted);
-  letter-spacing: .04em;
-  white-space: nowrap;
 }
+.lab-dual-step-top { gap: 10px; }
+.lab-dual-step-code { font-variant-numeric: tabular-nums; font-weight: 650; }
+.lab-step-row.is-active .lab-dual-step-code { color: var(--lab-cobalt-ink); }
+.lab-step-state[data-status="completed"] { color: var(--iui-success); }
+.lab-step-state[data-status="failed"] { color: var(--iui-danger); }
+.lab-step-state[data-status="running"] { color: var(--lab-cobalt-ink); }
+.lab-step-state[data-status="stale"] { color: var(--iui-warning); }
 
 .lab-dual-craft-pill {
   display: inline-flex;
@@ -195,36 +164,23 @@
 }
 
 .lab-dual-step-title {
-  width: 100%;
-  font-size: 12px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--lab-ink);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .lab-dual-step-sub {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  font-size: 10.5px;
-  line-height: 1.35;
+  font-size: 11px;
+  line-height: 1.45;
   color: var(--lab-muted);
-}
-
-.lab-dual-step-sub > span:first-child {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lab-dual-step-sub > span:last-child {
-  flex: none;
   white-space: nowrap;
 }
 
