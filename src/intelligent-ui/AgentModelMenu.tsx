@@ -169,16 +169,21 @@ export function AgentModelMenu({
     setTier3Top(0);
   }, [open, orchestratorEnabled, currentModel]);
 
+  const serverById = useMemo(
+    () => new Map(serverModels.map(item => [item.model, item])),
+    [serverModels],
+  );
+
   const rows = useMemo<CuratedModelEntry[]>(() => {
-    const serverById = new Map(serverModels.map(item => [item.model, item]));
     const base = CURATED_MODELS.map(item => {
       if (item.isOrchestrator) return item;
       const live = serverById.get(item.id);
-      if (!live) return item;
+      const efforts = resolveModelEfforts(item.id, live, item.efforts);
       return {
         ...item,
-        label: live.label || item.label,
-        efforts: [...THINKING_EFFORTS],
+        label: live?.label || item.label,
+        efforts,
+        defaultEffort: efforts.includes(item.defaultEffort) ? item.defaultEffort : (efforts[0] || item.defaultEffort),
       };
     });
     const knownIds = new Set(base.map(item => item.id));
@@ -186,18 +191,33 @@ export function AgentModelMenu({
     for (const live of serverModels) {
       if (knownIds.has(live.model)) continue;
       if (live.model === currentModel || live.model === 'deepseek-flash') {
+        const efforts = resolveModelEfforts(live.model, live);
         extras.push({
           id: live.model,
           label: live.label || live.model,
           provider: inferProvider(live.model, live.provider),
-          defaultEffort: 'high',
-          efforts: [...THINKING_EFFORTS],
+          defaultEffort: efforts.includes('high') ? 'high' : (efforts[0] || 'high'),
+          efforts,
           info: `已接入服务端模型：${live.model}`,
         });
       }
     }
     return [...base, ...extras];
-  }, [serverModels, currentModel]);
+  }, [serverModels, serverById, currentModel]);
+
+  const orchestratorSubmodels = useMemo(
+    () => ORCHESTRATOR_SUBMODELS.map(sub => {
+      const live = serverById.get(sub.id);
+      const efforts = resolveModelEfforts(sub.id, live, THINKING_EFFORTS);
+      return {
+        ...sub,
+        label: live?.label || sub.label,
+        efforts,
+        defaultEffort: efforts.includes(sub.defaultEffort) ? sub.defaultEffort : (efforts[0] || sub.defaultEffort),
+      };
+    }),
+    [serverById],
+  );
 
   useLayoutEffect(() => {
     if (!open || !anchorEl) return;
@@ -248,7 +268,7 @@ export function AgentModelMenu({
 
   const activeHoverRow = rows.find(r => r.id === hoveredRowId) || null;
   const activeOrchSub = activeHoverRow?.isOrchestrator
-    ? ORCHESTRATOR_SUBMODELS.find(sub => sub.id === hoveredOrchSubId) || null
+    ? orchestratorSubmodels.find(sub => sub.id === hoveredOrchSubId) || null
     : null;
 
   const handleRowHover = (rowId: string, el: HTMLButtonElement | null) => {
@@ -272,10 +292,11 @@ export function AgentModelMenu({
     }
   };
 
-  const normalizedCurrentEffort = currentEffort === 'xhigh' || currentEffort === 'max' ? 'high' : currentEffort;
-  const resolveEffectiveEffort = (isActiveModel: boolean, defaultEffort: string) => {
-    const candidate = isActiveModel ? normalizedCurrentEffort : defaultEffort;
-    return (THINKING_EFFORTS as readonly string[]).includes(candidate) ? candidate : defaultEffort;
+  const resolveEffectiveEffort = (isActiveModel: boolean, defaultEffort: string, efforts: readonly string[]) => {
+    const candidate = isActiveModel ? currentEffort.toLowerCase() : defaultEffort;
+    if (efforts.includes(candidate)) return candidate;
+    if (efforts.includes(defaultEffort)) return defaultEffort;
+    return efforts[0] || defaultEffort;
   };
 
   return createPortal(
@@ -298,9 +319,10 @@ export function AgentModelMenu({
             const isOrch = !!row.isOrchestrator;
             const isCurrent = isOrch ? orchestratorEnabled : (!orchestratorEnabled && currentModel === row.id);
             const isHovered = hoveredRowId === row.id;
+            const effectiveEffort = resolveEffectiveEffort(isCurrent, row.defaultEffort, row.efforts);
             const displayEffort = isOrch
-              ? `${currentModelLabel} ${formatEffortLabel(normalizedCurrentEffort)}`
-              : formatEffortLabel(resolveEffectiveEffort(isCurrent, row.defaultEffort));
+              ? `${currentModelLabel} ${formatEffortLabel(currentEffort)}`
+              : formatEffortLabel(effectiveEffort);
 
             return (
               <button
@@ -313,10 +335,11 @@ export function AgentModelMenu({
                 onFocus={e => handleRowHover(row.id, e.currentTarget)}
                 onClick={() => {
                   if (isOrch) {
+                    const activeEfforts = resolveModelEfforts(currentModel, serverById.get(currentModel));
                     onToggleOrchestrator(true);
-                    onSelectModel(currentModel, currentEffort, true);
+                    onSelectModel(currentModel, resolveEffectiveEffort(true, 'high', activeEfforts), true);
                   } else {
-                    onSelectModel(row.id, currentModel === row.id ? currentEffort : row.defaultEffort, false);
+                    onSelectModel(row.id, resolveEffectiveEffort(currentModel === row.id, row.defaultEffort, row.efforts), false);
                   }
                 }}
               >
@@ -354,10 +377,10 @@ export function AgentModelMenu({
         >
           {activeHoverRow.isOrchestrator ? (
             <>
-              {ORCHESTRATOR_SUBMODELS.map(sub => {
+              {orchestratorSubmodels.map(sub => {
                 const selected = orchestratorEnabled && currentModel === sub.id;
                 const isSubHovered = hoveredOrchSubId === sub.id;
-                const subEffort = resolveEffectiveEffort(selected, sub.defaultEffort);
+                const subEffort = resolveEffectiveEffort(selected, sub.defaultEffort, sub.efforts);
                 return (
                   <button
                     key={sub.id}
@@ -394,8 +417,8 @@ export function AgentModelMenu({
                       <Info size={13} strokeWidth={1.7} aria-hidden="true" />
                     </span>
                   </div>
-                  {THINKING_EFFORTS.map(level => {
-                    const subEffectiveEffort = resolveEffectiveEffort(orchestratorEnabled && currentModel === activeOrchSub.id, activeOrchSub.defaultEffort);
+                  {activeOrchSub.efforts.map(level => {
+                    const subEffectiveEffort = resolveEffectiveEffort(orchestratorEnabled && currentModel === activeOrchSub.id, activeOrchSub.defaultEffort, activeOrchSub.efforts);
                     const effortSelected = subEffectiveEffort === level;
                     const meta = EFFORT_LABELS[level];
                     return (
@@ -425,8 +448,8 @@ export function AgentModelMenu({
                   <Info size={13} strokeWidth={1.7} aria-hidden="true" />
                 </span>
               </div>
-              {THINKING_EFFORTS.map(level => {
-                const rowEffectiveEffort = resolveEffectiveEffort(!orchestratorEnabled && currentModel === activeHoverRow.id, activeHoverRow.defaultEffort);
+              {activeHoverRow.efforts.map(level => {
+                const rowEffectiveEffort = resolveEffectiveEffort(!orchestratorEnabled && currentModel === activeHoverRow.id, activeHoverRow.defaultEffort, activeHoverRow.efforts);
                 const selected = rowEffectiveEffort === level;
                 const meta = EFFORT_LABELS[level];
                 return (

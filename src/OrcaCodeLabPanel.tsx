@@ -32,7 +32,7 @@ import {
   type OrcaHarnessDescriptor,
   type OrcaRouteProposal,
 } from '../shared/orca';
-import { AGENT_MODELS } from '../shared/agent-models';
+import { AGENT_MODELS, effortsForAgentModel } from '../shared/agent-models';
 import { api } from './api';
 import { codePreviewHtml } from './experiment-code-runs';
 import './orca-code-lab.css';
@@ -432,6 +432,23 @@ export default function OrcaCodeLabPanel({
     return second ? [currentModel, second] : [currentModel];
   });
   const [compareEffort, setCompareEffort] = useState<string>('low');
+  const compareEffortOptions = useMemo(() => {
+    const activeModels = compareDim === 'approach'
+      ? [singleModel]
+      : (selectedModels.length ? selectedModels : [currentModel]);
+    const optionMap = new Map(modelOptions.map(item => [item.model, item]));
+    const perModel = activeModels.map(modelId => {
+      const live = optionMap.get(modelId)?.supportedReasoningEfforts?.map(e => e.reasoningEffort).filter(Boolean);
+      return live?.length ? live : [...effortsForAgentModel(modelId)];
+    });
+    const common = perModel.reduce((acc, list) => acc.filter(item => list.includes(item)));
+    return common.length ? common : perModel[0] || ['low', 'high'];
+  }, [compareDim, singleModel, selectedModels, currentModel, modelOptions]);
+  useEffect(() => {
+    if (!compareEffortOptions.includes(compareEffort)) {
+      setCompareEffort(compareEffortOptions.includes('low') ? 'low' : compareEffortOptions[0] || 'high');
+    }
+  }, [compareEffortOptions, compareEffort]);
   const [singleApproach, setSingleApproach] = useState<string>('同一路线：高质量交互原型实现');
   const [approaches, setApproaches] = useState<ApproachDraft[]>([
     {
@@ -1104,9 +1121,9 @@ export default function OrcaCodeLabPanel({
                     value={compareEffort}
                     onChange={event => setCompareEffort(event.target.value)}
                   >
-                    <option value="low">low</option>
-                    <option value="medium">medium</option>
-                    <option value="high">high</option>
+                    {compareEffortOptions.map(level => (
+                      <option key={level} value={level}>{level}</option>
+                    ))}
                   </select>
                 </div>
               </div>
