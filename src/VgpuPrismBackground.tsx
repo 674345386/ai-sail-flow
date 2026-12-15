@@ -46,7 +46,7 @@ export default function VgpuPrismBackground() {
         framingElement: frame,
         initialMode: 'dark',
         initialQuality: 'auto',
-        initialControls: { ...module.DEFAULT_PRISM_CONTROLS, wallColor: '#000000' },
+        initialControls: { ...module.DEFAULT_PRISM_CONTROLS, wallColor: 'transparent' },
         debugPreviews: false,
         performanceSampling: false,
         onError: fail,

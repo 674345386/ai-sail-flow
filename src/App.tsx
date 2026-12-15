@@ -29,6 +29,7 @@ import { useSidebarActivityStream, useWorkspaceUpdates } from './useWorkspaceUpd
 import WorkspaceSearchPalette from './WorkspaceSearchPalette';
 import LandingHero from './LandingHero';
 import LandingPromptHero from './LandingPromptHero';
+import SparkGalleryModal from './SparkGalleryModal';
 import LandingPlayground from './LandingPlayground';
 import LandingPageEditor from './LandingPageEditor';
 import LandingAnnouncement from './LandingAnnouncement';
@@ -146,6 +147,9 @@ export default function App() {
   const [focusRequest, setFocusRequest] = useState(0);
   const [status, setStatus] = useState<Status>({ videoGeneration: { configured: false } });
   const [showLanding, setShowLanding] = useState(true);
+  const [sparkModal, setSparkModal] = useState<{ open: boolean; itemId?: string }>({ open: false });
+  const openSparkModal = useCallback((itemId?: string) => setSparkModal({ open: true, itemId }), []);
+  const closeSparkModal = useCallback(() => setSparkModal({ open: false }), []);
   const [componentLibrary, setComponentLibrary] = useState<ComponentLibraryRoute | null>(() => {
     const route = currentRoute();
     return route?.kind === 'components' ? route : null;
@@ -1014,7 +1018,7 @@ export default function App() {
     {inviteDialog}
   </>;
   if (landingVisible) return <div className="landing-page landing-dark landing-prompt-page landing-vgpu-page">
-    <LandingAnnouncement onEnter={() => enterWorkspace()} />
+    <LandingAnnouncement onEnter={() => openSparkModal()} />
     <header className="landing-nav">
       <button className="landing-brand" onClick={() => setShowLanding(true)} aria-label={L.nav.home}><img className="landing-brand-logo" src={LANDING_BRAND_MARK} alt="" width={30} height={30} /><ScrollBrand /></button>
       <nav className="landing-links" aria-label={L.nav.aria}>
@@ -1028,13 +1032,20 @@ export default function App() {
         <AccountMenu variant="landing" theme="dark" user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel={L.nav.signIn} onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onSignOut={() => { void signOut(); }} />
       </div>
     </header>
-    <LandingPromptHero onEnter={enterWorkspace} busy={!!busy || pendingAgentPrompt !== null} error={error || bootError} />
-    <LandingHero headingLevel={2} authRequired={publicAuthRequired} onEnter={enterWorkspace} onStart={startAgentEntry} busy={!!busy || pendingAgentPrompt !== null} />
-    <LandingSections onEnter={() => enterWorkspace()} />
+    <LandingPromptHero onEnter={enterWorkspace} onOpenSpark={openSparkModal} busy={!!busy || pendingAgentPrompt !== null} error={error || bootError} />
+    <LandingHero headingLevel={2} authRequired={publicAuthRequired} onEnter={() => openSparkModal()} onStart={() => openSparkModal()} busy={!!busy || pendingAgentPrompt !== null} />
+    <LandingSections onEnter={() => openSparkModal()} />
     <LandingToc />
-    <footer className="gf-footer"><nav><a href="#create">{L.footer.top}</a><button onClick={() => enterWorkspace()}>{L.footer.enter}</button></nav></footer>
+    <footer className="gf-footer"><nav><a href="#create">{L.footer.top}</a><button onClick={() => openSparkModal()}>{L.footer.enter}</button></nav></footer>
     <LandingPlayground />
     <LandingPageEditor accountKey={auth.user?.id || ''} />
+    <SparkGalleryModal
+      open={sparkModal.open}
+      initialItemId={sparkModal.itemId}
+      onClose={closeSparkModal}
+      onEnterLab={() => { closeSparkModal(); enterWorkspace(); }}
+      onStartPrompt={prompt => { closeSparkModal(); startAgentEntry(prompt); }}
+    />
     {profileDialog}
     {authDialog}
     {inviteDialog}

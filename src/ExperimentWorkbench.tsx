@@ -14,7 +14,9 @@ import { SkillReferenceBar } from './SkillAssetCenter';
 import { ExperimentPolicyControl, ExperimentRoutes } from './ExperimentRoutes';
 import { referenceSceneImages } from '../shared/agent-video-analysis';
 import type { AgentMessageAction } from '../shared/agent-message';
+import { applyLiveExecutionOverlay } from '../shared/experiment-live';
 import { activeExperimentProposal, experimentLevel, experimentRoutePrompt, normalizeExperimentPolicy, type AgentTurnAction } from '../shared/experiment-planning';
+import { resolveCanvasUnitTaxonomy } from './experiment-taxonomy';
 import './experiment-routes.css';
 import { completedPlanArtifact, experimentNodePresentation, type ExperimentNodePresentation } from './experiment-status';
 import './experiment-canvas.css';
@@ -69,11 +71,13 @@ function WorkbenchPopover({ label, summary, children, className, closeOnAction =
   </details>;
 }
 
-export default function ExperimentWorkbench({ project, graph: incoming, codingRuns, onOpenCodeRun, onGraph, onDraft, onExecute, onExecuteAction, onPlanReference, onProjectUpdate, disabled = false, active = true, theme, themeStyle, workflowControls, workflowRequest = 0, canvasStatus, sideChats = [], sideChatOpen = false, sideChatCreating = false, onToggleSideChat, onCreateSideChat, onOpenSideChatForTarget }: {
+export default function ExperimentWorkbench({ project, graph: incoming, codingRuns, agentRunning = false, activeAction, onOpenCodeRun, onGraph, onDraft, onExecute, onExecuteAction, onPlanReference, onProjectUpdate, disabled = false, active = true, theme, themeStyle, workflowControls, workflowRequest = 0, canvasStatus, sideChats = [], sideChatOpen = false, sideChatCreating = false, onToggleSideChat, onCreateSideChat, onOpenSideChatForTarget }: {
   project: Project; graph?: ExperimentGraph; onGraph: (graph: ExperimentGraph) => void; onDraft: (text: string) => void; onExecute?: (text: string) => void; onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void; onProjectUpdate?: (project: Project) => void; disabled?: boolean; active?: boolean; theme: ResolvedTheme;
   themeStyle?: CSSProperties; workflowControls?: ReactNode; workflowRequest?: number;
   canvasStatus?: CanvasStatus;
   codingRuns?: OrcaCodingArtifact[];
+  agentRunning?: boolean;
+  activeAction?: AgentMessageAction;
   onOpenCodeRun: (id: string) => void;
   sideChats?: SideChatSession[];
   sideChatOpen?: boolean;
@@ -83,7 +87,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   onOpenSideChatForTarget?: (target: SideChatTarget) => void;
   onPlanReference: (videoId: string, prompt: string) => void;
 }) {
-  const graph = useMemo(() => withCodingResults(normalizeExperimentGraph(incoming || emptyExperiment()), codingRuns), [incoming, codingRuns]);
+  const graph = useMemo(() => applyLiveExecutionOverlay(withCodingResults(normalizeExperimentGraph(incoming || emptyExperiment()), codingRuns), agentRunning, activeAction), [incoming, codingRuns, agentRunning, activeAction]);
   const previewByRun = useMemo(() => {
     const previews = new Map<string, { stepId: string; entry: string; model: string; summary: string; adopted?: boolean; thumbnail?: string }>();
     for (const run of codingRuns || []) {
@@ -209,6 +213,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   const hasVideoContext = useMemo(() => graphHasVideoContext(graph, project), [graph, project]);
   const bracketCanvas = useMemo(() => buildBracketCanvas(graph, project, sources), [graph, project, sources]);
   const stepSummaries = useMemo(() => summarizeExperimentSteps(graph, sources, hasVideoContext), [graph, sources, hasVideoContext]);
+  const taxonomy = useMemo(() => resolveCanvasUnitTaxonomy(graph, stepSummaries.map(item => item.step)), [graph, stepSummaries]);
   const stepCraftById = useMemo(() => new Map(stepSummaries.map(item => [item.step.id, item.craftKind])), [stepSummaries]);
   const filteredTurnCanvas = useMemo(() => filterTurnCanvas(turnCanvas, turnFilter, stepCraftById), [turnCanvas, turnFilter, stepCraftById]);
   const bracketMode = canvasMode === 'split';
@@ -380,10 +385,16 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
       return;
     }
     if (turnMode) {
+      const runningTurnIds = new Set(
+        filteredTurnCanvas.turns.filter(turn => turn.runStatus === 'running').map(turn => turn.id),
+      );
+      for (const entry of filteredTurnCanvas.items) {
+        if (entry.item.status === 'running') runningTurnIds.add(entry.turnId);
+      }
       const shouldDimTurns = filteredTurnCanvas.turns.length > 1 && !!activeOutlineId;
       setNodes(previous => filteredTurnCanvas.items.map(entry => {
         const old = previous.find(node => node.id === entry.id);
-        const isDimmed = shouldDimTurns && entry.turnId !== activeOutlineId;
+        const isDimmed = shouldDimTurns && entry.turnId !== activeOutlineId && !runningTurnIds.has(entry.turnId);
         return { id: entry.id, type: 'experiment', position: old?.dragging ? old.position : entry.position, style: { width: entry.width }, selectable: entry.role !== 'heading', draggable: entry.role !== 'heading', connectable: entry.role !== 'heading', data: {
           item: entry.item, codePreview: entry.role === 'output' ? previewFor(entry.item) : undefined, ratio: entry.ratio, role: entry.role, inputKind: entry.inputKind, inputRole: entry.inputRole, referenceId: entry.canonicalId || entry.item.sourceId,
           retryAttempt: entry.retryAttempt, retryOfTurnIndex: entry.retryOfTurnIndex,
@@ -893,9 +904,9 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     setTurnFilter(filter);
   };
   const allSteps = (
-    <button type="button" className="lab-turn-all" aria-pressed={!turnFilter} title="显示全部步骤并适应画布"
+    <button type="button" className="lab-turn-all" aria-pressed={!turnFilter} title={taxonomy.fitAllTitle}
       onClick={() => selectTurnFilter(null)}>
-      <LayoutGrid size={14} />{turnFilter ? '查看全部步骤' : '全部步骤'} <span>{stepSummaries.length}</span>
+      <LayoutGrid size={14} />{turnFilter ? taxonomy.showAllLabel : taxonomy.allLabel} <span>{stepSummaries.length}</span>
     </button>
   );
   const openExecution = (result?: { stepId: string; id: string }) => {
@@ -909,7 +920,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     if (result) setActiveTurnId(turnCanvas.turns.find(turn => turn.runId === result.id)?.id || '');
   };
   const switchMode = (mode: 'turns' | 'nodes') => {
-    if (mode === canvasMode) return;
+    if (mode === 'nodes' || mode === canvasMode) return;
     initialTurnFit.current = false;
     setSelectedId(undefined);
     setSelectedInstance('');
@@ -924,12 +935,12 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
       <nav className="lab-workbench-views" aria-label="实验台视图"><button type="button" aria-pressed={view === 'routes'} onClick={() => { setView('routes'); setDrawer(null); }}><GitBranch size={14} />路线提案{proposal && <span>{proposal.routes.length}</span>}</button><button type="button" aria-pressed={view === 'execution'} title={`${graph.nodes.length} 个节点`} onClick={() => setView('execution')}><Workflow size={14} />执行画布</button></nav>
       {view === 'execution' && turnCanvas.turns.length > 0 && (
         <div className="lab-canvas-mode-switch" role="group" aria-label="画布视图切换">
-          <button type="button" aria-pressed={turnMode} onClick={() => switchMode('turns')}><LayoutGrid size={13} />步骤视图</button>
-          <button type="button" aria-pressed={canvasMode === 'nodes'} onClick={() => switchMode('nodes')}><GitBranch size={13} />依赖图</button>
+          <button type="button" aria-pressed={turnMode} onClick={() => switchMode('turns')}><LayoutGrid size={13} />{taxonomy.viewLabel}</button>
+          <button type="button" disabled aria-disabled="true" aria-pressed={false} title="依赖图暂未开放"><GitBranch size={13} />依赖图</button>
         </div>
       )}
       {view === 'execution' && !!graph.nodes.length && <span className="lab-workbench-stats" role="status">
-        {turnMode ? `已完成 ${stepSummaries.filter(item => item.step.status === 'completed').length}/${stepSummaries.length} 步`
+        {turnMode ? taxonomy.statsText(stepSummaries.filter(item => item.step.status === 'completed').length, stepSummaries.length)
           : <>{completed} 个节点已完成{stale > 0 && <span> · {stale} 需更新</span>}</>}
       </span>}
       <div className="lab-toolbar-actions">
@@ -970,8 +981,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     ) : view === 'execution' && turnMode ? (
       (!turnDrawerOpen || hasRepeatedSteps) && <div className="lab-plan-navigation lab-turn-navigation">
         {!turnDrawerOpen && <>
-          <button type="button" className="lab-turn-drawer-toggle" onClick={() => setTurnDrawerOpen(true)} title="展开步骤列表">
-            <ChevronRight size={14} />步骤列表
+          <button type="button" className="lab-turn-drawer-toggle" onClick={() => setTurnDrawerOpen(true)} title={taxonomy.expandListTitle}>
+            <ChevronRight size={14} />{taxonomy.listLabel}
           </button>
           {turnFilter && allSteps}
         </>}
@@ -1017,8 +1028,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
           const flowElement = (
             <ReactFlow<CanvasFlowNode>
               nodes={nodes} edges={bracketMode ? bracketCanvas.edges.map(edge => ({ id: edge.id, source: edge.source, target: edge.target, type: 'bracketEdge', data: { animated: edge.animated, dashed: edge.dashed, active: edge.active, accent: edge.accent, edgeKind: edge.edgeKind, edgeLabel: edge.edgeLabel } })) : turnMode ? filteredTurnCanvas.edges.map(edge => {
-                const edgeDimmed = filteredTurnCanvas.turns.length > 1 && !!activeOutlineId && edge.turnId !== activeOutlineId;
-                return { ...edge, interactionWidth: 22, style: { stroke: 'var(--lab-wire)', strokeWidth: 1.45, opacity: edgeDimmed ? .14 : (edge.dashed ? .58 : .7), transition: 'opacity 180ms ease', ...(edge.dashed ? { strokeDasharray: '5 5' } : {}) } };
+                const edgeDimmed = filteredTurnCanvas.turns.length > 1 && !!activeOutlineId && edge.turnId !== activeOutlineId && !edge.animated;
+                return { ...edge, interactionWidth: 22, style: { stroke: edge.animated ? 'var(--lab-cobalt-ink, var(--lab-accent))' : 'var(--lab-wire)', strokeWidth: edge.animated ? 1.85 : 1.45, opacity: edgeDimmed ? .14 : edge.animated ? .92 : (edge.dashed ? .58 : .7), transition: 'opacity 180ms ease, stroke 180ms ease', ...(edge.dashed ? { strokeDasharray: '5 5' } : {}) } };
               }) : graph.nodes.flatMap(n => n.inputs.map(id => ({ id: `${id}--${n.id}`, source: id, target: n.id, type: 'default', interactionWidth: 22, animated: n.status === 'running', style: { stroke: n.status === 'stale' ? 'var(--iui-warning)' : n.status === 'running' || selectedId && related?.has(n.id) && related.has(id) ? 'var(--lab-accent)' : 'var(--lab-wire)', opacity: selectedId && (!related?.has(n.id) || !related.has(id)) ? .2 : 1, strokeWidth: 1.6, strokeDasharray: n.status === 'stale' ? '5 5' : undefined } })))}
               nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={instance => { flow.current = instance; }} onNodesChange={onNodesChange}
               onNodeClick={(_, node) => {
@@ -1155,6 +1166,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
                       selection={splitSelection}
                       busy={busy}
                       hasVideoContext={hasVideoContext}
+                      taxonomy={taxonomy}
                       mutate={mutate}
                       onDraft={onDraft}
                       onExecute={onExecute}
@@ -1190,6 +1202,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
                   filter={turnFilter}
                   currentStepId={filteredTurnCanvas.turns.find(turn => turn.id === activeOutlineId)?.stepId}
                   hasVideoContext={hasVideoContext}
+                  taxonomy={taxonomy}
                   allSteps={allSteps}
                   onClose={() => setTurnDrawerOpen(false)}
                   onFilter={selectTurnFilter}
@@ -1275,7 +1288,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
               menuItems.push({ kind: 'divider', id: 'div-view' });
             } else {
               menuItems.push({
-                kind: 'item', id: 'switch-turns', label: '切换到步骤视图以编辑画布', icon: <LayoutGrid size={14} />,
+                kind: 'item', id: 'switch-turns', label: taxonomy.switchViewLabel, icon: <LayoutGrid size={14} />,
                 onSelect: () => switchMode('turns'),
               });
               menuItems.push({ kind: 'divider', id: 'div-bracket-view' });

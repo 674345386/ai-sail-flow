@@ -162,6 +162,28 @@ function withWgsl(shader, wgsl, reflection = shader.reflection) {
   return { ...shader, wgsl, reflection, sourceChecksum: `fnv1a64-utf16le-v1:${hash.toString(16).padStart(16, '0')}` };
 }
 
+// Only key out the black wall at presentation. The optical passes still need
+// black behind the glass, and the canvas expects premultiplied sRGB.
+export function transparentPresentation(shader) {
+  return withWgsl(shader, shader.wgsl.replace(
+    `  if (reveal >= 1.0) { return presented; }
+  return vec4f(mix(params.backgroundColor, presented.rgb, reveal), 1.0);`,
+    `  let peak = max(max(presented.r, presented.g), presented.b);
+  let neutral = min(min(presented.r, presented.g), presented.b);
+  // Extra coverage for neutral glass keeps the facets visible on light themes.
+  let alpha = saturate(peak + neutral);
+  return vec4f(presented.rgb, alpha) * reveal;`,
+  ));
+}
+
+// Dust is added after presentation, so it must contribute alpha as well as light.
+export function transparentDust(shader) {
+  return withWgsl(shader, shader.wgsl.replace(
+    'return vec4f(lightColor * displayEnergy * in.opacity * reveal, 0.0);',
+    'return vec4f(lightColor, 1.0) * (displayEnergy * in.opacity * reveal);',
+  ));
+}
+
 const polygonShaders = new WeakMap();
 const cylinderShaders = new WeakMap();
 

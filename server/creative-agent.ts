@@ -23,6 +23,7 @@ import type { Project } from '../shared/domain';
 import { appendPresentationRequest, isAgentPresentation, normalizeAgentPresentation, type AgentPresentation } from '../shared/agent-presentation';
 import { applyExperimentOperation, emptyExperiment, type ExperimentGraph, type ExperimentOperation } from '../shared/experiment';
 import { activeExperimentProposal, normalizeExperimentPolicy, resolveExecuteRoutesAction, resolveExecuteStepAction, type AgentTurnAction } from '../shared/experiment-planning';
+import { clearOptimisticRunningNodes, clearOrphanedRunningNodes, markOptimisticRunningNodes } from '../shared/experiment-live';
 import { syncExperimentSources } from './experiment-workbench';
 import { experimentWorkspace } from './experiment-runtime';
 import { officialJobFor } from './skill-assets';
@@ -54,6 +55,19 @@ type ReferenceVideoWork = {
   previousDraft?: { updatedAt?: string; proposalId?: string };
 };
 const referenceVideoWork = new Map<string, ReferenceVideoWork>();
+const optimisticRunningNodes = new Map<string, string[]>();
+
+function revertOptimisticRunning(id: string, state: AgentState) {
+  const ids = optimisticRunningNodes.get(id);
+  optimisticRunningNodes.delete(id);
+  if (!ids?.length) return false;
+  const cleared = clearOptimisticRunningNodes(state.experiment, ids);
+  if (cleared.changed && cleared.graph) {
+    state.experiment = cleared.graph;
+    return true;
+  }
+  return false;
+}
 const events = new EventEmitter();
 events.setMaxListeners(0);
 const activityListeners = workspaceResource(() => new Set<(id: string, state: AgentState) => void>());
@@ -119,14 +133,24 @@ export function getAgentState(id: string): AgentState {
   const providerChanged = syncAgentProvider(state);
   state.adaptation = normalizeAgentAdaptation(state.adaptation);
   state.presentation = normalizeAgentPresentation(state.presentation);
-  if (state.status === 'running') { state.status = 'failed'; state.turnId = undefined; state.activity = undefined; state.error = '服务已重启，上一轮对话中断。可以继续发送消息。'; finishAgentWork(state.messages, 'interrupted'); }
+  let recoveredRunning = false;
+  if (state.status === 'running') {
+    recoveredRunning = true;
+    state.status = 'failed';
+    state.turnId = undefined;
+    state.activity = undefined;
+    state.error = '服务已重启，上一轮对话中断。可以继续发送消息。';
+    finishAgentWork(state.messages, 'interrupted');
+    const cleared = clearOrphanedRunningNodes(state.experiment);
+    if (cleared.changed && cleared.graph) state.experiment = cleared.graph;
+  }
   for (const chat of state.sideChats || []) {
     if (chat.status === 'running') { chat.status = 'failed'; chat.turnId = undefined; chat.activity = undefined; chat.error = '服务已重启，支线对话中断。可以继续发送消息。'; }
   }
   // Recover saved messages without silently resuming work after a service restart.
   if (state.queue?.length) state.queuePaused = true;
   states.set(id, state);
-  if (providerChanged) save(id);
+  if (providerChanged || recoveredRunning) save(id);
   syncAgentVideo(id, state);
   const project = getProject(id); if (project) {
     const synced = syncExperimentSources(state.experiment, project);
@@ -421,6 +445,7 @@ class AppServerClient {
           state.status = 'failed';
           state.error = error.message;
           state.queuePaused = true;
+          revertOptimisticRunning(projectId, state);
           finishAgentWork(state.messages, 'failed', undefined, formatPublicAgentError(error.message));
           changed = true;
         }
@@ -613,6 +638,7 @@ function hasAssistantReplyForLatestUser(messages: AgentMessage[]) {
 
 function finishAgentTurn(id: string, state: AgentState, status?: string, error?: string) {
   referenceVideoWork.delete(id);
+  revertOptimisticRunning(id, state);
   const normalizedStatus = status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed';
   state.status = status === 'completed' || status === 'interrupted' ? 'idle' : 'failed';
   state.error = state.status === 'failed' ? error || 'Agent 执行失败，请重试。' : undefined;
@@ -1040,6 +1066,13 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
   if (state.activity) recordAgentWork(state.messages, state.activity);
   state.error = undefined;
   if (referenceWork) referenceVideoWork.set(id, referenceWork);
+  if (resolvedAction && state.experiment) {
+    const marked = markOptimisticRunningNodes(state.experiment, resolvedAction.action);
+    if (marked.nodeIds.length) {
+      state.experiment = marked.graph;
+      optimisticRunningNodes.set(id, marked.nodeIds);
+    }
+  }
   startingTurns.add(id);
   save(id);
   try {
@@ -1179,6 +1212,7 @@ export async function startAgentTurn(id: string, prompt: string, imageIds?: stri
     save(id);
   } catch (error) {
     referenceVideoWork.delete(id);
+    revertOptimisticRunning(id, state);
     state.status = 'failed'; state.activity = undefined;
     state.queuePaused = true;
     const message = error instanceof Error ? error.message : 'Agent 启动失败';

@@ -10,7 +10,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .lbg-light-pool { animation: none; } }
 
-/* Only the selected light type changes homepage ink; the ambient theme keeps its existing rules. */
+/* Follow the selected base colour, including custom colours in the Playground. */
 .landing-page.landing-light { color: #272923; }
 .landing-page.landing-light > .landing-nav { color: #272923; background: color-mix(in srgb, var(--lbg-page-base, #fff) 92%, transparent); }
 .landing-light .landing-nav :is(.landing-brand, .landing-social) { color: #272923; }

@@ -114,6 +114,10 @@ function GeneratingDotCanvas({ label }: { label: string }) {
   return (
     <div className="lab-node-content lab-node-placeholder lab-generating-stage" role="status" aria-live="polite" aria-label={label}>
       <canvas ref={canvasRef} className="lab-generating-canvas" aria-hidden="true" />
+      <div className="lab-generating-pill">
+        <LoaderCircle size={13} className="lab-spin" aria-hidden="true" />
+        <span>{label}</span>
+      </div>
     </div>
   );
 }
@@ -146,7 +150,8 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
   const emptyArtifact = n.kind === 'artifact' && !n.url && !n.content;
   const displayStatus = data.presentation.awaitingConfirmation ? 'unconfirmed' : n.status;
   const isGeneratingPlaceholder = !code && emptyArtifact && n.status === 'running';
-  const generatingLabel = n.mediaType === 'video' ? '正在生成视频…' : n.mediaType === 'image' ? '正在生成图片…' : '正在生成…';
+  const isProgrammaticArtifact = !n.mediaType && /native-html|react|three|webgl|canvas|css|html|代码|程序化/i.test(`${data.methodTitle || ''} ${n.title} ${n.description}`);
+  const generatingLabel = n.mediaType === 'video' ? '正在生成视频…' : n.mediaType === 'image' ? '正在生成图片…' : isProgrammaticArtifact ? '正在生成代码…' : '正在生成…';
   const visual = hasMedia || emptyArtifact && (n.mediaType === 'image' || n.mediaType === 'video');
   const method = n.kind === 'step' ? activeExperimentMethod(n) : undefined;
   const menu = (element: HTMLElement) => { const rect = element.getBoundingClientRect(); data.onNextMenu(n.id, { x: rect.right + 8, y: rect.top }); };

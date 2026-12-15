@@ -4,6 +4,7 @@ import './landing-sections.css';
 import { useDict } from './i18n';
 import { LANDING } from './landing-i18n';
 import { EvalCompareLayer, EvalReelCard, EvalStepStage, type EvalReelKind, type EvalStepKey } from './LandingEvalVisuals';
+import { BlurTextReveal, ShinyLabel, SpotlightCard } from './LandingBitsEffects';
 
 const V2 = '/assets/landing/v2';
 
@@ -278,14 +279,13 @@ function FeatureSection({ onEnter }: { onEnter: () => void }) {
   </section>;
 }
 
-/* ---------- 5 · AI Creative Lab 创作营 (teams + markets) ---------- */
+/* ---------- 5 · AI Creative Lab 创作工作流 (teams + platform tracks) ---------- */
 const teamImages: { src: string; position?: string }[] = [
   { src: '/assets/landing/workflow-merchant-daylight.webp', position: '35% center' },
   { src: `${V2}/use-toys.webp` },
   { src: `${V2}/use-fashion.webp` },
   { src: `${V2}/use-home.webp` },
 ];
-const marketPlatforms = ['TikTok Shop · Reels', 'TikTok · Snapchat', 'TikTok Shop · Shopee Video', 'Reels · Shorts'];
 
 function CreatorSection({ onEnter }: { onEnter: () => void }) {
   const ref = useReveal<HTMLElement>();
@@ -306,15 +306,24 @@ function CreatorSection({ onEnter }: { onEnter: () => void }) {
         </div>
         <div className="ls-team-panel" role="tabpanel" id="ls-team-panel" aria-labelledby={`ls-team-tab-${active}`} data-landing-state={active}>
           <div className="ls-media"><img key={team.src} src={team.src} alt={t.sceneAlt(team.name)} loading="lazy" decoding="async" style={team.position ? { objectPosition: team.position } : undefined} /></div>
-          <div className="ls-team-copy"><h3>{team.line}</h3><p>{team.body}</p><button className="ls-link" onClick={onEnter}>{t.enter} <ArrowUpRight size={16} /></button></div>
+          <div className="ls-team-copy" key={`team-copy-${active}`}>
+            <BlurTextReveal as="h3">{team.line}</BlurTextReveal>
+            <BlurTextReveal as="p" delayMs={65}>{team.body}</BlurTextReveal>
+            <button className="ls-link" onClick={onEnter}>{t.enter} <ArrowUpRight size={16} /></button>
+          </div>
         </div>
       </div>
       <div className="ls-markets">
-        <p className="ls-markets-title" data-reveal>{t.marketsTitle}</p>
-        {t.markets.map((market, index) => <article key={market.name} className="ls-market" data-reveal style={delay(index)}>
+        <p className="ls-markets-title" data-reveal><ShinyLabel>{t.marketsTitle}</ShinyLabel></p>
+        {t.markets.map((market, index) => <SpotlightCard key={market.name} className="ls-market" reveal style={delay(index)}>
+          <ShinyLabel className="ls-market-tag">{market.tag}</ShinyLabel>
           <h3>{market.name}</h3>
-          <dl><div><dt>{t.labels.lang}</dt><dd>{market.lang}</dd></div><div><dt>{t.labels.platform}</dt><dd>{marketPlatforms[index]}</dd></div><div><dt>{t.labels.tone}</dt><dd>{market.tone}</dd></div></dl>
-        </article>)}
+          <dl>
+            <div><dt>{t.labels.lang}</dt><dd>{market.lang}</dd></div>
+            <div><dt>{t.labels.platform}</dt><dd>{market.platform}</dd></div>
+            <div><dt>{t.labels.tone}</dt><dd>{market.tone}</dd></div>
+          </dl>
+        </SpotlightCard>)}
       </div>
     </div>
   </section>;

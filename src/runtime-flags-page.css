@@ -1,0 +1,557 @@
+.rfp-shell {
+  min-height: 100dvh;
+  background: #0b0d11;
+  color: #e6e8ec;
+  font-family: var(--sail-font-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+
+.rfp-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(11, 13, 17, 0.86);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rfp-topbar-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.rfp-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rfp-brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f4f5f7;
+  flex-shrink: 0;
+}
+
+.rfp-brand-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rfp-brand-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.rfp-route-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: #8b92a2;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.rfp-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rfp-btn,
+.rfp-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.rfp-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #d7dbe2;
+}
+
+.rfp-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.rfp-btn:disabled,
+.rfp-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rfp-btn-primary {
+  background: #f3f4f6;
+  border: 1px solid #f3f4f6;
+  color: #0b0d11;
+}
+
+.rfp-btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.rfp-main {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.rfp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rfp-section-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #f4f5f7;
+}
+
+.rfp-section-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #eceef2;
+}
+
+.rfp-section-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #8b92a2;
+  line-height: 1.5;
+}
+
+.rfp-card {
+  background: #12151b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+
+.rfp-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 44px 20px;
+  color: #9aa1b0;
+  font-size: 13px;
+}
+
+.rfp-unlock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.rfp-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.rfp-card-head h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #f4f5f7;
+}
+
+.rfp-card-head p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #8b92a2;
+  line-height: 1.55;
+}
+
+.rfp-card-head code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #d7dbe2;
+}
+
+.rfp-unlock-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rfp-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0b0d11;
+  color: #f4f5f7;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.14s ease;
+}
+
+.rfp-input:focus {
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.rfp-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.rfp-pill.is-muted {
+  background: rgba(255, 255, 255, 0.06);
+  color: #9aa1b0;
+}
+
+.rfp-flag-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.rfp-flag-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.rfp-flag-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rfp-flag-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rfp-flag-icon {
+  color: #9aa1b0;
+  flex-shrink: 0;
+}
+
+.rfp-flag-title-row h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #f4f5f7;
+}
+
+.rfp-flag-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: #8b92a2;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.rfp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.rfp-status-pill.is-on {
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ade80;
+}
+
+.rfp-status-pill.is-off {
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+}
+
+.rfp-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.rfp-flag-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #9aa1b0;
+  line-height: 1.55;
+}
+
+.rfp-flag-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.rfp-switch {
+  position: relative;
+  width: 48px;
+  height: 26px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #232732;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.rfp-switch.is-checked {
+  background: #16a34a;
+  border-color: #22c55e;
+}
+
+.rfp-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.rfp-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.16s ease;
+}
+
+.rfp-switch.is-checked .rfp-switch-thumb {
+  transform: translateX(22px);
+}
+
+.rfp-switch-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #9aa1b0;
+  min-width: 30px;
+}
+
+.rfp-feedback {
+  margin: 0;
+  font-size: 12.5px;
+  padding: 8px 11px;
+  border-radius: 8px;
+}
+
+.rfp-feedback.is-ok {
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.24);
+  color: #4ade80;
+}
+
+.rfp-feedback.is-error {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: #fca5a5;
+}
+
+.rfp-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+  color: #8b92a2;
+}
+
+.rfp-meta-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.rfp-meta-items strong {
+  color: #d7dbe2;
+  font-weight: 500;
+}
+
+.rfp-meta-items code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.rfp-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #9aa1b0;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.rfp-link-btn:hover:not(:disabled) {
+  color: #f4f5f7;
+}
+
+.rfp-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.rfp-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.rfp-metric span {
+  font-size: 12px;
+  color: #8b92a2;
+}
+
+.rfp-metric strong {
+  font-size: 17px;
+  font-weight: 600;
+  color: #f4f5f7;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Harmonize embedded InviteAdminPanel inside standalone page */
+.rfp-embedded-panel .ws-group h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #c7ccd6;
+}
+
+.rfp-embedded-panel .ws-card {
+  background: #12151b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+
+.rfp-embedded-panel .ws-input {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0b0d11;
+  color: #f4f5f7;
+  font-size: 13px;
+}
+
+.rfp-embedded-panel .ws-btn,
+.rfp-embedded-panel .ws-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rfp-embedded-panel .ws-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #d7dbe2;
+}
+
+.rfp-embedded-panel .ws-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.rfp-embedded-panel .ws-btn-primary {
+  background: #f3f4f6;
+  border: 1px solid #f3f4f6;
+  color: #0b0d11;
+}
+
+@media (max-width: 640px) {
+  .rfp-topbar-inner,
+  .rfp-main {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .rfp-flag-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .rfp-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .rfp-unlock-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

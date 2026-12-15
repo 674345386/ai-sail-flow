@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   Code2,
@@ -10,6 +11,7 @@ import {
   GitBranch,
   GitCompare,
   LoaderCircle,
+  Maximize2,
   Play,
   Plus,
   RefreshCw,
@@ -179,7 +181,19 @@ export default function OrcaCodeLabPanel({
   onSendPrompt: (text: string) => void;
 }) {
   const [viewMode, setViewMode] = useState<'single' | 'compare' | 'bakeoff'>('single');
+  const [fullscreenCompareRunId, setFullscreenCompareRunId] = useState<string | null>(null);
   const [stageMode, setStageMode] = useState<'preview' | 'split' | 'code'>('preview');
+  useEffect(() => {
+    if (viewMode !== 'compare') setFullscreenCompareRunId(null);
+  }, [viewMode]);
+  useEffect(() => {
+    if (!fullscreenCompareRunId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFullscreenCompareRunId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fullscreenCompareRunId]);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
   const [judgeOpen, setJudgeOpen] = useState(false);
   const runMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1338,7 +1352,6 @@ export default function OrcaCodeLabPanel({
                 );
               })}
             </nav>
-            <span className="orca-compare-nav-meta">已选 {effectiveCompareIds.length}/{Math.min(4, runs.length)}</span>
           </div>
           <div className="orca-compare-grid" data-count={effectiveCompareIds.length}>
             {effectiveCompareIds.map(id => {
@@ -1374,33 +1387,52 @@ export default function OrcaCodeLabPanel({
                   </header>
                   <div className="orca-compare-frame-wrap">
                     <OrcaLiveFrame artifact={run} reloadKey={reloadKey} />
+                    <button
+                      type="button"
+                      className="orca-compare-fullscreen-btn"
+                      title={`全屏预览 · ${run.title}`}
+                      aria-label={`全屏预览 · ${run.title}`}
+                      onClick={() => setFullscreenCompareRunId(run.runId)}
+                    >
+                      <Maximize2 size={13} aria-hidden="true" />
+                      <span>全屏</span>
+                    </button>
                   </div>
                   <footer className="orca-compare-card-foot">
                     <span style={{ fontSize: 11, color: 'var(--iui-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {run.llmReview?.summary || run.judge?.summary || (run.status === 'running' ? '正在执行并等待客观裁判…' : '等待裁判校验')}
                     </span>
-                    <div style={{ display: 'inline-flex', gap: 6, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="orca-btn"
-                        onClick={() => { setSelectedRunId(run.runId); setViewMode('single'); }}
-                      >
-                        详情
-                      </button>
-                      <button
-                        type="button"
-                        className="orca-btn is-primary"
-                        disabled={disabled || run.status === 'running' || busyAction === `adopt:${run.runId}`}
-                        onClick={() => { void handleAdopt(run); }}
-                      >
-                        {run.adopted ? '已采纳' : '采纳胜出'}
-                      </button>
-                    </div>
                   </footer>
                 </article>
               );
             })}
           </div>
+          {(() => {
+            const fullscreenRun = fullscreenCompareRunId ? runs.find(item => item.runId === fullscreenCompareRunId) : undefined;
+            if (!fullscreenRun) return null;
+            return (
+              <div className="orca-compare-fullscreen-overlay" role="dialog" aria-modal="true" aria-label={`全屏预览：${fullscreenRun.title}`}>
+                <header className="orca-compare-fullscreen-bar">
+                  <button
+                    type="button"
+                    className="orca-compare-back-btn"
+                    onClick={() => setFullscreenCompareRunId(null)}
+                  >
+                    <ArrowLeft size={14} aria-hidden="true" />
+                    <span>返回对比</span>
+                  </button>
+                  <div className="orca-compare-fullscreen-title">
+                    <strong title={fullscreenRun.title}>{fullscreenRun.title}</strong>
+                    <code>{fullscreenRun.model}</code>
+                  </div>
+                  <span className="orca-compare-fullscreen-hint">Esc 返回</span>
+                </header>
+                <div className="orca-compare-fullscreen-stage">
+                  <OrcaLiveFrame artifact={fullscreenRun} reloadKey={reloadKey} />
+                </div>
+              </div>
+            );
+          })()}
         </div>
       ) : (
         <div className="orca-single-body">

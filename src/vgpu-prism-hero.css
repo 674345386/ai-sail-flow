@@ -1,28 +1,34 @@
 /* The actual vgpu WebGPU scene, with AI Creative Lab's existing creation controls. */
-.landing-page.landing-vgpu-page {
+.landing-page.landing-dark.landing-vgpu-page {
   --lp-content-width: clamp(1280px, 75%, 1560px);
   --lp-gutter: max(6%, (100% - var(--lp-content-width)) / 2);
-  background: #000; color: #f5f5f5;
+  background: var(--lbg-page-base, #000);
 }
-.landing-page.landing-dark.landing-prompt-page.landing-vgpu-page:not(.landing-light):not(.landing-atmosphere) > .landing-nav { background: #000; color: #f5f5f5; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.landing-page.landing-dark.landing-prompt-page.landing-vgpu-page:not(.landing-light):not(.landing-atmosphere) > .landing-nav { background: transparent; color: #f5f5f5; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .landing-page.landing-vgpu-page > .lp-prism-hero {
   display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
   height: calc(100svh - var(--lp-chrome-height, var(--lp-nav-height)));
   min-height: 680px; max-height: 1100px;
   padding: 56px var(--lp-gutter) 96px;
-  overflow: hidden; isolation: isolate; color: #f7f7f7;
-  --lp-ink: #f7f7f7; --lp-muted: #aaa;
+  overflow: hidden; isolation: isolate; color: var(--lp-ink, #f7f7f7);
 }
 .lp-prism-hero > .vgpu-prism {
-  position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: #000;
-  /* Reveal the live page backdrop at the showcase boundary. */
+  position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+  /* Fade only the light at the showcase boundary. */
   --prism-fade-start: calc(100% - clamp(72px, 13svh, 136px));
   -webkit-mask-image: linear-gradient(to bottom, #000 var(--prism-fade-start), transparent);
   mask-image: linear-gradient(to bottom, #000 var(--prism-fade-start), transparent);
 }
 .vgpu-prism-canvas { display: block; width: 100%; height: 100%; }
 .vgpu-prism-framing { position: absolute; }
-.vgpu-prism-poster { position: absolute; inset: 0; z-index: 1; background: url('/vendor/vgpu/poster.webp') center / 100% 100% no-repeat; clip-path: inset(0 0 0 53%); opacity: 1; transition: opacity .35s ease; }
+.vgpu-prism-poster { position: absolute; inset: 0; z-index: 1; clip-path: inset(0 0 0 53%); opacity: 1; transition: opacity .35s ease; }
+/* The fallback poster has a baked-in black wall. Keep its crop separate from the light mask. */
+.vgpu-prism-poster::before {
+  --poster: url('/vendor/vgpu/poster.webp') center / 100% 100% no-repeat;
+  content: ''; position: absolute; inset: 0;
+  background: var(--poster);
+  mask: var(--poster) luminance;
+}
 .vgpu-prism[data-state="ready"] .vgpu-prism-poster { opacity: 0; }
 @media (width > 820px) {
   .landing-page.landing-vgpu-page > .landing-nav { padding-inline: var(--lp-gutter); }
@@ -53,12 +59,12 @@
 .lp-prism-hero > .lp-body { position: relative; z-index: 1; width: min(43%, 620px); max-width: none; margin: 0; transform: none; }
 .lp-prism-hero .lp-marquee { max-width: 100%; margin: 0 0 36px; }
 .lp-prism-hero .lp-model-group { gap: 25px; padding-right: 25px; }
-.lp-prism-hero .lp-model { gap: 8px; font-size: 11px; color: #bcbcbc; }
+.lp-prism-hero .lp-model { gap: 8px; font-size: 11px; color: var(--lp-muted, #bcbcbc); }
 .lp-prism-hero .lp-model img { width: 17px; height: 17px; }
 .lp-prism-hero .lp-heading { container-type: inline-size; margin-bottom: 30px; text-align: left; }
 .lp-prism-hero .lp-heading h1 { font-size: min(56px, 9.4cqi); line-height: 1.15; white-space: pre-line; }
 .lp-prism-hero .lp-heading h1:lang(zh) { font-size: min(56px, 10.5cqi); line-height: 1.23; letter-spacing: -.035em; white-space: nowrap; }
-.lp-prism-hero .lp-heading .lp-subtitle { margin-top: 20px; color: #b0b0b0; font-size: clamp(14px, 1.25vw, 19px); line-height: 1.7; }
+.lp-prism-hero .lp-heading .lp-subtitle { margin-top: 20px; color: var(--lp-muted, #b0b0b0); font-size: clamp(14px, 1.25vw, 19px); line-height: 1.7; }
 .lp-prism-hero .lp-composer {
   min-height: 190px; padding: 23px 21px 18px; border: 1px solid rgb(255 255 255 / 18%); border-radius: 16px;
   background: rgb(38 38 38 / 76%); color: #f5f5f5; box-shadow: none;
@@ -75,7 +81,7 @@
 .lp-prism-hero .lp-submit { width: 42px; height: 42px; padding: 0; background: #f5f5f5; color: #111; }
 .lp-prism-hero .lp-submit:hover { background: #ddd; }
 .lp-prism-hero .lp-submit:disabled > [data-uic-layer] { visibility: hidden; }
-.lp-prism-hero .lp-scroll-cue { right: 40px; bottom: 27px; left: auto; transform: none; color: #b0b0b0; }
+.lp-prism-hero .lp-scroll-cue { right: 40px; bottom: 27px; left: auto; transform: none; color: var(--lp-muted, #b0b0b0); }
 .lp-prism-hero :is(button, a, .lp-marquee):focus-visible { outline-color: #fff; }
 .landing-vgpu-page > .lvs-showcase { padding: 32px 0 60px; color: #f5f5f5; }
 .landing-vgpu-page > .lvs-showcase .lvs-heading > div > span { color: #aaa; }

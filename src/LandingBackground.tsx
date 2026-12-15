@@ -101,7 +101,7 @@ export default function LandingBackground({ showControls = true, storageKey = KE
   const atmosphere = backgroundType === 'atmosphere';
   const activeConfig = { ambient: cfg, light: lightCfg, atmosphere: atmosphereCfg }[backgroundType];
   const activeBase = activeConfig.base;
-  const lightPage = light || (atmosphere && agentContrastColor(activeBase) === '#000000');
+  const lightPage = agentContrastColor(activeBase) === '#000000';
   useEffect(() => { onBaseColorChange?.(activeBase); }, [activeBase, onBaseColorChange]);
   const [open, setOpen] = useState<boolean>(() => { try { return localStorage.getItem(uiStorageKey) === 'open'; } catch { return false; } });
   const controlled = controlsOpen !== undefined;

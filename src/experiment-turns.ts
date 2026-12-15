@@ -97,7 +97,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
     const ordinal = (counts.get(step.id) || 0) + 1; counts.set(step.id, ordinal);
     // The ordinal remains stable when a draft becomes a real run or retries in-place.
     const turnId = `turn:${step.id}:${ordinal}`;
-    const turn: CanvasTurn = { id: turnId, title: step.title, index: turns.length + 1, stepId: step.id, runId: run?.id, nodeIds: [], method, retryAttempt, retryOfTurnIndex, runStatus: run?.status };
+    const turn: CanvasTurn = { id: turnId, title: step.title, index: turns.length + 1, stepId: step.id, runId: run?.id, nodeIds: [], method, retryAttempt, retryOfTurnIndex, runStatus: run?.status || (step.status === 'running' ? 'running' : undefined) };
     turns.push(turn);
     const inputs: { item: ExperimentNode; canonicalId?: string; inputKind: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame' }[] = [];
     const used = new Set<string>();
@@ -187,7 +187,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
         turnId,
         source: inputEntry.id,
         target: stepAdded.entry.id,
-        animated: run?.status === 'running',
+        animated: run?.status === 'running' || step.status === 'running',
         dashed: inputEntry.inputKind === 'upstream',
       });
     }
@@ -205,7 +205,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
         turnId,
         source: stepAdded.entry.id,
         target: added.entry.id,
-        animated: run?.status === 'running' || output.status === 'running',
+        animated: run?.status === 'running' || step.status === 'running' || output.status === 'running',
       });
     });
     // The heading participates in React Flow's fit bounds. Match its width to the cards.

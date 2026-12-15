@@ -124,6 +124,11 @@
     0 1px 4px rgba(15, 23, 42, 0.04);
 }
 
+/* Lift composer frame above the seasonal snow stage whenever an inline popover is open */
+.iua-v2-composer-frame:has(.iua-context-popover, .iua-slash-popover, .iua-mention-popover) {
+  z-index: 25;
+}
+
 /* Inner White Pill Composer Card (overrides legacy dark .iua-composer) */
 .intelligent-agent .iua-composer.iua-composer-v2,
 .intelligent-agent .iua-workspace.is-launchpad .iua-composer.iua-composer-v2,
@@ -634,6 +639,9 @@
 }
 
 .iua-composer-v2 .iua-context-popover {
+  bottom: calc(100% + 14px);
+  width: 268px;
+  max-width: calc(100vw - 24px);
   border-color: rgba(15, 23, 42, 0.08);
   border-radius: 14px;
   background: #ffffff;

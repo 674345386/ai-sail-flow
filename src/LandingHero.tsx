@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, ArrowUpRight, Clapperboard, Code2, Image, LoaderCircle, Pause, Play, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
 import { useReducedMotion } from './useReducedMotion';
-import { useDecorativeMedia } from './useDecorativeMedia';
 import heroVideo from './assets/landing/commerce-hero-reference.mp4';
 import poster from './assets/landing/commerce-hero-reference-poster.jpg';
 import { useDict } from './i18n';
@@ -39,46 +38,55 @@ export default function LandingHero({ authRequired, onEnter, onStart, busy = fal
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const reducedMotion = useReducedMotion();
-  const decorativeReady = useDecorativeMedia();
-  const [requestedPlayback, setRequestedPlayback] = useState(false);
-  const enabled = decorativeReady || requestedPlayback;
   const [paused, setPaused] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
-    let visible = false;
+    if (!video || !selected.video) return;
+    video.muted = true;
+    video.defaultMuted = true;
+    const rect = video.getBoundingClientRect();
+    let visible = rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
     const syncPlayback = () => {
-      if (!enabled || paused || reducedMotion || document.hidden || !visible) video.pause();
-      else void video.play().catch(() => setPlaying(false));
+      if (paused || reducedMotion || document.hidden || !visible) {
+        video.pause();
+      } else {
+        video.muted = true;
+        void video.play().catch(() => setPlaying(false));
+      }
     };
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       syncPlayback();
-    }, { threshold: 0.1 });
+    }, { threshold: 0.05 });
     observer.observe(video);
+    video.addEventListener('loadeddata', syncPlayback);
+    video.addEventListener('canplay', syncPlayback);
     document.addEventListener('visibilitychange', syncPlayback);
     syncPlayback();
     return () => {
       observer.disconnect();
+      video.removeEventListener('loadeddata', syncPlayback);
+      video.removeEventListener('canplay', syncPlayback);
       document.removeEventListener('visibilitychange', syncPlayback);
       video.pause();
     };
-  }, [paused, reducedMotion, failed, enabled, active]);
+  }, [paused, reducedMotion, failed, active, selected.video]);
 
   const selectScene = (id: SceneId) => {
     if (id === active) return;
     videoRef.current?.pause();
     setPlaying(false);
     setFailed(false);
+    setPaused(false);
     setActive(id);
   };
   const navigateTabs = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let next: number;
     if (event.key === 'ArrowRight') next = (index + 1) % scenes.length;
-    else if (event.key === 'ArrowLeft') next = (index + scenes.length - 1) % scenes.length;
+    else if (event.key === 'ArrowLeft') next = (index - 1 + scenes.length) % scenes.length;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = scenes.length - 1;
     else return;
@@ -89,8 +97,8 @@ export default function LandingHero({ authRequired, onEnter, onStart, busy = fal
   const togglePlayback = () => {
     if (playing) setPaused(true);
     else {
-      setRequestedPlayback(true);
       setPaused(false);
+      if (videoRef.current) videoRef.current.muted = true;
       void videoRef.current?.play().catch(() => setPlaying(false));
     }
   };
@@ -121,12 +129,13 @@ export default function LandingHero({ authRequired, onEnter, onStart, busy = fal
         {selected.images ? <div className="scenes-image-grid">{selected.images.map((image, index) => <img key={image} src={image} alt="" loading={headingLevel === 2 ? 'lazy' : undefined} fetchPriority={headingLevel === 2 ? 'auto' : index === 0 ? 'high' : 'auto'} />)}</div> : <img src={selected.image} alt="" loading={headingLevel === 2 ? 'lazy' : undefined} fetchPriority={headingLevel === 2 ? 'auto' : 'high'} />}
         {selected.video && !reducedMotion && !failed && <video
           ref={videoRef}
-          src={enabled ? selected.video : undefined}
+          src={selected.video}
           poster={selected.image}
+          autoPlay
           muted
           loop
           playsInline
-          preload="none"
+          preload="auto"
           tabIndex={-1}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}

@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>V4 · 3D Gallery Arc & Telemetry（立体画廊弧面 + 色彩缓存探针）</title>
+  <link rel="stylesheet" href="./spark-base.css" />
+  <style>
+    /* ===== V4 Mind-Map: Split-Tree Bracket Mind-Map with Capability Subtitles ===== */
+    .mindmap-root { position: relative; display: inline-flex; align-items: center; padding: 34px 0; }
+    .mm-tree-corridor {
+      position: absolute; left: 150px; top: -22px; width: 370px; height: 170px;
+      clip-path: polygon(0% 34%, 100% 0%, 100% 100%, 0% 66%);
+      pointer-events: none; z-index: 3;
+    }
+    .mindmap-root.is-open .mm-tree-corridor { pointer-events: auto; }
+    .mm-tree-svg {
+      position: absolute; left: 176px; top: 50%; transform: translateY(-50%);
+      width: 84px; height: 118px; overflow: visible; pointer-events: none; z-index: 4;
+    }
+    .mm-tree-path {
+      fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+      stroke-dasharray: 160; stroke-dashoffset: 160; opacity: 0;
+      transition: stroke-dashoffset 360ms var(--ease-spring), opacity 220ms ease;
+    }
+    .mindmap-root.is-open .mm-tree-path { stroke-dashoffset: 0; opacity: 1; }
+    .mm-tree-nodes {
+      position: absolute; left: 256px; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; gap: 16px; z-index: 6; pointer-events: none;
+    }
+    .mindmap-root.is-open .mm-tree-nodes { pointer-events: auto; }
+    .mm-rich-node {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 15px; border-radius: 12px;
+      background: rgba(14, 16, 26, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(20px);
+      color: #fff; font: inherit; text-align: left; cursor: pointer;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.56);
+      opacity: 0; transform: translateX(-14px) scale(0.94);
+      transition: all 320ms var(--ease-spring);
+      min-width: 214px;
+    }
+    .mindmap-root.is-open .mm-rich-node { opacity: 1; transform: translateX(0) scale(1); }
+    .mindmap-root.is-open .mm-rich-node:nth-child(2) { transition-delay: 55ms; }
+    .mm-rich-node:hover { border-color: rgba(255,255,255,0.46); transform: translateX(4px); }
+    .mm-rich-node.is-spark {
+      border-color: rgba(139, 92, 246, 0.48);
+      background: linear-gradient(135deg, rgba(36, 26, 76, 0.92), rgba(16, 20, 42, 0.92));
+    }
+    .mm-rich-icon {
+      width: 30px; height: 30px; border-radius: 8px;
+      display: grid; place-items: center; font-size: 14px;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12);
+    }
+    .mm-rich-title { font-size: 13px; font-weight: 600; display: block; line-height: 1.2; }
+    .mm-rich-desc { font-size: 11px; color: rgba(255,255,255,0.56); display: block; margin-top: 2px; }
+
+    /* ===== V4 Stage: Subtle 3D Exhibition Arc + Hybrid Ambient Matte ===== */
+    .spark-stage {
+      position: relative; z-index: 10; width: 100%; flex: 1;
+      display: flex; align-items: center; justify-content: center; min-height: 0;
+      perspective: 1450px;
+    }
+    .stage-track {
+      position: relative; width: min(1260px, 94vw); height: min(566px, 64vh);
+      display: flex; align-items: center; justify-content: center;
+      transform-style: preserve-3d;
+    }
+    .spark-card {
+      position: absolute;
+      width: 416px;
+      height: min(552px, 62vh);
+      border-radius: 26px;
+      overflow: hidden;
+      background: #0e111d;
+      box-shadow: 0 34px 90px -18px rgba(0, 0, 0, 0.74), inset 0 0 0 1px rgba(255, 255, 255, 0.13);
+      transition: transform 540ms var(--ease-spring), opacity 420ms ease, filter 420ms ease;
+      cursor: pointer; user-select: none;
+    }
+    .spark-card[data-pos="0"] {
+      z-index: 12;
+      transform: translate3d(0, 0, 28px) rotateY(0deg) scale(1);
+      opacity: 1;
+    }
+    .spark-card[data-pos="-1"] {
+      z-index: 8;
+      transform: translate3d(-406px, 14px, -60px) rotateY(10deg) scale(0.86);
+      opacity: 0.78; filter: brightness(0.82);
+    }
+    .spark-card[data-pos="1"] {
+      z-index: 8;
+      transform: translate3d(406px, 14px, -60px) rotateY(-10deg) scale(0.86);
+      opacity: 0.78; filter: brightness(0.82);
+    }
+    .spark-card[data-pos="-2"] {
+      z-index: 4;
+      transform: translate3d(-740px, 24px, -160px) rotateY(18deg) scale(0.72);
+      opacity: 0; pointer-events: none;
+    }
+    .spark-card[data-pos="2"] {
+      z-index: 4;
+      transform: translate3d(740px, 24px, -160px) rotateY(-18deg) scale(0.72);
+      opacity: 0; pointer-events: none;
+    }
+
+    .card-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .video-matte-wrap {
+      position: relative; width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center; background: #0c0f1a;
+    }
+    .video-matte-bg {
+      position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px);
+      object-fit: cover; filter: blur(36px) saturate(1.45) brightness(0.56); transform: scale(1.24);
+    }
+    .video-matte-fg {
+      position: relative; z-index: 2; width: 93%; aspect-ratio: 16 / 9;
+      border-radius: 14px; object-fit: cover;
+      box-shadow: 0 18px 48px rgba(0,0,0,0.58), 0 0 0 1px rgba(255,255,255,0.16);
+    }
+
+    /* Subtle Top-Left Ambient & Cache Telemetry Pill (proving live cache + RGB sync) */
+    .telemetry-pill {
+      grid-column: 1;
+      justify-self: start;
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(14, 16, 26, 0.52);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      backdrop-filter: blur(18px);
+      font-family: var(--font-mono); font-size: 11px; color: rgba(255, 255, 255, 0.76);
+    }
+    .telemetry-swatch {
+      width: 11px; height: 11px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.35);
+      transition: background 420ms ease;
+    }
+    .stage-dots {
+      position: absolute; bottom: -2px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 6px; z-index: 16;
+    }
+    .stage-dot {
+      width: 6px; height: 6px; border-radius: 999px; border: 0; padding: 0;
+      background: rgba(255,255,255,0.24); cursor: pointer; transition: all 220ms ease;
+    }
+    .stage-dot.is-active { width: 20px; background: rgba(255,255,255,0.88); }
+  </style>
+</head>
+<body>
+  <div class="landing-shell">
+    <div class="prism-backdrop" aria-hidden="true">
+      <div class="prism-beam"></div><div class="prism-white-ray"></div><div class="prism-triangle"></div>
+    </div>
+
+    <header class="landing-nav">
+      <div class="nav-left">
+        <a class="nav-brand" href="./index.html">AL</a>
+        <nav class="nav-links"><span>Products</span><span>Research</span><span>Lab</span><span>Resources</span></nav>
+      </div>
+      <div class="nav-right">
+        <div class="version-switcher">
+          <a href="./v1-ambient-blur-matte.html">V1 柔光衬底</a>
+          <a href="./v2-adaptive-morph-stage.html">V2 自适应画幅</a>
+          <a href="./v3-smart-crop-cinema.html">V3 满幅展开</a>
+          <a href="./v4-editorial-3d-deck.html" class="is-active">V4 3D 画廊</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="hero-stage">
+      <div class="model-strip">
+        <span>Image 2.6 Flare</span><span>Veo 3.1</span><span>Gemini-4-Argon</span><span>GPT-6.2</span><span>GPT-6 Astra</span>
+      </div>
+      <h1 class="hero-title">创作灵感，成为灵感</h1>
+      <p class="hero-subtitle">探索发现，让灵感先做一次实验</p>
+
+      <div class="cta-anchor-row">
+        <div class="mindmap-root" id="mindmapRoot" data-open="false">
+          <span class="lp-reticle-wrap">
+            <i class="lp-reticle-corner tl"></i><i class="lp-reticle-corner tr"></i>
+            <i class="lp-reticle-corner bl"></i><i class="lp-reticle-corner br"></i>
+            <button type="button" class="lp-start-btn" id="startBtn">
+              <span class="lp-reticle-led"></span><span>开始创作</span><span class="lp-reticle-code">RUN ↵</span>
+            </button>
+          </span>
+          <div class="mm-tree-corridor" aria-hidden="true"></div>
+          <svg class="mm-tree-svg" viewBox="0 0 84 118" aria-hidden="true">
+            <path class="mm-tree-path" d="M 2 59 L 36 59 L 36 26 L 80 26" stroke="rgba(56,182,255,0.75)" />
+            <path class="mm-tree-path" d="M 2 59 L 36 59 L 36 92 L 80 92" stroke="rgba(167,139,250,0.82)" style="transition-delay:50ms" />
+          </svg>
+          <div class="mm-tree-nodes" role="menu">
+            <button type="button" class="mm-rich-node" id="enterLabBtn" role="menuitem">
+              <span class="mm-rich-icon">⌘</span>
+              <span><span class="mm-rich-title">进入 Lab</span><span class="mm-rich-desc">直达无限画布与实验台</span></span>
+            </button>
+            <button type="button" class="mm-rich-node is-spark" id="openSparkBtn" role="menuitem">
+              <span class="mm-rich-icon" style="color:#c4b5fd">✦</span>
+              <span><span class="mm-rich-title">Spark 灵感浮窗</span><span class="mm-rich-desc">精选图文 · 动态样片一键复刻</span></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <section class="landing-rail">
+      <div class="landing-rail-header">
+        <div><h3>创作示例</h3><span>V4：3D 画廊弧面景深 + 实时主色调 & 浏览器预热缓存遥测</span></div>
+      </div>
+      <div class="landing-rail-track" id="railTrack"></div>
+    </section>
+  </div>
+
+  <div class="spark-modal-backdrop" id="sparkModal" role="dialog" aria-modal="true" aria-label="Spark 灵感库">
+    <div class="ambient-layer" id="ambientA" style="opacity:1"></div>
+    <div class="ambient-layer" id="ambientB" style="opacity:0"></div>
+    <div class="ambient-vignette" aria-hidden="true"></div>
+
+    <div class="spark-topbar">
+      <div class="telemetry-pill" id="telemetryPill">
+        <span class="telemetry-swatch" id="telemetrySwatch"></span>
+        <span id="telemetryText">RGB(44,102,168) · Warmed 0/13</span>
+      </div>
+      <div class="spark-tabs" id="sparkTabs" role="tablist"></div>
+      <div class="spark-top-actions">
+        <button type="button" class="spark-icon-btn" id="closeSparkBtn" aria-label="关闭">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="spark-stage">
+      <button type="button" class="stage-nav-btn prev" id="prevBtn" aria-label="上一张">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <div class="stage-track" id="stageTrack"></div>
+      <button type="button" class="stage-nav-btn next" id="nextBtn" aria-label="下一张">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+      <div class="stage-dots" id="stageDots"></div>
+    </div>
+
+    <div class="spark-prompt-dock" id="promptDock">
+      <div class="dock-top-row">
+        <div class="dock-sentence">
+          <span id="dockLead">Restyle</span>
+          <button type="button" class="dock-slot-pill" id="dockSlotBtn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            <span id="dockSlotText">add portrait</span>
+          </button>
+          <span style="opacity:.72">with</span>
+          <span class="dock-handle-chip">
+            <img class="dock-handle-thumb" id="dockThumb" src="" alt="" />
+            <span id="dockHandle">@summercontrail</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          </span>
+        </div>
+        <button type="button" class="spark-icon-btn" aria-label="展开提示词" onclick="SparkShared.showToast('已展开完整 Prompt 参数面板')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>
+        </button>
+      </div>
+      <div class="dock-bottom-row">
+        <div class="dock-tools">
+          <button type="button" class="dock-tool-btn" onclick="SparkShared.showToast('添加参考素材')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <span class="dock-tool-btn" style="cursor:default">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            <span id="dockMediaLabel">Images</span>
+          </span>
+        </div>
+        <button type="button" class="dock-submit-btn" id="dockSubmitBtn" title="带入此模板进入 Lab">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./spark-shared.js"></script>
+  <script>
+    (function () {
+      const S = window.SparkShared;
+      let activeTab = 'Featured';
+      let items = S.getFilteredItems(activeTab);
+      let activeIdx = 0;
+      let ambientToggle = false;
+
+      const railVideos = S.ITEMS.filter(i => i.type === 'video');
+      const railTrack = document.getElementById('railTrack');
+      [...railVideos, ...railVideos].forEach(v => {
+        const div = document.createElement('div');
+        div.className = 'rail-thumb';
+        div.innerHTML = `<img src="${v.poster}" alt="${v.title}" decoding="async"><span class="rail-dur">${v.duration}</span>`;
+        div.onclick = () => openSparkAt(v.id);
+        railTrack.appendChild(div);
+      });
+
+      const mm = S.attachMindmapHover(document.getElementById('mindmapRoot'), {
+        leaveDelay: 220, onOpen: () => S.prewarmAssets(S.ITEMS),
+      });
+      S.prewarmAssets(S.ITEMS, () => { const cur = items[activeIdx]; if (cur) document.getElementById('telemetryText').textContent = `RGB(${cur.ambientRgb}) · Cached ${S.cacheStats.warmed}/${S.cacheStats.total || 13}`; });
+
+      document.getElementById('startBtn').onclick = () => S.showToast('直接进入 AI Creative Lab');
+      document.getElementById('enterLabBtn').onclick = () => { mm.close(); S.showToast('直接进入 Lab 工作台'); };
+      document.getElementById('openSparkBtn').onclick = () => { mm.close(); openSpark(); };
+      document.getElementById('closeSparkBtn').onclick = closeSpark;
+
+      const modal = document.getElementById('sparkModal');
+      const tabsEl = document.getElementById('sparkTabs');
+      const stageTrack = document.getElementById('stageTrack');
+      const dotsEl = document.getElementById('stageDots');
+
+      function renderTabs() {
+        tabsEl.innerHTML = '';
+        S.TABS.forEach(t => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'spark-tab' + (t.id === activeTab ? ' is-active' : '');
+          btn.textContent = t.label;
+          btn.onclick = () => { activeTab = t.id; items = S.getFilteredItems(activeTab); activeIdx = 0; renderTabs(); renderCards(); };
+          tabsEl.appendChild(btn);
+        });
+      }
+
+      function setAmbient(rgb, accent) {
+        const bg = `radial-gradient(ellipse 84% 78% at 50% 42%, rgba(${rgb}, 0.74) 0%, rgba(${rgb}, 0.40) 44%, rgba(${rgb}, 0.14) 76%, rgba(8, 10, 18, 0.96) 100%)`;
+        const a = document.getElementById('ambientA');
+        const b = document.getElementById('ambientB');
+        if (ambientToggle) { a.style.background = bg; a.style.opacity = '1'; b.style.opacity = '0'; }
+        else { b.style.background = bg; b.style.opacity = '1'; a.style.opacity = '0'; }
+        ambientToggle = !ambientToggle;
+        document.getElementById('promptDock').style.setProperty('--active-accent', accent);
+        document.getElementById('telemetrySwatch').style.background = `rgb(${rgb})`;
+        document.getElementById('telemetryText').textContent = `RGB(${rgb}) · Cached ${S.cacheStats.warmed}/${S.cacheStats.total || 13}`;
+      }
+
+      function relPos(idx) {
+        const n = items.length;
+        let d = idx - activeIdx;
+        if (d > n / 2) d -= n;
+        if (d < -n / 2) d += n;
+        return Math.max(-2, Math.min(2, d));
+      }
+
+      function renderDots() {
+        dotsEl.innerHTML = '';
+        items.forEach((_, i) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'stage-dot' + (i === activeIdx ? ' is-active' : '');
+          b.onclick = () => { activeIdx = i; updatePositions(); };
+          dotsEl.appendChild(b);
+        });
+      }
+
+      function renderCards() {
+        stageTrack.innerHTML = '';
+        items.forEach((item, idx) => {
+          const card = document.createElement('article');
+          card.className = 'spark-card';
+          card.dataset.pos = String(relPos(idx));
+          const mediaHtml = item.type === 'video'
+            ? `<div class="video-matte-wrap">
+                 <img class="video-matte-bg" src="${item.poster}" alt="" aria-hidden="true" />
+                 <video class="video-matte-fg" data-src="${item.src}" poster="${item.poster}" muted loop playsInline preload="metadata"></video>
+               </div>
+               <div class="card-video-badge"><span class="card-video-dot"></span><span>${item.duration}</span></div>`
+            : `<img class="card-img" src="${item.src}" alt="${item.title}" style="object-position:${item.focal || '50% 50%'}" decoding="async" />`;
+          card.innerHTML = `
+            ${mediaHtml}
+            <div class="card-creator">
+              <span class="card-avatar" style="background:${item.avatarBg}">${item.avatarInitial}</span>
+              <span class="card-creator-name">${item.creator}</span>
+            </div>
+            <div class="card-scrim-bottom"></div>
+            <div class="card-title">${item.title}</div>
+          `;
+          card.onclick = () => { if (idx !== activeIdx) { activeIdx = idx; updatePositions(); } };
+          stageTrack.appendChild(card);
+        });
+        updatePositions();
+      }
+
+      function updatePositions() {
+        stageTrack.querySelectorAll('.spark-card').forEach((card, idx) => {
+          const pos = relPos(idx);
+          card.dataset.pos = String(pos);
+          const vid = card.querySelector('video');
+          if (vid) {
+            if (pos === 0) { if (!vid.getAttribute('src')) vid.src = vid.dataset.src; vid.play().catch(() => {}); }
+            else vid.pause();
+          }
+        });
+        renderDots();
+        const active = items[activeIdx];
+        if (active) {
+          setAmbient(active.ambientRgb, active.accentHex);
+          document.getElementById('dockLead').textContent = active.promptLead;
+          document.getElementById('dockSlotText').textContent = active.promptSlot;
+          document.getElementById('dockHandle').textContent = active.promptHandle;
+          document.getElementById('dockThumb').src = active.type === 'video' ? active.poster : active.src;
+          document.getElementById('dockMediaLabel').textContent = active.mediaLabel;
+        }
+      }
+
+      function step(d) { activeIdx = (activeIdx + d + items.length) % items.length; updatePositions(); }
+      function openSpark() { modal.classList.add('is-visible'); renderTabs(); renderCards(); }
+      function openSparkAt(itemId) {
+        activeTab = 'Featured'; items = S.getFilteredItems(activeTab);
+        let idx = items.findIndex(i => i.id === itemId);
+        if (idx === -1) { activeTab = 'Animate'; items = S.getFilteredItems(activeTab); idx = Math.max(0, items.findIndex(i => i.id === itemId)); }
+        activeIdx = idx; modal.classList.add('is-visible'); renderTabs(); renderCards();
+      }
+      function closeSpark() { modal.classList.remove('is-visible'); stageTrack.querySelectorAll('video').forEach(v => v.pause()); }
+
+      document.getElementById('prevBtn').onclick = () => step(-1);
+      document.getElementById('nextBtn').onclick = () => step(1);
+      document.getElementById('dockSubmitBtn').onclick = () => S.showToast(`已携带 ${items[activeIdx].promptHandle} 进入 Lab`);
+      document.getElementById('dockSlotBtn').onclick = () => S.showToast('触发本地素材上传');
+      document.addEventListener('keydown', (e) => {
+        if (!modal.classList.contains('is-visible')) return;
+        if (e.key === 'Escape') closeSpark();
+        if (e.key === 'ArrowLeft') step(-1);
+        if (e.key === 'ArrowRight') step(1);
+      });
+
+      const params = new URLSearchParams(location.search);
+      if (params.get('hover') === '1') document.getElementById('mindmapRoot').classList.add('is-open');
+      if (params.get('open') === 'spark') {
+        const target = params.get('item');
+        if (target) openSparkAt(target); else openSpark();
+      }
+    })();
+  </script>
+</body>
+</html>

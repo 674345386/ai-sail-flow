@@ -19,8 +19,14 @@ export interface InviteCodeRecord {
   lastUsedAt?: string;
 }
 
+export interface InviteGateRuntimeConfig {
+  enabledOverride?: boolean;
+  updatedAt?: string;
+}
+
 interface InviteGateStoreData {
   version: 1;
+  config?: InviteGateRuntimeConfig;
   codes: InviteCodeRecord[];
   redeemedAccounts: Record<string, { code: string; redeemedAt: string }>;
 }
@@ -112,18 +118,26 @@ export function createInviteGate(options: InviteGateOptions) {
   const secretPath = path.join(dataDir, '.invite-secret');
   const envCodes = new Set(parseEnvCodes(env.SOP_INVITE_CODES));
   const explicitRequired = (env.SOP_INVITE_REQUIRED || '').trim().toLowerCase();
-  const enabled = explicitRequired === 'true' || (explicitRequired !== 'false' && envCodes.size > 0);
+  const envEnabled = explicitRequired === 'true' || (explicitRequired !== 'false' && envCodes.size > 0);
   const ttlDaysRaw = Number(env.SOP_INVITE_TTL_DAYS || DEFAULT_TTL_DAYS);
   const ttlSeconds = Math.max(300, Math.round((Number.isFinite(ttlDaysRaw) && ttlDaysRaw > 0 ? ttlDaysRaw : DEFAULT_TTL_DAYS) * 86400));
   const adminToken = (env.SOP_INVITE_ADMIN_TOKEN || '').trim();
 
-  function loadOrCreateSecret(): string {
+  let cachedSecret = '';
+  function getSecret(): string {
+    if (cachedSecret) return cachedSecret;
     const configured = (env.SOP_INVITE_SECRET || '').trim();
-    if (configured.length >= 16) return configured;
+    if (configured.length >= 16) {
+      cachedSecret = configured;
+      return cachedSecret;
+    }
     try {
       if (fs.existsSync(secretPath)) {
         const existing = fs.readFileSync(secretPath, 'utf8').trim();
-        if (existing.length >= 32) return existing;
+        if (existing.length >= 32) {
+          cachedSecret = existing;
+          return cachedSecret;
+        }
       }
     } catch {
       /* regenerate below */
@@ -135,17 +149,24 @@ export function createInviteGate(options: InviteGateOptions) {
     } catch {
       /* keep in-memory secret if dataDir is read-only */
     }
-    return generated;
+    cachedSecret = generated;
+    return cachedSecret;
   }
-
-  const secret = enabled ? loadOrCreateSecret() : '';
 
   function readStore(): InviteGateStoreData {
     try {
       if (fs.existsSync(storePath)) {
         const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')) as Partial<InviteGateStoreData>;
+        const rawConfig = parsed.config && typeof parsed.config === 'object' ? parsed.config : undefined;
+        const config: InviteGateRuntimeConfig | undefined = rawConfig
+          ? {
+              ...(typeof rawConfig.enabledOverride === 'boolean' ? { enabledOverride: rawConfig.enabledOverride } : {}),
+              ...(typeof rawConfig.updatedAt === 'string' && rawConfig.updatedAt ? { updatedAt: rawConfig.updatedAt } : {}),
+            }
+          : undefined;
         return {
           version: 1,
+          ...(config && (config.enabledOverride !== undefined || config.updatedAt) ? { config } : {}),
           codes: Array.isArray(parsed.codes) ? parsed.codes : [],
           redeemedAccounts: parsed.redeemedAccounts && typeof parsed.redeemedAccounts === 'object' ? parsed.redeemedAccounts : {},
         };
@@ -154,6 +175,35 @@ export function createInviteGate(options: InviteGateOptions) {
       /* fall back to empty store */
     }
     return { version: 1, codes: [], redeemedAccounts: {} };
+  }
+
+  function getEffectiveConfig(store: InviteGateStoreData = readStore()) {
+    const override = typeof store.config?.enabledOverride === 'boolean' ? store.config.enabledOverride : null;
+    return {
+      enabled: override !== null ? override : envEnabled,
+      source: (override !== null ? 'runtime' : 'env') as 'runtime' | 'env',
+      envDefault: envEnabled,
+      override,
+      updatedAt: store.config?.updatedAt ?? null,
+    };
+  }
+
+  function isEnabled(): boolean {
+    return getEffectiveConfig().enabled;
+  }
+
+  function setEnabledOverride(nextOverride: boolean | null) {
+    const store = readStore();
+    if (nextOverride === null) {
+      delete store.config;
+    } else {
+      store.config = {
+        enabledOverride: nextOverride,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    writeStore(store);
+    return getEffectiveConfig(store);
   }
 
   function writeStore(data: InviteGateStoreData): void {
@@ -165,7 +215,7 @@ export function createInviteGate(options: InviteGateOptions) {
 
   function signToken(payload: InviteCookiePayload): string {
     const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-    const sig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+    const sig = crypto.createHmac('sha256', getSecret()).update(encoded).digest('base64url');
     return `${encoded}.${sig}`;
   }
 
@@ -174,7 +224,7 @@ export function createInviteGate(options: InviteGateOptions) {
     if (dot <= 0 || dot === token.length - 1) return null;
     const encoded = token.slice(0, dot);
     const sig = token.slice(dot + 1);
-    const expected = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+    const expected = crypto.createHmac('sha256', getSecret()).update(encoded).digest('base64url');
     if (!safeEqual(sig, expected)) return null;
     try {
       const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as InviteCookiePayload;
@@ -227,8 +277,8 @@ export function createInviteGate(options: InviteGateOptions) {
   }
 
   function isRequestAuthorized(req: Request, accountId?: string | false): boolean {
-    if (!enabled) return true;
     const store = readStore();
+    if (!getEffectiveConfig(store).enabled) return true;
     if (accountId && store.redeemedAccounts[accountId]) return true;
     const cookiePayload = getVerifiedCookiePayload(req, store);
     if (cookiePayload) {
@@ -305,7 +355,9 @@ export function createInviteGate(options: InviteGateOptions) {
   function registerRoutes(app: Express): void {
     app.get('/api/invite/status', async (req, res) => {
       const isAdmin = await resolveAdmin(req);
-      if (!enabled) {
+      const store = readStore();
+      const config = getEffectiveConfig(store);
+      if (!config.enabled) {
         return res.json({ enabled: false, verified: true, isAdmin });
       }
       const accountId = options.resolveAccountId ? await options.resolveAccountId(req).catch(() => false as const) : false;
@@ -314,7 +366,7 @@ export function createInviteGate(options: InviteGateOptions) {
     });
 
     app.post('/api/invite/verify', async (req, res) => {
-      if (!enabled) {
+      if (!isEnabled()) {
         return res.json({ ok: true, enabled: false, verified: true });
       }
       const ip = clientIp(req);
@@ -337,11 +389,51 @@ export function createInviteGate(options: InviteGateOptions) {
       return res.sendStatus(204);
     });
 
+    app.get('/api/invite/admin/config', async (req, res) => {
+      if (!(await resolveAdmin(req))) return res.status(403).json({ error: '无权管理动态配置。' });
+      const store = readStore();
+      const config = getEffectiveConfig(store);
+      return res.json({
+        inviteGate: {
+          ...config,
+          envCodeCount: envCodes.size,
+          dynamicCodeCount: store.codes.length,
+          activeDynamicCodeCount: store.codes.filter(c => !c.disabled).length,
+          redeemedAccountCount: Object.keys(store.redeemedAccounts).length,
+        },
+      });
+    });
+
+    app.patch('/api/invite/admin/config', async (req, res) => {
+      if (!(await resolveAdmin(req))) return res.status(403).json({ error: '无权修改动态配置。' });
+      const rawEnabled = req.body?.enabled;
+      if (rawEnabled !== null && typeof rawEnabled !== 'boolean') {
+        return res.status(400).json({ error: 'enabled 必须为 true、false 或 null（恢复环境变量默认）。' });
+      }
+      const config = setEnabledOverride(rawEnabled);
+      const store = readStore();
+      return res.json({
+        ok: true,
+        inviteGate: {
+          ...config,
+          envCodeCount: envCodes.size,
+          dynamicCodeCount: store.codes.length,
+          activeDynamicCodeCount: store.codes.filter(c => !c.disabled).length,
+          redeemedAccountCount: Object.keys(store.redeemedAccounts).length,
+        },
+      });
+    });
+
     app.get('/api/invite/admin/codes', async (req, res) => {
       if (!(await resolveAdmin(req))) return res.status(403).json({ error: '无权管理邀请码。' });
       const store = readStore();
+      const config = getEffectiveConfig(store);
       return res.json({
-        enabled,
+        enabled: config.enabled,
+        source: config.source,
+        envDefault: config.envDefault,
+        override: config.override,
+        updatedAt: config.updatedAt,
         envCodes: Array.from(envCodes),
         codes: store.codes,
         redeemedAccountCount: Object.keys(store.redeemedAccounts).length,
@@ -410,14 +502,19 @@ export function createInviteGate(options: InviteGateOptions) {
   }
 
   function middleware(req: Request, res: Response, next: NextFunction): void {
-    if (!enabled) return next();
+    if (!isEnabled()) return next();
     const accountId = typeof res.locals.skillOwnerId === 'string' ? res.locals.skillOwnerId : false;
     if (isRequestAuthorized(req, accountId)) return next();
     res.status(403).json({ error: '需要有效邀请码才能访问工作台。', code: 'INVITE_REQUIRED' });
   }
 
   return {
-    enabled,
+    get enabled() {
+      return isEnabled();
+    },
+    isEnabled,
+    getEffectiveConfig,
+    setEnabledOverride,
     isRequestAuthorized,
     registerRoutes,
     middleware,

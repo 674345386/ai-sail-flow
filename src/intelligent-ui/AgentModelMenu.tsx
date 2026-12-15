@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronRight, Info } from 'lucide-react';
+import { effortsForAgentModel } from '../../shared/agent-models';
 import { ProviderModelIcon } from './AgentComposerIcons';
 
 export type ServerModelOption = {
@@ -87,8 +88,8 @@ const EFFORT_LABELS: Record<string, { label: string; desc: string }> = {
   low: { label: 'Low', desc: '最快响应，轻量思考' },
   medium: { label: 'Medium', desc: '速度与推理深度均衡' },
   high: { label: 'High', desc: '更深推理与更稳规划' },
-  xhigh: { label: 'High', desc: '更深推理与更稳规划' },
-  max: { label: 'High', desc: '更深推理与更稳规划' },
+  xhigh: { label: 'XHigh', desc: '超高推理深度' },
+  max: { label: 'Max', desc: '最大推理深度' },
 };
 
 export function formatEffortLabel(effort: string): string {
@@ -103,6 +104,18 @@ function inferProvider(modelId: string, provider?: string): CuratedModelEntry['p
   if (key.includes('deepseek')) return 'deepseek';
   if (key.includes('gpt')) return 'openai';
   return 'other';
+}
+
+function resolveModelEfforts(modelId: string, live?: ServerModelOption, fallback?: readonly string[]): string[] {
+  const liveEfforts = live?.supportedReasoningEfforts
+    ?.map(item => item.reasoningEffort.trim())
+    .filter(Boolean);
+  if (liveEfforts?.length) return [...new Set(liveEfforts)];
+  if (inferProvider(modelId, live?.provider) === 'deepseek') {
+    return [...effortsForAgentModel(modelId)];
+  }
+  if (fallback?.length) return [...fallback];
+  return [...effortsForAgentModel(modelId)];
 }
 
 export function AgentModelMenu({

@@ -29,9 +29,19 @@ interface InviteCodeRecord {
 
 interface AdminCodesResponse {
   enabled: boolean;
+  source?: 'runtime' | 'env';
+  envDefault?: boolean;
+  override?: boolean | null;
+  updatedAt?: string | null;
   envCodes: string[];
   codes: InviteCodeRecord[];
   redeemedAccountCount: number;
+}
+
+export interface InviteAdminPanelProps {
+  hideStatusCard?: boolean;
+  refreshKey?: number;
+  onCodesChanged?: () => void;
 }
 
 const ADMIN_TOKEN_STORAGE_KEY = 'sop-invite-admin-token';
@@ -84,7 +94,7 @@ function computeExpiresAt(preset: string): string | undefined {
   return undefined;
 }
 
-export default function InviteAdminPanel() {
+export default function InviteAdminPanel({ hideStatusCard = false, refreshKey = 0, onCodesChanged }: InviteAdminPanelProps = {}) {
   const [adminToken, setAdminToken] = useState(() => readStoredAdminToken());
   const [tokenInput, setTokenInput] = useState('');
   const [needsToken, setNeedsToken] = useState(false);
@@ -141,7 +151,7 @@ export default function InviteAdminPanel() {
 
   useEffect(() => {
     void loadCodes();
-  }, [loadCodes]);
+  }, [loadCodes, refreshKey]);
 
   const copyText = async (key: string, text: string) => {
     try {
@@ -210,6 +220,7 @@ export default function InviteAdminPanel() {
       setNote('');
       setNotice(`已创建邀请码 ${body.code.code}，可直接复制邀请链接发送。`);
       await loadCodes();
+      onCodesChanged?.();
     } catch {
       setError('创建邀请码失败，请稍后重试。');
     } finally {
@@ -239,8 +250,38 @@ export default function InviteAdminPanel() {
       }
       setNotice(record.disabled ? `已重新启用 ${record.code}。` : `已停用 ${record.code}。`);
       await loadCodes();
+      onCodesChanged?.();
     } catch {
       setError('更新邀请码状态失败，请稍后重试。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleGate = async (nextEnabled: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const headers = await buildHeaders();
+      headers['Content-Type'] = 'application/json';
+      const response = await fetch('/api/invite/admin/config', {
+        method: 'PATCH',
+        headers,
+        credentials: 'same-origin',
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      const body = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) {
+        setError(body.error || '切换门禁状态失败。');
+        return;
+      }
+      setNotice(nextEnabled ? '已开启内测邀请码门禁（实时生效）。' : '已关闭内测邀请码门禁（实时生效）。');
+      await loadCodes();
+      onCodesChanged?.();
+    } catch {
+      setError('切换门禁状态失败，请稍后重试。');
     } finally {
       setBusy(false);
     }
@@ -290,10 +331,14 @@ export default function InviteAdminPanel() {
 
   return (
     <div className="invite-admin-root">
+      {!hideStatusCard && (
       <div className="ws-group">
         <div className="invite-admin-section-head">
           <h3>门禁状态</h3>
           <div className="invite-admin-head-actions">
+            <a className="ws-btn" href="/admin/flags">
+              <span>独立开关页</span>
+            </a>
             <button type="button" className="ws-btn" disabled={loading || busy} onClick={() => { void loadCodes(); }}>
               <RefreshCw size={13} className={loading ? 'spin' : undefined} aria-hidden="true" />
               <span>刷新</span>
@@ -314,13 +359,23 @@ export default function InviteAdminPanel() {
               <small>
                 {data?.enabled
                   ? '已开启：未验证邀请码的访客与未绑定账号会被拦截在门禁页。'
-                  : '当前未开启：在服务端设置 SOP_INVITE_REQUIRED=true 或 SOP_INVITE_CODES 后生效。'}
+                  : '已关闭：所有访客可直接进入工作台，无需输入邀请码。'}
               </small>
             </div>
-            <span className={`ws-badge${data?.enabled ? ' is-ok' : ''}`}>
-              <ShieldCheck size={12} aria-hidden="true" />
-              <span>{data?.enabled ? '已开启' : '未开启'}</span>
-            </span>
+            <div className="invite-admin-head-actions">
+              <span className={`ws-badge${data?.enabled ? ' is-ok' : ''}`}>
+                <ShieldCheck size={12} aria-hidden="true" />
+                <span>{data?.enabled ? '已开启' : '已关闭'}</span>
+              </span>
+              <button
+                type="button"
+                className="ws-btn"
+                disabled={busy}
+                onClick={() => { void handleToggleGate(!data?.enabled); }}
+              >
+                <span>{data?.enabled ? '关闭拦截' : '开启拦截'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="invite-admin-stats">
@@ -339,6 +394,7 @@ export default function InviteAdminPanel() {
           </div>
         </div>
       </div>
+      )}
 
       <div className="ws-group">
         <h3>生成新邀请码</h3>

@@ -39,7 +39,7 @@ const copy = {
   },
 };
 
-export default function LandingVideoShowcase() {
+export default function LandingVideoShowcase({ onSelectVideo }: { onSelectVideo?: (id: string) => void } = {}) {
   const t = useDict(copy);
   const titleId = 'examples';
   const dialogTitleId = useId();
@@ -120,7 +120,7 @@ export default function LandingVideoShowcase() {
             const label = t.examples[example.id];
             return <button type="button" className="lvs-card" key={`${example.id}-${index}`} tabIndex={duplicate ? -1 : 0}
               aria-hidden={duplicate || undefined} aria-label={`${t.watch}：${label.title}`} aria-haspopup="dialog"
-              onClick={event => { trigger.current = event.currentTarget; setActive(example); }}>
+              onClick={event => { trigger.current = event.currentTarget; if (onSelectVideo) onSelectVideo(example.id); else setActive(example); }}>
               <video data-preview={asset(example.id, '-preview.mp4')} poster={asset(example.id, '.jpg')} muted loop playsInline preload="none" tabIndex={-1} aria-hidden="true" disablePictureInPicture />
               <span className="lvs-muted" title={t.muted}><VolumeX size={14} aria-hidden="true" /></span>
               <span className="lvs-duration">{example.duration}</span>

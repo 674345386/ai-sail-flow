@@ -8,6 +8,7 @@ import type { WorkbenchSource } from './ExperimentPlans';
 import { ExperimentRoutes } from './ExperimentRoutes';
 import { classifyStepCraft, CRAFT_STYLES, craftFilterLabel, graphHasVideoContext, type BracketCraftKind, type BracketNodeData } from './experiment-bracket';
 import { pruneSupersededFailedArtifacts } from './experiment-status';
+import type { CanvasUnitTaxonomy } from './experiment-taxonomy';
 import './experiment-dual-views.css';
 
 export type DualStepInput = {
@@ -191,6 +192,7 @@ export function ExperimentSplitWorkbench({
   selection,
   busy,
   hasVideoContext,
+  taxonomy,
   mutate,
   onDraft,
   onExecute,
@@ -212,6 +214,7 @@ export function ExperimentSplitWorkbench({
   selection: BracketNodeData | null;
   busy: boolean;
   hasVideoContext?: boolean;
+  taxonomy?: CanvasUnitTaxonomy;
   mutate?: (operation: ExperimentOperation) => Promise<ExperimentGraph | undefined>;
   onDraft?: (text: string) => void;
   onExecute?: (text: string) => void;
@@ -645,7 +648,7 @@ export function ExperimentSplitWorkbench({
   return (
     <section className="lab-split-workbench" aria-label="路线总览">
       <div className="lab-dual-tree-head">
-        <span>{videoContext ? '全片故事板总览' : '创作步骤总览'}（{summaries.length} 步）</span>
+        <span>{taxonomy ? taxonomy.overviewHeading(videoContext, summaries.length) : `${videoContext ? '全片故事板总览' : '创作步骤总览'}（${summaries.length} 步）`}</span>
         <button type="button" className="lab-dual-btn" style={{ padding: '2px 8px' }} onClick={onOpenRoutes}>查看全部提案</button>
       </div>
       <div className="lab-split-body">
@@ -749,12 +752,13 @@ export function ExperimentSplitWorkbench({
 
 /* ==================== Left Collapsible Tree Filter Drawer ==================== */
 export function ExperimentTreeFilterDrawer({
-  summaries, filter, currentStepId, hasVideoContext, allSteps, onClose, onFilter, previewByRun, onOpenCodeRun,
+  summaries, filter, currentStepId, hasVideoContext, taxonomy, allSteps, onClose, onFilter, previewByRun, onOpenCodeRun,
 }: {
   summaries: DualStepSummary[];
   filter: TurnFilter;
   currentStepId?: string;
   hasVideoContext: boolean;
+  taxonomy?: CanvasUnitTaxonomy;
   allSteps: ReactNode;
   onClose: () => void;
   onFilter: (filter: TurnFilter) => void;
@@ -769,15 +773,15 @@ export function ExperimentTreeFilterDrawer({
   }, [summaries]);
 
   return (
-    <aside className="lab-dual-tree" aria-label="步骤列表">
+    <aside className="lab-dual-tree" aria-label={taxonomy?.listLabel || '步骤列表'}>
       <div className="lab-dual-tree-head">
         {allSteps}
-        <button type="button" className="lab-icon-button" onClick={onClose} title="收起步骤列表" aria-label="收起步骤列表">
+        <button type="button" className="lab-icon-button" onClick={onClose} title={taxonomy?.collapseListTitle || '收起步骤列表'} aria-label={taxonomy?.collapseListTitle || '收起步骤列表'}>
           <ChevronLeft size={15} />
         </button>
       </div>
       {filterItems.length > 0 && (
-        <div className="lab-filter-chips" role="group" aria-label="按类型筛选步骤">
+        <div className="lab-filter-chips" role="group" aria-label={taxonomy?.filterAriaLabel || '按类型筛选步骤'}>
           {filterItems.map(([kind, count]) => (
             <button type="button" key={kind} className="lab-filter-chip" aria-pressed={craft === kind}
               onClick={() => onFilter(craft === kind ? null : { craft: kind })}>
@@ -794,7 +798,7 @@ export function ExperimentTreeFilterDrawer({
           const preview = step.runId && step.status === 'completed' ? previewByRun.get(step.runId) : undefined;
           const detail = preview?.model || (item.modelLabel !== step.title && item.modelLabel !== '待定模型' ? item.modelLabel : '');
           return (
-            <div key={step.id} className={`lab-step-row${active ? ' is-active' : ''}${step.id === currentStepId ? ' is-current' : ''}`}>
+            <div key={step.id} className={`lab-step-row${active ? ' is-active' : ''}${step.id === currentStepId ? ' is-current' : ''}`} data-status={step.status}>
               <button type="button" className="lab-dual-step-item" aria-pressed={active}
                 onClick={() => onFilter({ stepId: step.id })} title={step.title}>
                 <span className="lab-dual-step-top">
