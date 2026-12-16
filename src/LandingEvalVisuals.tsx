@@ -8,7 +8,7 @@ export type EvalStepKey = 'brief' | 'matrix' | 'fanout' | 'evaluate' | 'promote'
  * Restrained monochrome/hairline Swiss-grid instrumentation grounded in real AI Creative Lab internals.
  */
 export function EvalReelCard({ kind }: { kind: EvalReelKind }) {
-  const isZh = useLang() === 'zh-CN';
+  const isZh = useLang().lang === 'zh-CN';
 
   if (kind === 'providers') {
     const routes = [
@@ -226,7 +226,7 @@ export function EvalReelCard({ kind }: { kind: EvalReelKind }) {
  * Sticky 5-stage architectural wireframes for Section #models ("实验编排与收敛闭环").
  */
 export function EvalStepStage({ stepKey, active }: { stepKey: EvalStepKey; active: boolean }) {
-  const isZh = useLang() === 'zh-CN';
+  const isZh = useLang().lang === 'zh-CN';
 
   return (
     <div className={`ls-step-stage ${active ? 'is-active' : ''}`}>

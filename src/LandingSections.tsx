@@ -145,7 +145,7 @@ function StepStorySection() {
 function CompareSection() {
   const ref = useReveal<HTMLElement>();
   const t = useDict(LANDING).compare;
-  const isZh = useLang() === 'zh-CN';
+  const isZh = useLang().lang === 'zh-CN';
   const [activeTab, setActiveTab] = useState(0);
   const currentTab = COMPARE_TABS[activeTab];
   return <section ref={ref} className="ls-section ls-dark ls-compare" id="compare" aria-labelledby="ls-compare-title">

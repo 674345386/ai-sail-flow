@@ -415,7 +415,7 @@ function CanvasJudgeSvg({ isZh }: { isZh: boolean }) {
 }
 
 export function CompareArchitectureDiagram({ activeId }: { activeId: CompareDiagramId }) {
-  const isZh = useLang() === 'zh-CN';
+  const isZh = useLang().lang === 'zh-CN';
   const meta = COMPARE_TABS.find(tab => tab.id === activeId) ?? COMPARE_TABS[0];
 
   return (
