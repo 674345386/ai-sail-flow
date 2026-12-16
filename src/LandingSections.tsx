@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import './landing-sections.css';
-import { useDict } from './i18n';
+import { useDict, useLang } from './i18n';
 import { LANDING } from './landing-i18n';
-import { EvalCompareLayer, EvalReelCard, EvalStepStage, type EvalReelKind, type EvalStepKey } from './LandingEvalVisuals';
+import { EvalReelCard, EvalStepStage, type EvalReelKind, type EvalStepKey } from './LandingEvalVisuals';
+import { COMPARE_TABS, CompareArchitectureDiagram } from './LandingCompareDiagrams';
 import { BlurTextReveal, ShinyLabel, SpotlightCard } from './LandingBitsEffects';
 
 const V2 = '/assets/landing/v2';
@@ -97,7 +98,7 @@ function StatementSection({ onEnter }: { onEnter: () => void }) {
 /* ---------- 2 · Step story with sticky media ---------- */
 const stepKeys: EvalStepKey[] = ['brief', 'matrix', 'fanout', 'evaluate', 'promote'];
 
-function StepStorySection({ onEnter }: { onEnter: () => void }) {
+function StepStorySection() {
   const ref = useReveal<HTMLElement>();
   const t = useDict(LANDING).steps;
   const steps = stepKeys.map((key, index) => ({ key, index: String(index + 1).padStart(2, '0'), ...t.items[index] }));
@@ -136,39 +137,17 @@ function StepStorySection({ onEnter }: { onEnter: () => void }) {
           </li>)}
         </ol>
       </div>
-      <div className="ls-actions" data-reveal>
-        <button className="ls-btn ls-btn-solid" onClick={onEnter}>{t.primary} <ArrowRight size={16} /></button>
-        <button className="ls-btn ls-btn-ghost" onClick={() => document.getElementById('made')?.scrollIntoView({ behavior: 'smooth' })}>{t.secondary}</button>
-      </div>
     </div>
   </section>;
 }
 
-/* ---------- 3 · Multi-variant workspace showcase / wipe ---------- */
-const compareShots = [
-  { id: 'routes', file: '/assets/landing/eval/routes.png', zh: '01 · 路线提案与变量取舍', en: '01 · Route proposals & trade-offs' },
-  { id: 'tree', file: '/assets/landing/eval/tree.png', zh: '02 · 树控轮次并行拓扑', en: '02 · Parallel experiment tree' },
-  { id: 'canvas', file: '/assets/landing/eval/canvas.png', zh: '03 · 执行画布与自动质检', en: '03 · Execution canvas & QC' },
-] as const;
-
+/* ---------- 3 · System architecture & dataflow diagrams ---------- */
 function CompareSection() {
   const ref = useReveal<HTMLElement>();
   const t = useDict(LANDING).compare;
-  const reduced = usePrefersReducedMotion();
-  const [split, setSplit] = useState(50);
-  const [touched, setTouched] = useState(false);
-  const [activeShot, setActiveShot] = useState(0);
-  const [missingShots, setMissingShots] = useState<Record<string, boolean>>({});
-  const currentShot = compareShots[activeShot];
-  const hasRealShot = !missingShots[currentShot.id];
-  const isZh = t.left.includes('方案');
-  useEffect(() => {
-    if (touched || reduced || hasRealShot) return;
-    let frame = 0; const start = performance.now();
-    const tick = (now: number) => { setSplit(50 + Math.sin((now - start) / 1600) * 18); frame = requestAnimationFrame(tick); };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [touched, reduced, hasRealShot]);
+  const isZh = useLang() === 'zh-CN';
+  const [activeTab, setActiveTab] = useState(0);
+  const currentTab = COMPARE_TABS[activeTab];
   return <section ref={ref} className="ls-section ls-dark ls-compare" id="compare" aria-labelledby="ls-compare-title">
     <div className="ls-wrap">
       <header className="ls-compare-head" data-reveal>
@@ -176,39 +155,31 @@ function CompareSection() {
         <h2 id="ls-compare-title">{t.title[0]}<br />{t.title[1]}</h2>
         <p>{t.body}</p>
       </header>
-      <div className="ls-compare-tabs" role="tablist" aria-label={t.slider} data-reveal>
-        {compareShots.map((shot, index) => (
+      <div className="ls-compare-tabs" role="tablist" aria-label={t.tabsAria} data-reveal>
+        {COMPARE_TABS.map((tab, index) => (
           <button
-            key={shot.id}
+            key={tab.id}
             type="button"
             role="tab"
-            aria-selected={index === activeShot}
-            className={index === activeShot ? 'is-active' : ''}
-            onClick={() => setActiveShot(index)}
+            id={`ls-compare-tab-${tab.id}`}
+            aria-selected={index === activeTab}
+            aria-controls="ls-compare-panel"
+            className={index === activeTab ? 'is-active' : ''}
+            onClick={() => setActiveTab(index)}
           >
-            {isZh ? shot.zh : shot.en}
+            {isZh ? tab.zh : tab.en}
           </button>
         ))}
       </div>
-      {hasRealShot ? (
-        <div className="ls-compare-stage ls-media ls-compare-shot-stage" data-reveal>
-          <img
-            key={currentShot.file}
-            src={currentShot.file}
-            alt={isZh ? currentShot.zh : currentShot.en}
-            className="ls-compare-shot-img"
-            onError={() => setMissingShots(prev => ({ ...prev, [currentShot.id]: true }))}
-          />
-        </div>
-      ) : (
-        <div className="ls-compare-stage ls-media ls-compare-stage-eval" data-reveal style={{ '--split': `${split}%` } as CSSProperties} role="img" aria-label={`${t.sourceAlt} / ${t.remakeAlt}`}>
-          <EvalCompareLayer side="right" />
-          <div className="ls-compare-top"><EvalCompareLayer side="left" /></div>
-          <span className="ls-compare-tag left">{t.left}</span><span className="ls-compare-tag right">{t.right}</span>
-          <span className="ls-compare-handle" aria-hidden="true" />
-          <input type="range" min={0} max={100} value={Math.round(split)} aria-label={t.slider} onChange={event => { setTouched(true); setSplit(Number(event.target.value)); }} />
-        </div>
-      )}
+      <div
+        className="ls-compare-stage ls-media ls-compare-diagram-stage"
+        id="ls-compare-panel"
+        role="tabpanel"
+        aria-labelledby={`ls-compare-tab-${currentTab.id}`}
+        data-reveal
+      >
+        <CompareArchitectureDiagram activeId={currentTab.id} />
+      </div>
       <div className="ls-compare-specs">
         {t.specs.map((spec, index) => <div key={spec.title} data-reveal style={index ? delay(index) : undefined}><h3>{spec.title}</h3><ul>{spec.items.map(item => <li key={item}>{item}</li>)}</ul></div>)}
       </div>
@@ -349,7 +320,7 @@ export default function LandingSections({ onEnter }: { onEnter: () => void }) {
   return <>
     <FeatureSection onEnter={onEnter} />
     <StatementSection onEnter={onEnter} />
-    <StepStorySection onEnter={onEnter} />
+    <StepStorySection />
     <CompareSection />
     <CreatorSection onEnter={onEnter} />
     <CtaBand onEnter={onEnter} />

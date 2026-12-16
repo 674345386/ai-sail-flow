@@ -158,9 +158,10 @@ export default function App() {
   const [pendingAgentPrompt, setPendingAgentPrompt] = useState<string | null>(() => {
     try { return sessionStorage.getItem('sail-agent-entry-prompt'); } catch { return null; }
   });
-  const [agentEntryDraft, setAgentEntryDraft] = useState<{ id: string; text: string } | null>(null);
+  const [agentEntryDraft, setAgentEntryDraft] = useState<{ id: string; text: string; autoSubmit?: boolean } | null>(null);
   const agentEntryStarting = useRef(false);
   const pendingAgentFiles = useRef<File[]>([]);
+  const pendingAgentAutoSubmit = useRef(false);
   const consumeAgentEntryDraft = useCallback(() => setAgentEntryDraft(null), []);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [busy, setBusy] = useState('');
@@ -799,13 +800,14 @@ export default function App() {
     if (profileWelcomeOpen || pendingAgentPrompt !== null || !routeReady || !workspaceVisible) return;
     enterWorkspace();
   }, [componentLibrary, inviteGate.enabled, inviteGate.verified, auth.initialized, auth.session?.user.id, profileWelcomeOpen, pendingAgentPrompt, routeReady, workspaceVisible]);
-  const startAgentEntry = (prompt: string, files: File[] = []) => {
+  const startAgentEntry = (prompt: string, files: File[] = [], options?: { autoSubmit?: boolean }) => {
     if (busy || agentEntryStarting.current) return;
     if (!prompt.trim() && files.length === 0) {
       enterWorkspace();
       return;
     }
     pendingAgentFiles.current = files;
+    pendingAgentAutoSubmit.current = Boolean(options?.autoSubmit);
     try { sessionStorage.setItem('sail-agent-entry-prompt', prompt); } catch { /* The in-memory draft still works. */ }
     setPendingAgentPrompt(prompt);
     if (inviteGate.enabled && !inviteGate.verified) {
@@ -816,6 +818,7 @@ export default function App() {
   const clearAgentEntry = () => {
     setPendingAgentPrompt(null);
     pendingAgentFiles.current = [];
+    pendingAgentAutoSubmit.current = false;
     try { sessionStorage.removeItem('sail-agent-entry-prompt'); } catch { /* Storage is optional. */ }
   };
   useEffect(() => {
@@ -826,6 +829,7 @@ export default function App() {
     if (!routeReady || !project || busy) return;
     agentEntryStarting.current = true;
     setBusy('正在准备 Agent 创意'); setError('');
+    const shouldAutoSubmit = pendingAgentAutoSubmit.current;
     void (async () => {
       try {
         const title = pendingAgentPrompt.trim().replace(/\s+/g, ' ').slice(0, 40) || (getLang() === 'en' ? 'New creative' : '新的创意');
@@ -839,12 +843,12 @@ export default function App() {
           next = await api<Project>(`/api/projects/${next.id}/assets/${kind}`, { method: 'POST', body });
         }
         if (pendingAgentFiles.current.length) mediaChanged();
-        adopt(next);
+        adopt(next, { status: 'idle', messages: [] });
         setLandingMode('agent');
         setShowMediaLibrary(false);
         setShowGenerationTasks(false);
         setShowArchived(false);
-        setAgentEntryDraft({ id: crypto.randomUUID(), text: pendingAgentPrompt });
+        setAgentEntryDraft({ id: crypto.randomUUID(), text: pendingAgentPrompt, autoSubmit: shouldAutoSubmit });
         clearAgentEntry(); setAuthOpen(false); setShowLanding(false); setSidebarOpen(false);
         void refreshList().catch(() => {});
       } catch (failure) {
@@ -1044,7 +1048,7 @@ export default function App() {
       initialItemId={sparkModal.itemId}
       onClose={closeSparkModal}
       onEnterLab={() => { closeSparkModal(); enterWorkspace(); }}
-      onStartPrompt={prompt => { closeSparkModal(); startAgentEntry(prompt); }}
+      onExecutePrompt={(prompt, files) => { closeSparkModal(); startAgentEntry(prompt, files, { autoSubmit: true }); }}
     />
     {profileDialog}
     {authDialog}

@@ -141,7 +141,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   liveAgent?: AgentState; cachedAgent?: AgentState; canvasStatus?: CanvasStatus; connected?: boolean; historyError?: string;
   taskAssetsOpen: boolean; onOpenTaskAssets: () => void; onCloseTaskAssets: () => void;
   onTaskAssetCountChange: (projectId: string, count: number | null) => void;
-  entryDraft?: { id: string; text: string } | null; onEntryDraftConsumed?: () => void;
+  entryDraft?: { id: string; text: string; autoSubmit?: boolean } | null; onEntryDraftConsumed?: () => void;
   bloubConfig?: BloubAvatarConfig | null;
   onBloubChange?: (next: BloubAvatarConfig) => void;
   onOpenLangfuseDev?: () => void;
@@ -300,8 +300,9 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   useEffect(() => {
     if (focusRequest) composerText.current?.focus({ preventScroll: true });
   }, [focusRequest]);
+  const autoSubmittedEntryRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!entryDraft) return;
+    if (!entryDraft || entryDraft.autoSubmit) return;
     setDraft(entryDraft.text);
     composerText.current?.focus({ preventScroll: true });
     onEntryDraftConsumed?.();
@@ -800,6 +801,14 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     finally { sendingRef.current = false; setSending(false); }
   };
   const submitDraft = () => queueByDefault ? queueDraft() : send(draft);
+  useEffect(() => {
+    if (!entryDraft?.autoSubmit) return;
+    if (autoSubmittedEntryRef.current === entryDraft.id) return;
+    if (!historyLoaded || sendDisabled || media.busy.current || sendingRef.current) return;
+    autoSubmittedEntryRef.current = entryDraft.id;
+    onEntryDraftConsumed?.();
+    void send(entryDraft.text, true);
+  }, [entryDraft?.id, entryDraft?.autoSubmit, entryDraft?.text, historyLoaded, sendDisabled]);
   const toggleQueuing = () => setQueueEnabled(current => {
     const next = !current;
     try { localStorage.setItem(`sail-agent-queue-enabled:${project.id}`, String(next)); } catch { /* Keep the setting for this page. */ }

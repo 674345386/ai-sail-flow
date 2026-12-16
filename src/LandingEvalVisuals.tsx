@@ -1,451 +1,372 @@
-import { useDict } from './i18n';
+import { useLang } from './i18n';
 
 export type EvalReelKind = 'providers' | 'harnesses' | 'routes' | 'arena' | 'judge';
 export type EvalStepKey = 'brief' | 'matrix' | 'fanout' | 'evaluate' | 'promote';
 
-const copy = {
-  'zh-CN': {
-    providers: {
-      tag: 'PROVIDER MATRIX',
-      title: '多模型并行路由',
-      rows: [
-        { name: 'GPT-6.1 Sol', badge: 'CODE', meta: '1.8s · $0.018', state: 'ready' },
-        { name: 'GPT Image 2.6', badge: 'IMG', meta: '4.1s · $0.024', state: 'ready' },
-        { name: 'Veo 3.1 Preview', badge: 'VID', meta: '18.4s · $0.14', state: 'running' },
-        { name: 'Claude Opus 5.5', badge: 'CODE', meta: '2.3s · $0.029', state: 'ready' },
-        { name: 'Gemini-4-Argon', badge: 'MULTI', meta: '1.4s · $0.012', state: 'ready' },
-        { name: 'MiniMax H3', badge: 'VID', meta: '14.2s · $0.09', state: 'ready' },
-      ],
-      foot: '统一密钥与配额 · 异构模型同题开跑',
-    },
-    harnesses: {
-      tag: 'HARNESS LAYER',
-      title: '执行框架与沙箱隔离',
-      items: [
-        { name: 'Codex App Server', tier: 'Tier-2 沙箱', mcp: 'MCP 已挂载', slots: '3 路并发' },
-        { name: 'Claude Agent SDK', tier: 'Tier-2 沙箱', mcp: '工具链追踪', slots: '2 路并发' },
-        { name: 'Antigravity SDK', tier: '多模态画布', mcp: '素材隔离卷', slots: '4 路并发' },
-        { name: 'DeepSeek Harness', tier: '轻量推理栈', mcp: '成本上限锁', slots: '2 路并发' },
-      ],
-      foot: '每路独立工作目录 · 状态与依赖零串扰',
-    },
-    routes: {
-      tag: 'ROUTE VARIANTS',
-      title: '控制变量 · 策略分支',
-      branches: [
-        { id: 'R1', name: '单轮直出路线', detail: 'Prompt → 直接生成', cost: '低延迟' },
-        { id: 'R2', name: 'Planner → Coder → Reviewer', detail: '角色分工 + 自动修复闭环', cost: '高稳健' },
-        { id: 'R3', name: '关键帧先行 + 分镜校验', detail: '先锁首尾帧再合成视频', cost: '高一致' },
-      ],
-      foot: '同一输入锁定基线 · 仅切换方法变量',
-    },
-    arena: {
-      tag: 'SIDE-BY-SIDE ARENA',
-      title: '同屏盲测与淘汰赛',
-      contenders: [
-        { id: 'A', label: 'GPT-6.1 · Codex', kind: 'CODE', score: '96', win: true },
-        { id: 'B', label: 'Claude 5.5 · SDK', kind: 'CODE', score: '92', win: false },
-        { id: 'C', label: 'Veo 3.1 · 关键帧路线', kind: 'VID', score: '94', win: false },
-        { id: 'D', label: 'GPT Image 2.6 · 棚拍', kind: 'IMG', score: '91', win: false },
-      ],
-      foot: '图像 / 视频 / 实时代码预览同屏对照',
-    },
-    judge: {
-      tag: 'OBJECTIVE + LLM JUDGE',
-      title: '自动化裁判评分卡',
-      winner: 'WINNER · R2 · 96 / 100',
-      checks: [
-        { k: 'Syntax & Typecheck', v: 'PASS' },
-        { k: 'Runtime Sandbox', v: '0 ERR' },
-        { k: 'Visual Diff / Framing', v: '95%' },
-        { k: 'LLM Rubric Review', v: '94 / 100' },
-        { k: 'Budget Cap ($0.20)', v: '$0.042' },
-      ],
-      foot: '可复现指标替代主观盲猜',
-    },
-    steps: {
-      brief: {
-        eyebrow: '01 · SHARED BASELINE',
-        title: '锁定统一输入与预算上限',
-        prompt: '为新款降噪耳机生成：1) 4K 极简棚拍主图，2) 8s 旋转产品视频，3) 交互式参数对比页',
-        tags: ['固定参考图 × 2', '预算上限 $0.50', '随机种子锁定'],
-      },
-      matrix: {
-        eyebrow: '02 · COMBINATION MATRIX',
-        title: '自由勾选 Provider × Harness × 路线',
-        cols: ['Provider', 'Harness', 'Route / Method'],
-        rows: [
-          ['OpenAI GPT-6.1', 'Codex App Server', 'Planner → Coder → Fix'],
-          ['Claude Opus 5.5', 'Claude Agent SDK', 'Single-Pass + Test'],
-          ['Gemini Veo 3.1', 'Antigravity SDK', 'Keyframe-First 3×3'],
-          ['GPT Image 2.6', 'Antigravity SDK', 'Studio Lighting Pack'],
-        ],
-      },
-      fanout: {
-        eyebrow: '03 · ISOLATED FAN-OUT',
-        title: '4 路实验在独立沙箱并行推进',
-        lanes: [
-          { name: 'Run #1 · GPT-6.1 / Codex / Pipeline', pct: 100, status: '已完成 · 11.2s' },
-          { name: 'Run #2 · Claude 5.5 / SDK / Direct', pct: 100, status: '已完成 · 9.6s' },
-          { name: 'Run #3 · Veo 3.1 / Keyframe Route', pct: 78, status: '渲染中 · 14.8s' },
-          { name: 'Run #4 · GPT Image 2.6 / Studio', pct: 100, status: '已完成 · 4.1s' },
-        ],
-      },
-      evaluate: {
-        eyebrow: '04 · ARENA & OBJECTIVE JUDGE',
-        title: '客观校验 + LLM 审阅 + 同屏盲测',
-        cards: [
-          { title: 'Contender A · Codex Pipeline', score: '96', checks: ['Typecheck ✓', 'Runtime 0 Err', 'LLM 95'], best: true },
-          { title: 'Contender B · Claude Direct', score: '89', checks: ['Typecheck ✓', '1 Warn', 'LLM 88'], best: false },
-        ],
-      },
-      promote: {
-        eyebrow: '05 · PROMOTE OR FORK',
-        title: '采纳胜出方案，或保留上下文继续分叉',
-        adopted: '已采纳胜出版本 · Run #1 (Codex Pipeline)',
-        actions: ['导出完整产物与评测报告', '基于胜出 Prompt 继续二轮加赛', '固化为团队可复用模板'],
-      },
-    },
-  },
-  en: {
-    providers: {
-      tag: 'PROVIDER MATRIX',
-      title: 'Multi-Provider Routing',
-      rows: [
-        { name: 'GPT-6.1 Sol', badge: 'CODE', meta: '1.8s · $0.018', state: 'ready' },
-        { name: 'GPT Image 2.6', badge: 'IMG', meta: '4.1s · $0.024', state: 'ready' },
-        { name: 'Veo 3.1 Preview', badge: 'VID', meta: '18.4s · $0.14', state: 'running' },
-        { name: 'Claude Opus 5.5', badge: 'CODE', meta: '2.3s · $0.029', state: 'ready' },
-        { name: 'Gemini-4-Argon', badge: 'MULTI', meta: '1.4s · $0.012', state: 'ready' },
-        { name: 'MiniMax H3', badge: 'VID', meta: '14.2s · $0.09', state: 'ready' },
-      ],
-      foot: 'Unified keys & quotas · Frontier models head to head',
-    },
-    harnesses: {
-      tag: 'HARNESS LAYER',
-      title: 'Isolated Agent Runtimes',
-      items: [
-        { name: 'Codex App Server', tier: 'Tier-2 Sandbox', mcp: 'MCP Mounted', slots: '3× Parallel' },
-        { name: 'Claude Agent SDK', tier: 'Tier-2 Sandbox', mcp: 'Tool Traces', slots: '2× Parallel' },
-        { name: 'Antigravity SDK', tier: 'Multimodal Bus', mcp: 'Asset Volume', slots: '4× Parallel' },
-        { name: 'DeepSeek Harness', tier: 'Lean Stack', mcp: 'Budget Guard', slots: '2× Parallel' },
-      ],
-      foot: 'Isolated workspaces per run · Zero state leakage',
-    },
-    routes: {
-      tag: 'ROUTE VARIANTS',
-      title: 'Controlled Method Diffs',
-      branches: [
-        { id: 'R1', name: 'Single-Pass Direct', detail: 'Prompt → direct generation', cost: 'Low latency' },
-        { id: 'R2', name: 'Planner → Coder → Reviewer', detail: 'Role split + auto-fix loop', cost: 'High rigor' },
-        { id: 'R3', name: 'Keyframe-First Storyboard', detail: 'Lock frames before video gen', cost: 'High fidelity' },
-      ],
-      foot: 'Same baseline brief · Swap only the method',
-    },
-    arena: {
-      tag: 'SIDE-BY-SIDE ARENA',
-      title: 'Visual & Code Bake-Off',
-      contenders: [
-        { id: 'A', label: 'GPT-6.1 · Codex', kind: 'CODE', score: '96', win: true },
-        { id: 'B', label: 'Claude 5.5 · SDK', kind: 'CODE', score: '92', win: false },
-        { id: 'C', label: 'Veo 3.1 · Keyframe', kind: 'VID', score: '94', win: false },
-        { id: 'D', label: 'GPT Image 2.6 · Studio', kind: 'IMG', score: '91', win: false },
-      ],
-      foot: 'Inspect images, video clips & live code side by side',
-    },
-    judge: {
-      tag: 'OBJECTIVE + LLM JUDGE',
-      title: 'Automated Eval Scorecard',
-      winner: 'WINNER · R2 · 96 / 100',
-      checks: [
-        { k: 'Syntax & Typecheck', v: 'PASS' },
-        { k: 'Runtime Sandbox', v: '0 ERR' },
-        { k: 'Visual Diff / Framing', v: '95%' },
-        { k: 'LLM Rubric Review', v: '94 / 100' },
-        { k: 'Budget Cap ($0.20)', v: '$0.042' },
-      ],
-      foot: 'Reproducible evidence instead of guesswork',
-    },
-    steps: {
-      brief: {
-        eyebrow: '01 · SHARED BASELINE',
-        title: 'Lock one brief, references & budget cap',
-        prompt: 'For our new ANC headphones, generate: 1) 4K studio hero shots, 2) 8s product turntable clip, 3) interactive spec comparison app',
-        tags: ['2 Reference Assets', 'Budget Cap $0.50', 'Shared Seed'],
-      },
-      matrix: {
-        eyebrow: '02 · COMBINATION MATRIX',
-        title: 'Compose Provider × Harness × Route',
-        cols: ['Provider', 'Harness', 'Route / Method'],
-        rows: [
-          ['OpenAI GPT-6.1', 'Codex App Server', 'Planner → Coder → Fix'],
-          ['Claude Opus 5.5', 'Claude Agent SDK', 'Single-Pass + Test'],
-          ['Gemini Veo 3.1', 'Antigravity SDK', 'Keyframe-First 3×3'],
-          ['GPT Image 2.6', 'Antigravity SDK', 'Studio Lighting Pack'],
-        ],
-      },
-      fanout: {
-        eyebrow: '03 · ISOLATED FAN-OUT',
-        title: '4 parallel runs executing in isolated sandboxes',
-        lanes: [
-          { name: 'Run #1 · GPT-6.1 / Codex / Pipeline', pct: 100, status: 'Done · 11.2s' },
-          { name: 'Run #2 · Claude 5.5 / SDK / Direct', pct: 100, status: 'Done · 9.6s' },
-          { name: 'Run #3 · Veo 3.1 / Keyframe Route', pct: 78, status: 'Rendering · 14.8s' },
-          { name: 'Run #4 · GPT Image 2.6 / Studio', pct: 100, status: 'Done · 4.1s' },
-        ],
-      },
-      evaluate: {
-        eyebrow: '04 · ARENA & OBJECTIVE JUDGE',
-        title: 'Deterministic checks + LLM review + visual diff',
-        cards: [
-          { title: 'Contender A · Codex Pipeline', score: '96', checks: ['Typecheck ✓', 'Runtime 0 Err', 'LLM 95'], best: true },
-          { title: 'Contender B · Claude Direct', score: '89', checks: ['Typecheck ✓', '1 Warn', 'LLM 88'], best: false },
-        ],
-      },
-      promote: {
-        eyebrow: '05 · PROMOTE OR FORK',
-        title: 'Promote the winner or fork a second round',
-        adopted: 'Adopted Winner · Run #1 (Codex Pipeline)',
-        actions: ['Export artifact & full eval ledger', 'Fork winning route for round-2 bake-off', 'Save combination as reusable lab recipe'],
-      },
-    },
-  },
-};
-
+/**
+ * Editorial architectural cards for Section #made ("多模态 AIGC 实验与评测矩阵").
+ * Restrained monochrome/hairline Swiss-grid instrumentation grounded in real AI Creative Lab internals.
+ */
 export function EvalReelCard({ kind }: { kind: EvalReelKind }) {
-  const t = useDict(copy);
+  const isZh = useLang() === 'zh-CN';
+
   if (kind === 'providers') {
-    const d = t.providers;
-    return <div className="ls-eval-card" data-kind={kind}>
-      <div className="ls-eval-card-head"><span className="ls-eval-tag">{d.tag}</span><strong>{d.title}</strong></div>
-      <ul className="ls-eval-rows">
-        {d.rows.map(row => <li key={row.name}>
-          <span className="ls-eval-dot" data-state={row.state} />
-          <span className="ls-eval-name">{row.name}</span>
-          <span className="ls-eval-pill">{row.badge}</span>
-          <span className="ls-eval-meta">{row.meta}</span>
-        </li>)}
-      </ul>
-      <p className="ls-eval-foot">{d.foot}</p>
-    </div>;
+    const routes = [
+      {
+        name: 'Responses API',
+        badge: '1M CTX',
+        meta: isZh ? 'DeepSeek-V4.1 · Effort low→max' : 'DeepSeek-V4.1 · Effort low→max',
+        metric: '98% cache',
+      },
+      {
+        name: 'MiniMax H3 / Omni 1.2',
+        badge: 'VIDEO',
+        meta: isZh ? '首尾帧约束 · 720p 局部编辑' : 'Keyframe lock · 720p in-place edit',
+        metric: 'Idempotent',
+      },
+      {
+        name: 'Images API Grid',
+        badge: 'IMAGE',
+        meta: isZh ? '16px 网格画幅 · 零隐式裁切' : '16px grid · strict aspect parity',
+        metric: 'Exact ratio',
+      },
+      {
+        name: 'Multi-Provider Pool',
+        badge: 'ROUTER',
+        meta: isZh ? 'OpenAI · Gemini · DeepSeek 并发' : 'OpenAI · Gemini · DeepSeek fan-out',
+        metric: 'Shared base',
+      },
+    ];
+    return (
+      <div className="ls-eval-card">
+        <div className="ls-eval-card-head">
+          <span className="ls-eval-tag">01 / INFERENCE ROUTING</span>
+          <strong>{isZh ? '异构模型与模态路由' : 'Heterogeneous Model Routing'}</strong>
+        </div>
+        <ul className="ls-eval-spec-list">
+          {routes.map(item => (
+            <li key={item.name}>
+              <div className="ls-eval-spec-top">
+                <span className="ls-eval-name">{item.name}</span>
+                <span className="ls-eval-badge">{item.badge}</span>
+              </div>
+              <div className="ls-eval-spec-sub">
+                <span>{item.meta}</span>
+                <em>{item.metric}</em>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="ls-eval-foot">
+          {isZh ? '统一基线并发调度 · Prompt Cache 与幂等恢复可审计' : 'Unified dispatch with auditable cache hits & idempotent recovery'}
+        </p>
+      </div>
+    );
   }
+
   if (kind === 'harnesses') {
-    const d = t.harnesses;
-    return <div className="ls-eval-card" data-kind={kind}>
-      <div className="ls-eval-card-head"><span className="ls-eval-tag">{d.tag}</span><strong>{d.title}</strong></div>
-      <div className="ls-eval-stack">
-        {d.items.map(item => <div className="ls-eval-box" key={item.name}>
-          <div className="ls-eval-box-top"><strong>{item.name}</strong><span>{item.slots}</span></div>
-          <div className="ls-eval-box-sub"><span>{item.tier}</span><span>{item.mcp}</span></div>
-        </div>)}
+    const layers = [
+      {
+        title: 'Codex App Server',
+        tag: 'PROCESS',
+        detail: isZh ? '每工作区独立进程 · workspace-write 隔离' : 'Dedicated per-workspace process · isolated',
+      },
+      {
+        title: 'platform_tools MCP',
+        tag: 'TOOL BUS',
+        detail: isZh ? '统一挂载媒体、Shell 与画布工具链' : 'Unified media, shell & canvas tool bus',
+      },
+      {
+        title: 'Side Chat Fork',
+        tag: 'BRANCH',
+        detail: isZh ? 'thread/fork 旁路追问 · 零污染主上下文' : 'thread/fork side exploration · zero pollution',
+      },
+      {
+        title: 'Open Intelligent UI',
+        tag: 'GEN UI',
+        detail: isZh ? '@openuidev/react-lang 流式交互组件' : '@openuidev/react-lang streaming UI',
+      },
+    ];
+    return (
+      <div className="ls-eval-card">
+        <div className="ls-eval-card-head">
+          <span className="ls-eval-tag">02 / AGENT HARNESS</span>
+          <strong>{isZh ? '沙箱运行时与 MCP 总线' : 'Sandbox Runtime & MCP Bus'}</strong>
+        </div>
+        <div className="ls-eval-stack">
+          {layers.map(layer => (
+            <div className="ls-eval-box" key={layer.title}>
+              <div className="ls-eval-box-top">
+                <strong>{layer.title}</strong>
+                <span>{layer.tag}</span>
+              </div>
+              <p className="ls-eval-box-desc">{layer.detail}</p>
+            </div>
+          ))}
+        </div>
+        <p className="ls-eval-foot">
+          {isZh ? '文件系统与工具上下文物理隔离 · 杜绝跨分支状态串扰' : 'Physical workspace isolation with zero cross-branch state leakage'}
+        </p>
       </div>
-      <p className="ls-eval-foot">{d.foot}</p>
-    </div>;
+    );
   }
+
   if (kind === 'routes') {
-    const d = t.routes;
-    return <div className="ls-eval-card" data-kind={kind}>
-      <div className="ls-eval-card-head"><span className="ls-eval-tag">{d.tag}</span><strong>{d.title}</strong></div>
-      <div className="ls-eval-branches">
-        {d.branches.map(branch => <div className="ls-eval-branch" key={branch.id}>
-          <div className="ls-eval-branch-head"><span className="ls-eval-code">{branch.id}</span><strong>{branch.name}</strong><em>{branch.cost}</em></div>
-          <p>{branch.detail}</p>
-        </div>)}
+    const strategies = [
+      { code: 'L0', title: isZh ? '关闭 · 单路径直出' : 'Off · Direct Pass', note: isZh ? '低延迟基准线' : 'Low-latency baseline' },
+      { code: 'L1', title: isZh ? '标准 · 显式变量矩阵' : 'Standard · Matrix', note: isZh ? '多路线并行对照' : 'Controlled parallel routes' },
+      { code: 'L2', title: isZh ? '深度 · 多轮剪枝收敛' : 'Deep · Multi-Round', note: isZh ? '高推理投入 + 原子分叉' : 'Max effort + atomic fork' },
+    ];
+    return (
+      <div className="ls-eval-card">
+        <div className="ls-eval-card-head">
+          <span className="ls-eval-tag">03 / EXPLORATION DAG</span>
+          <strong>{isZh ? '科学探索与并行拓扑' : 'Scientific Exploration DAG'}</strong>
+        </div>
+        <div className="ls-eval-mini-dag" aria-hidden="true">
+          <svg viewBox="0 0 220 84" className="ls-eval-mini-svg">
+            <rect x="4" y="28" width="46" height="26" rx="4" fill="#141820" stroke="rgba(147,197,253,0.45)" />
+            <text x="27" y="44" textAnchor="middle" className="ls-mini-txt-accent">BRIEF</text>
+            <path d="M 50 41 L 72 41 L 72 15 L 92 15" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.1" />
+            <path d="M 50 41 L 92 41" fill="none" stroke="rgba(147,197,253,0.75)" strokeWidth="1.3" />
+            <path d="M 50 41 L 72 41 L 72 67 L 92 67" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.1" />
+            <rect x="92" y="4" width="54" height="22" rx="4" fill="#12151a" stroke="rgba(255,255,255,0.16)" />
+            <text x="119" y="18" textAnchor="middle" className="ls-mini-txt">R1 Direct</text>
+            <rect x="92" y="30" width="54" height="22" rx="4" fill="#141923" stroke="rgba(147,197,253,0.52)" />
+            <text x="119" y="44" textAnchor="middle" className="ls-mini-txt-accent">R2 Pipe</text>
+            <rect x="92" y="56" width="54" height="22" rx="4" fill="#12151a" stroke="rgba(255,255,255,0.16)" />
+            <text x="119" y="70" textAnchor="middle" className="ls-mini-txt">R3 Frame</text>
+            <path d="M 146 41 L 168 41" fill="none" stroke="rgba(147,197,253,0.75)" strokeWidth="1.3" />
+            <rect x="168" y="28" width="48" height="26" rx="4" fill="#12161d" stroke="rgba(255,255,255,0.22)" />
+            <text x="192" y="44" textAnchor="middle" className="ls-mini-txt">FORK</text>
+          </svg>
+        </div>
+        <div className="ls-eval-branches">
+          {strategies.map(item => (
+            <div className="ls-eval-branch" key={item.code}>
+              <div className="ls-eval-branch-head">
+                <span className="ls-eval-code">{item.code}</span>
+                <strong>{item.title}</strong>
+              </div>
+              <p>{item.note}</p>
+            </div>
+          ))}
+        </div>
+        <p className="ls-eval-foot">
+          {isZh ? '支持局部节点重跑、跨轮依赖与原子剪枝' : 'Scoped node retry, cross-turn edges & atomic pruning'}
+        </p>
       </div>
-      <p className="ls-eval-foot">{d.foot}</p>
-    </div>;
+    );
   }
+
   if (kind === 'arena') {
-    const d = t.arena;
-    return <div className="ls-eval-card" data-kind={kind}>
-      <div className="ls-eval-card-head"><span className="ls-eval-tag">{d.tag}</span><strong>{d.title}</strong></div>
-      <div className="ls-eval-grid">
-        {d.contenders.map(c => <div className={`ls-eval-tile${c.win ? ' is-win' : ''}`} key={c.id}>
-          <div className="ls-eval-tile-top"><span>{c.id} · {c.kind}</span><b>{c.score}</b></div>
-          <div className="ls-eval-tile-art" data-art={c.kind.toLowerCase()} />
-          <small>{c.label}</small>
-        </div>)}
+    const telemetry: [string, string, string][] = [
+      ['TTFT Overhead', '0 ms', isZh ? '非阻塞旁路采集' : 'Non-blocking tap'],
+      ['B1 Narrative', isZh ? '4 阶段语义' : '4-Stage Flow', isZh ? '创作者实时可读' : 'Creator readable'],
+      ['B2 Engine DAG', 'Span Tree', 'reasoning · shell · mcp'],
+      ['Langfuse Ledger', '$0.0092', isZh ? '245k 缓存命中 (98%)' : '245k cached (98%)'],
+    ];
+    return (
+      <div className="ls-eval-card">
+        <div className="ls-eval-card-head">
+          <span className="ls-eval-tag">04 / SIDEBAND TELEMETRY</span>
+          <strong>{isZh ? 'B2/B1 双视角轨迹与账本' : 'B2/B1 Trace & Cost Ledger'}</strong>
+        </div>
+        <dl className="ls-eval-ledger">
+          {telemetry.map(([label, value, sub]) => (
+            <div key={label}>
+              <div className="ls-eval-ledger-top">
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+              <span className="ls-eval-ledger-sub">{sub}</span>
+            </div>
+          ))}
+        </dl>
+        <p className="ls-eval-foot">
+          {isZh ? '同一条轨迹兼顾业务叙事与工程审计，费用与水位透明' : 'One trace bridges product clarity with span-level engineering audit'}
+        </p>
       </div>
-      <p className="ls-eval-foot">{d.foot}</p>
-    </div>;
+    );
   }
-  const d = t.judge;
-  return <div className="ls-eval-card" data-kind={kind}>
-    <div className="ls-eval-card-head"><span className="ls-eval-tag">{d.tag}</span><strong>{d.title}</strong></div>
-    <div className="ls-eval-winner">{d.winner}</div>
-    <dl className="ls-eval-scorecard">
-      {d.checks.map(check => <div key={check.k}><dt>{check.k}</dt><dd>{check.v}</dd></div>)}
-    </dl>
-    <p className="ls-eval-foot">{d.foot}</p>
-  </div>;
-}
 
-export function EvalStepStage({ stepKey, active }: { stepKey: EvalStepKey; active: boolean }) {
-  const s = useDict(copy).steps;
-  return <div className={`ls-step-stage${active ? ' is-active' : ''}`} data-stage={stepKey}>
-    {stepKey === 'brief' && <div className="ls-stage-inner">
-      <span className="ls-eval-tag">{s.brief.eyebrow}</span>
-      <h4>{s.brief.title}</h4>
-      <div className="ls-stage-prompt">{s.brief.prompt}</div>
-      <div className="ls-stage-chips">{s.brief.tags.map(tag => <span key={tag}>{tag}</span>)}</div>
-    </div>}
-    {stepKey === 'matrix' && <div className="ls-stage-inner">
-      <span className="ls-eval-tag">{s.matrix.eyebrow}</span>
-      <h4>{s.matrix.title}</h4>
-      <div className="ls-stage-table">
-        <div className="ls-stage-tr is-head">{s.matrix.cols.map(col => <span key={col}>{col}</span>)}</div>
-        {s.matrix.rows.map(row => <div className="ls-stage-tr" key={row.join('-')}>
-          <strong>{row[0]}</strong><span>{row[1]}</span><em>{row[2]}</em>
-        </div>)}
+  const checks: [string, string][] = [
+    ['AST / Typecheck', 'PASS · 0 ERR'],
+    ['Viewport 1440 / 390', 'VERIFIED'],
+    ['Runtime Console', '0 UNCAUGHT'],
+    ['LLM Rubric Review', '96 / 100'],
+    ['Skill Distillation', '@TASTE-SKILL'],
+  ];
+  return (
+    <div className="ls-eval-card">
+      <div className="ls-eval-card-head">
+        <span className="ls-eval-tag">05 / DUAL-TRACK JUDGE</span>
+        <strong>{isZh ? '确定性校验与资产沉淀' : 'Deterministic QC & Skills'}</strong>
       </div>
-    </div>}
-    {stepKey === 'fanout' && <div className="ls-stage-inner">
-      <span className="ls-eval-tag">{s.fanout.eyebrow}</span>
-      <h4>{s.fanout.title}</h4>
-      <div className="ls-stage-lanes">
-        {s.fanout.lanes.map(lane => <div className="ls-stage-lane" key={lane.name}>
-          <div className="ls-stage-lane-head"><span>{lane.name}</span><em>{lane.status}</em></div>
-          <div className="ls-stage-bar"><i style={{ width: `${lane.pct}%` }} /></div>
-        </div>)}
+      <div className="ls-eval-verdict-bar">
+        <span>GATE STATUS</span>
+        <b>ALL CHECKS PASSED</b>
       </div>
-    </div>}
-    {stepKey === 'evaluate' && <div className="ls-stage-inner">
-      <span className="ls-eval-tag">{s.evaluate.eyebrow}</span>
-      <h4>{s.evaluate.title}</h4>
-      <div className="ls-stage-compare">
-        {s.evaluate.cards.map(card => <div className={`ls-stage-card${card.best ? ' is-best' : ''}`} key={card.title}>
-          <div className="ls-stage-card-head"><strong>{card.title}</strong><b>{card.score}</b></div>
-          <div className="ls-stage-chips">{card.checks.map(c => <span key={c}>{c}</span>)}</div>
-        </div>)}
-      </div>
-    </div>}
-    {stepKey === 'promote' && <div className="ls-stage-inner">
-      <span className="ls-eval-tag">{s.promote.eyebrow}</span>
-      <h4>{s.promote.title}</h4>
-      <div className="ls-eval-winner">{s.promote.adopted}</div>
-      <ul className="ls-stage-actions">
-        {s.promote.actions.map(action => <li key={action}>{action}</li>)}
-      </ul>
-    </div>}
-  </div>;
-}
-
-const compareCopy = {
-  'zh-CN': {
-    left: {
-      route: 'GPT-6.1 Sol · Codex App Server · Planner → Coder → Reviewer',
-      verdict: 'WINNER · 96 / 100',
-      heading: 'AIGC 多模态产物评测台',
-      sub: '像素级视觉一致性 + 沙箱零报错 + 响应式自适应布局',
-      metrics: [
-        { k: '视觉 / 排版分', v: '97 / 100' },
-        { k: 'Typecheck & Test', v: 'PASS · 0 ERR' },
-        { k: '单次耗时 / 成本', v: '11.2s · $0.042' },
-      ],
-      codeTitle: 'orchestrator.ts · 隔离沙箱 + 自动修复闭环',
-      code: [
-        'const winner = await raceMatrix({',
-        '  providers: ["openai", "gemini", "claude"],',
-        '  harnesses: ["codex", "claude-sdk"],',
-        '  judge: { runtime: true, visual: true, llm: true },',
-        '}); // score: 96, errors: 0',
-      ],
-      badges: ['Syntax ✓', 'Typecheck ✓', 'Runtime 0 Err', 'Visual Diff 97%'],
-    },
-    right: {
-      route: 'Baseline Model · Single-Pass Direct · 无审阅闭环',
-      verdict: 'BASELINE · 81 / 100',
-      heading: '基础直出页面预览',
-      sub: '单轮直出 · 未经客观校验 · 存在 2 处布局与对比度告警',
-      metrics: [
-        { k: '视觉 / 排版分', v: '79 / 100' },
-        { k: 'Typecheck & Test', v: '2 WARNS' },
-        { k: '单次耗时 / 成本', v: '6.4s · $0.019' },
-      ],
-      codeTitle: 'draft.ts · 单轮直出脚本',
-      code: [
-        'const output = await generateSinglePass({',
-        '  model: "default-single",',
-        '  // no harness isolation, no objective judge',
-        '  retries: 0,',
-        '}); // score: 81, warnings: 2',
-      ],
-      badges: ['Syntax ✓', 'Contrast Warn', 'Layout Drift', 'No LLM Review'],
-    },
-  },
-  en: {
-    left: {
-      route: 'GPT-6.1 Sol · Codex App Server · Planner → Coder → Reviewer',
-      verdict: 'WINNER · 96 / 100',
-      heading: 'Multimodal AIGC Eval Bench',
-      sub: 'Pixel-locked visual polish · zero runtime errors · verified responsive grid',
-      metrics: [
-        { k: 'Visual / UI Craft', v: '97 / 100' },
-        { k: 'Typecheck & Test', v: 'PASS · 0 ERR' },
-        { k: 'Latency / Cost', v: '11.2s · $0.042' },
-      ],
-      codeTitle: 'orchestrator.ts · isolated sandbox + auto-fix loop',
-      code: [
-        'const winner = await raceMatrix({',
-        '  providers: ["openai", "gemini", "claude"],',
-        '  harnesses: ["codex", "claude-sdk"],',
-        '  judge: { runtime: true, visual: true, llm: true },',
-        '}); // score: 96, errors: 0',
-      ],
-      badges: ['Syntax ✓', 'Typecheck ✓', 'Runtime 0 Err', 'Visual Diff 97%'],
-    },
-    right: {
-      route: 'Baseline Model · Single-Pass Direct · No review loop',
-      verdict: 'BASELINE · 81 / 100',
-      heading: 'Single-Pass Draft Preview',
-      sub: 'Unverified one-shot output · 2 layout & contrast warnings detected',
-      metrics: [
-        { k: 'Visual / UI Craft', v: '79 / 100' },
-        { k: 'Typecheck & Test', v: '2 WARNS' },
-        { k: 'Latency / Cost', v: '6.4s · $0.019' },
-      ],
-      codeTitle: 'draft.ts · single-pass output',
-      code: [
-        'const output = await generateSinglePass({',
-        '  model: "default-single",',
-        '  // no harness isolation, no objective judge',
-        '  retries: 0,',
-        '}); // score: 81, warnings: 2',
-      ],
-      badges: ['Syntax ✓', 'Contrast Warn', 'Layout Drift', 'No LLM Review'],
-    },
-  },
-};
-
-export function EvalCompareLayer({ side }: { side: 'left' | 'right' }) {
-  const data = useDict(compareCopy)[side];
-  return <div className={`ls-compare-layer is-${side}`} aria-hidden="true">
-    <div className="ls-cmp-canvas">
-      <div className="ls-cmp-bar">
-        <span className="ls-cmp-route">{data.route}</span>
-        <span className={`ls-cmp-verdict is-${side}`}>{data.verdict}</span>
-      </div>
-      <div className="ls-cmp-body">
-        <div className="ls-cmp-ui">
-          <div className="ls-cmp-ui-head">
-            <strong>{data.heading}</strong>
-            <p>{data.sub}</p>
+      <dl className="ls-eval-scorecard">
+        {checks.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
           </div>
-          <div className="ls-cmp-metrics">
-            {data.metrics.map(item => <div key={item.k}><span>{item.k}</span><b>{item.v}</b></div>)}
-          </div>
-          <div className="ls-cmp-bars">
-            <span style={{ width: side === 'left' ? '96%' : '78%' }} />
-            <span style={{ width: side === 'left' ? '92%' : '64%' }} />
-            <span style={{ width: side === 'left' ? '98%' : '71%' }} />
-          </div>
-        </div>
-        <div className="ls-cmp-code">
-          <div className="ls-cmp-code-title">{data.codeTitle}</div>
-          <pre><code>{data.code.join('\n')}</code></pre>
-          <div className="ls-cmp-badges">{data.badges.map(b => <span key={b}>{b}</span>)}</div>
-        </div>
-      </div>
+        ))}
+      </dl>
+      <p className="ls-eval-foot">
+        {isZh ? '确定性门禁兜底交付 · 胜出方案一键沉淀为团队 Skill' : 'Deterministic gates protect quality; winners distill into team Skills'}
+      </p>
     </div>
-  </div>;
+  );
+}
+
+/**
+ * Sticky 5-stage architectural wireframes for Section #models ("实验编排与收敛闭环").
+ */
+export function EvalStepStage({ stepKey, active }: { stepKey: EvalStepKey; active: boolean }) {
+  const isZh = useLang() === 'zh-CN';
+
+  return (
+    <div className={`ls-step-stage ${active ? 'is-active' : ''}`}>
+      {stepKey === 'brief' && (
+        <div className="ls-stage-inner">
+          <span className="ls-eval-tag">01 / SHARED BASELINE &amp; EXPLORATION DEPTH</span>
+          <h4>{isZh ? '固定统一基线，选择科学探索深度' : 'Pin one baseline & set exploration depth'}</h4>
+          <div className="ls-stage-prompt">
+            {isZh
+              ? '目标：基于同一份交互需求与参考视觉，并行生成 WebGL 粒子方案与 Canvas 2D 多层方案，要求通过双视口无报错验收并挂载 @anti-ai-slop 品味规范。'
+              : 'Brief: Race a WebGL shader build against a layered Canvas 2D build from the same spec, enforcing zero-error dual-viewport verification and @anti-ai-slop restraint.'}
+          </div>
+          <div className="ls-stage-mode-row">
+            <div className="ls-stage-mode-item">
+              <span>OFF</span>
+              <small>{isZh ? '单路径直出' : 'Single pass'}</small>
+            </div>
+            <div className="ls-stage-mode-item is-selected">
+              <span>STANDARD · ACTIVE</span>
+              <small>{isZh ? '3 路线对照矩阵' : '3-route matrix'}</small>
+            </div>
+            <div className="ls-stage-mode-item">
+              <span>DEEP</span>
+              <small>{isZh ? '高推理 + 多轮剪枝' : 'Max effort + prune'}</small>
+            </div>
+          </div>
+          <div className="ls-stage-kv-row">
+            <span>{isZh ? '上下文水位' : 'Context'} <b>252k / 996k</b></span>
+            <span>{isZh ? '缓存前缀' : 'Prefix Cache'} <b>Locked</b></span>
+            <span>{isZh ? '品味约束' : 'Skill'} <b>@anti-ai-slop</b></span>
+          </div>
+        </div>
+      )}
+
+      {stepKey === 'matrix' && (
+        <div className="ls-stage-inner">
+          <span className="ls-eval-tag">02 / EXPLICIT VARIABLE MATRIX</span>
+          <h4>{isZh ? '显式声明 Provider × Harness × 策略维度' : 'Declare Provider × Harness × Strategy axes'}</h4>
+          <div className="ls-stage-table">
+            <div className="ls-stage-tr is-head">
+              <span>{isZh ? '变量维度' : 'Axis'}</span>
+              <span>{isZh ? '调度目标' : 'Target'}</span>
+              <span>{isZh ? '隔离 / 策略' : 'Isolation / Mode'}</span>
+            </div>
+            <div className="ls-stage-tr">
+              <strong>Reasoning</strong>
+              <span>DeepSeek-V4.1-Flash</span>
+              <em>Responses API · high</em>
+            </div>
+            <div className="ls-stage-tr">
+              <strong>Agent Harness</strong>
+              <span>Codex App Server</span>
+              <em>workspace-write + MCP</em>
+            </div>
+            <div className="ls-stage-tr">
+              <strong>Media Engine</strong>
+              <span>MiniMax H3 · Omni 1.2</span>
+              <em>Idempotency-Key</em>
+            </div>
+            <div className="ls-stage-tr">
+              <strong>Strategy Axis</strong>
+              <span>{isZh ? 'WebGL vs Canvas 2D' : 'WebGL vs Canvas 2D'}</span>
+              <em>{isZh ? '显式对照分支' : 'Controlled fork'}</em>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {stepKey === 'fanout' && (
+        <div className="ls-stage-inner">
+          <span className="ls-eval-tag">03 / PARALLEL SANDBOXES &amp; SIDEBAND TRACE</span>
+          <h4>{isZh ? '独立工作区并发执行 · 零 TTFT 损耗旁路观测' : 'Parallel isolated workspaces with zero-TTFT telemetry'}</h4>
+          <div className="ls-stage-lanes">
+            {[
+              { name: isZh ? 'Branch A · WebGL2 Shader + GLSL 粒子' : 'Branch A · WebGL2 Shader + GLSL', stat: 'shell.exec · 9.4s · 98% cached', pct: '92%' },
+              { name: isZh ? 'Branch B · Canvas 2D 多层视差雪景' : 'Branch B · Canvas 2D Parallax', stat: 'preview.html · 11.2s · 100/100', pct: '100%' },
+              { name: isZh ? 'Side Chat · 局部着色器性能追问' : 'Side Chat · Shader perf fork', stat: 'thread/fork · isolated ctx', pct: '100%' },
+            ].map(lane => (
+              <div className="ls-stage-lane" key={lane.name}>
+                <div className="ls-stage-lane-head">
+                  <span>{lane.name}</span>
+                  <em>{lane.stat}</em>
+                </div>
+                <div className="ls-stage-bar"><i style={{ width: lane.pct }} /></div>
+              </div>
+            ))}
+          </div>
+          <div className="ls-stage-telemetry-strip">
+            <span>SIDEBAND BUS</span>
+            <code>B2 DAG + B1 Narrative · Langfuse $0.0092 · 0ms TTFT</code>
+          </div>
+        </div>
+      )}
+
+      {stepKey === 'evaluate' && (
+        <div className="ls-stage-inner">
+          <span className="ls-eval-tag">04 / FULLSCREEN ARENA &amp; DUAL-TRACK JUDGE</span>
+          <h4>{isZh ? '全屏并排检视 + 确定性门禁与成本账本' : 'Fullscreen side-by-side + deterministic judge'}</h4>
+          <div className="ls-stage-compare">
+            <div className="ls-stage-card is-best">
+              <div className="ls-stage-card-head">
+                <strong>Branch A · WebGL GPU</strong>
+                <b>100</b>
+              </div>
+              <ul className="ls-stage-check-list">
+                <li><span>AST / Typecheck</span><em>PASS</em></li>
+                <li><span>1440×900 · 390×844</span><em>PASS</em></li>
+                <li><span>WebGL Fallback</span><em>VERIFIED</em></li>
+              </ul>
+            </div>
+            <div className="ls-stage-card">
+              <div className="ls-stage-card-head">
+                <strong>Branch B · Canvas 2D</strong>
+                <b>100</b>
+              </div>
+              <ul className="ls-stage-check-list">
+                <li><span>AST / Typecheck</span><em>PASS</em></li>
+                <li><span>1440×900 · 390×844</span><em>PASS</em></li>
+                <li><span>Frame Budget</span><em>120 FPS</em></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {stepKey === 'promote' && (
+        <div className="ls-stage-inner">
+          <span className="ls-eval-tag">05 / PROMOTE, PRUNE OR DISTILL SKILL</span>
+          <h4>{isZh ? '交付胜出产物，或将验证范式沉淀为团队 Skill' : 'Ship verified output or distill into a team Skill'}</h4>
+          <div className="ls-eval-verdict-bar">
+            <span>CONVERGENCE</span>
+            <b>BRANCH A VERIFIED · 3/3 OBJECTIVE GATES</b>
+          </div>
+          <ul className="ls-stage-actions">
+            <li><span>01</span>{isZh ? '导出可运行产物 + 完整 B2/B1 轨迹与 Langfuse 成本账本' : 'Export artifact + full B2/B1 trace & Langfuse ledger'}</li>
+            <li><span>02</span>{isZh ? '对任意 DAG 节点执行原子剪枝，保留上下文发起二轮分叉' : 'Atomic DAG prune & fork round 2 from any verified node'}</li>
+            <li><span>03</span>{isZh ? '将审美约束与工程架构提炼为可 @ 挂载的团队级 Skill' : 'Distill taste rules & architecture into a mountable Skill'}</li>
+          </ul>
+        </div>
+      )}
+    </div>
+  );
 }
