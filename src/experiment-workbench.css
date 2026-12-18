@@ -5,6 +5,7 @@
   height: 100%;
   min-height: 0;
   min-width: 0;
+  overflow: hidden;
   background: var(--lab-bg);
   color: var(--lab-ink);
   font-family: var(--sail-font-ui, -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif);
@@ -145,8 +146,8 @@
 .lab-templates section p { margin: 10px 0 16px; font-size: 11px; }
 .lab-templates section > button { font-size: 11px; }
 .lab-spin { animation: lab-spin 1s linear infinite; }
-.lab-plan-navigation { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--lab-line); background: #fafbf8; min-width: 0; }
-.lab-plan-navigation nav { display: flex; flex: 1; min-width: 0; gap: 5px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #c8d2c9 transparent; }
+.lab-plan-navigation { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--lab-line); background: #fafbf8; min-width: 0; max-width: 100%; overflow: hidden; }
+.lab-plan-navigation nav { display: flex; flex: 1 1 140px; min-width: 0; gap: 5px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #c8d2c9 transparent; }
 .lab-plan-navigation nav button { flex-shrink: 0; max-width: 220px; border-color: transparent; background: transparent; font-size: 11px; }
 .lab-plan-navigation nav button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .experiment-workbench button[aria-pressed='true'] { color: var(--lab-ink); background: var(--lab-accent-bg); border-color: var(--iui-border-strong); }
@@ -211,7 +212,7 @@
 .lab-compare-output > :is(img, video) { display: block; width: 100%; max-height: 280px; object-fit: contain; border-radius: 6px; background: #f0f3ee; margin: 9px 0; }
 .lab-result-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; }
 @keyframes lab-spin { to { transform: rotate(360deg); } }
-.iua-experiment-tab { flex: 1 1 0%; height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.iua-experiment-tab { flex: 1 1 0%; height: 100%; min-height: 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
 .iua-experiment-tab[hidden] { display: none; }
 .lab-page { height: 100dvh; min-height: 620px; display: flex; flex-direction: column; background: var(--iui-canvas); color: var(--iui-ink); }
 .lab-page-header { display: flex; align-items: center; gap: 14px; min-height: 62px; padding: 10px 24px; border-bottom: 1px solid var(--iui-border); font-size: 12px; }

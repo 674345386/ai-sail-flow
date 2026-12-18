@@ -16,7 +16,8 @@ export type TurnCanvasItem = {
 };
 export type CanvasTurn = {
   id: string; title: string; index: number; stepId: string; runId?: string; nodeIds: string[]; method: ExperimentMethod;
-  retryAttempt?: number; retryOfTurnIndex?: number; runStatus?: ExperimentRun['status'];
+  planId?: string; planTitle?: string; proposalId?: string;
+  retryAttempt?: number; retryOfTurnIndex?: number; draftOfTurnIndex?: number; runStatus?: ExperimentRun['status'];
 };
 
 function methodSignature(method: ExperimentMethod) {
@@ -29,9 +30,19 @@ function sameMethodCore(a: ExperimentMethod, b: ExperimentMethod) {
     || (a.id === b.id && a.prompt.trim() === b.prompt.trim());
 }
 
+function isMediaGenerationMethod(method: ExperimentMethod): boolean {
+  const tool = typeof method.parameters?.tool === 'string' ? method.parameters.tool : '';
+  if (tool === 'generate_image' || tool === 'generate_video' || tool === 'generate_minimax_video' || tool === 'generate_first_last_frame_video') {
+    return true;
+  }
+  const model = (method.model || '').toLowerCase();
+  return /(?:gpt-image|imagen|flux|dall-e|midjourney|h3-video|minimax|veo|kling|seedance|runway|sora)/.test(model);
+}
+
 /** View instances only. Nothing here is written back as a project node or media file. */
 export function executionTurnCanvas(graph: ExperimentGraph, project: Project, sources: WorkbenchSource[], natural: Record<string, number> = {}, saved: Record<string, TurnPosition> = {}) {
   const byId = new Map(graph.nodes.map(node => [node.id, node]));
+  const planById = new Map((graph.plans || []).map(plan => [plan.id, plan]));
   const unconfirmedVideos = new Set(project.generatedVideos.filter(minimaxVideoRecoverable).map(video => video.id));
   const items: TurnCanvasItem[] = [], turns: CanvasTurn[] = [], edges: { id: string; turnId: string; source: string; target: string; animated: boolean; dashed?: boolean }[] = [];
   const counts = new Map<string, number>();
@@ -46,7 +57,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
   };
 
   // Fold in-place retries of the same step into a single Turn instead of spawning new Turn canvases.
-  const attempts: { step: ExperimentNode; method: ExperimentMethod; run?: ExperimentRun; outputs: ExperimentNode[]; retryCount: number }[] = [];
+  const attempts: { step: ExperimentNode; method: ExperimentMethod; run?: ExperimentRun; outputs: ExperimentNode[]; retryCount: number; isDraftOfExecutedStep?: boolean }[] = [];
   for (const run of graph.runs || []) {
     const step = byId.get(run.stepId);
     if (!step) continue;
@@ -86,18 +97,40 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
     );
     if (method && !alreadyCovered) {
       const rawDraftOutputs = graph.nodes.filter(node => node.kind === 'artifact' && !node.runId && node.inputs.includes(step.id));
-      attempts.push({ step, method, run: undefined, outputs: pruneOutputs(rawDraftOutputs), retryCount: 0 });
+      let lastStepIdx = -1;
+      for (let i = attempts.length - 1; i >= 0; i--) {
+        if (attempts[i].step.id === step.id) { lastStepIdx = i; break; }
+      }
+      const hasExecutedAttempt = lastStepIdx >= 0 && !!attempts[lastStepIdx].run;
+      const draftEntry = { step, method, run: undefined, outputs: pruneOutputs(rawDraftOutputs), retryCount: 0, isDraftOfExecutedStep: hasExecutedAttempt };
+      if (lastStepIdx >= 0) {
+        // Keep unexecuted draft methods grouped right beside their parent step's Turn instead of spawning a phantom Turn at the tail.
+        attempts.splice(lastStepIdx + 1, 0, draftEntry);
+      } else {
+        attempts.push(draftEntry);
+      }
     }
   }
+  const distinctPlanScopes = new Set(attempts.map(attempt => attempt.step.planId || '__ungrouped__'));
+  const hasMultiplePlanScopes = distinctPlanScopes.size > 1;
+  const stepPrimaryTurnIndex = new Map<string, number>();
+  let nextTurnIndex = 1;
   for (let attemptIndex = 0; attemptIndex < attempts.length; attemptIndex++) {
     const attempt = attempts[attemptIndex];
-    const retryAttempt = attempt.retryCount > 0 ? attempt.retryCount : undefined;
-    const retryOfTurnIndex = retryAttempt ? attemptIndex + 1 : undefined;
     const { step, method, run } = attempt;
+    const isDraftOfExecuted = !!attempt.isDraftOfExecutedStep && !run && stepPrimaryTurnIndex.has(step.id);
+    const turnIndex = isDraftOfExecuted ? stepPrimaryTurnIndex.get(step.id)! : nextTurnIndex++;
+    if (!stepPrimaryTurnIndex.has(step.id)) stepPrimaryTurnIndex.set(step.id, turnIndex);
+    const retryAttempt = attempt.retryCount > 0 ? attempt.retryCount : undefined;
+    const retryOfTurnIndex = retryAttempt ? turnIndex : undefined;
+    const draftOfTurnIndex = isDraftOfExecuted ? turnIndex : undefined;
     const ordinal = (counts.get(step.id) || 0) + 1; counts.set(step.id, ordinal);
     // The ordinal remains stable when a draft becomes a real run or retries in-place.
     const turnId = `turn:${step.id}:${ordinal}`;
-    const turn: CanvasTurn = { id: turnId, title: step.title, index: turns.length + 1, stepId: step.id, runId: run?.id, nodeIds: [], method, retryAttempt, retryOfTurnIndex, runStatus: run?.status || (step.status === 'running' ? 'running' : undefined) };
+    const ownerPlan = step.planId ? planById.get(step.planId) : undefined;
+    const planTitle = ownerPlan?.title;
+    const proposalId = ownerPlan?.proposalId;
+    const turn: CanvasTurn = { id: turnId, title: step.title, index: turnIndex, stepId: step.id, runId: run?.id, nodeIds: [], method, planId: step.planId, planTitle, proposalId, retryAttempt, retryOfTurnIndex, draftOfTurnIndex, runStatus: run?.status || (step.status === 'running' ? 'running' : undefined) };
     turns.push(turn);
     const inputs: { item: ExperimentNode; canonicalId?: string; inputKind: 'reference' | 'upstream'; inputRole?: 'first_frame' | 'last_frame' }[] = [];
     const used = new Set<string>();
@@ -117,13 +150,14 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
     if (lastFrameId) pushReferenceSource(lastFrameId, 'last_frame');
     for (const sourceId of method.referenceIds) pushReferenceSource(sourceId);
     const hasExplicitMediaRefs = method.referenceIds.length > 0 || !!firstFrameId || !!lastFrameId;
+    const zeroRefMediaGen = !hasExplicitMediaRefs && isMediaGenerationMethod(method);
     const upstreamIds = method.inputs.length ? method.inputs : step.inputs;
     for (const id of upstreamIds) {
       const input = byId.get(id);
       if (!input) continue;
-      // When explicit model references or first/last frames exist, keep turn inputs focused on those references + non-media upstream context;
-      // for steps without explicit media references (e.g. compose/animatic/programmatic), keep upstream media inputs visible.
-      if ((input.mediaType === 'image' || input.mediaType === 'video') && hasExplicitMediaRefs) continue;
+      // When explicit model references exist OR the step is a 0-ref image/video generation step (pure text-to-image/video),
+      // do NOT wire unreferenced upstream image/video nodes as fake visual inputs.
+      if ((input.mediaType === 'image' || input.mediaType === 'video') && (hasExplicitMediaRefs || zeroRefMediaGen)) continue;
       addInput(input, 'upstream', id);
     }
     const add = (item: ExperimentNode, role: TurnCanvasItem['role'], id: string, x: number, top: number, canonicalId?: string, inputKind?: 'reference' | 'upstream', inputRole?: 'first_frame' | 'last_frame') => {
@@ -160,7 +194,8 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
         : inputs.length > 0
           ? `${inputs.length} 个输入`
           : '纯文本生成';
-    const heading: ExperimentNode = { ...step, title: `Turn ${turn.index} · ${step.title}`, description: `${inputSummary} → ${attempt.outputs.length || 1} 个输出 · ${runStateText}${retryText}`, content: status === 'failed' ? '' : method.model || (method.title === step.title ? '' : method.title), inputs: [], position: { x: 0, y }, status };
+    const planScopePrefix = hasMultiplePlanScopes ? `${planTitle || '独立步骤'} · ` : '';
+    const heading: ExperimentNode = { ...step, title: `Turn ${turn.index} · ${step.title}`, description: `${planScopePrefix}${inputSummary} → ${attempt.outputs.length || 1} 个输出 · ${runStateText}${retryText}`, content: status === 'failed' ? '' : method.model || (method.title === step.title ? '' : method.title), inputs: [], position: { x: 0, y }, status };
     const header = add(heading, 'heading', `${turnId}:heading`, 0, y - 108, step.id);
     const firstCardIndex = items.length;
     let inputBottom = y, outputBottom = y;
@@ -219,9 +254,23 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
 
 export type TurnFilter = { stepId: string } | { craft: BracketCraftKind } | null;
 
-export function filterTurnCanvas(canvas: ReturnType<typeof executionTurnCanvas>, filter: TurnFilter, crafts: ReadonlyMap<string, BracketCraftKind>) {
-  if (!filter) return canvas;
-  const turns = canvas.turns.filter(turn => 'stepId' in filter ? turn.stepId === filter.stepId : crafts.get(turn.stepId) === filter.craft);
+export function filterTurnCanvas(
+  canvas: ReturnType<typeof executionTurnCanvas>,
+  filter: TurnFilter,
+  crafts: ReadonlyMap<string, BracketCraftKind>,
+  planScope = '',
+) {
+  if (!filter && !planScope) return canvas;
+  const scopedTurns = planScope
+    ? canvas.turns.filter(turn => {
+      if (planScope === '__ungrouped__') return !turn.planId;
+      if (planScope.startsWith('proposal:')) return turn.proposalId === planScope.slice('proposal:'.length);
+      return turn.planId === planScope;
+    })
+    : canvas.turns;
+  const turns = filter
+    ? scopedTurns.filter(turn => 'stepId' in filter ? turn.stepId === filter.stepId : crafts.get(turn.stepId) === filter.craft)
+    : scopedTurns;
   const ids = new Set(turns.map(turn => turn.id));
   const items = canvas.items.filter(item => ids.has(item.turnId));
   const itemIds = new Set(items.map(item => item.id));

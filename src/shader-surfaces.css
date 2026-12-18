@@ -26,3 +26,93 @@
 .workspace-brand-mark video { opacity: 0; pointer-events: none; }
 .workspace-brand-mark video.playing { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .workspace-brand-mark video { display: none; } }
+
+/* A transparent shader follows each control's own box. No extra hit target. */
+.sail-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 240ms ease;
+}
+
+/* Let the wisps rise above the edge, fading sooner underneath the control. */
+.sail-pulse-renderer {
+  position: absolute;
+  inset: calc(-1 * var(--pulse-halo));
+  mask-image:
+    linear-gradient(to bottom, transparent, #000 var(--pulse-halo), #000 calc(100% - var(--pulse-halo)), transparent calc(100% - .4 * var(--pulse-halo))),
+    linear-gradient(to right, transparent, #000 var(--pulse-halo), #000 calc(100% - var(--pulse-halo)), transparent);
+  mask-composite: intersect;
+}
+
+/* Cover the first paint and non-WebGL clients. The canvas replaces this stroke. */
+.sail-pulse:empty::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(110deg, #64c9ff, #b192ff55 23%, #ff9679de 42%, #b192ff66 58%, #64c9ff 80%, #b192ff66) 0 50% / 250% 100%;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.sail-pulse:is(.sail-pulse-prompt, .sail-pulse-workspace):empty::before {
+  background-image: linear-gradient(110deg, #527eda, #8875d644 26%, #299bb6 46%, #8875d644 62%, #527eda 84%, #299bb655);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sail-pulse:empty { filter: drop-shadow(0 -2px 3px rgb(112 141 240 / 42%)); }
+  .sail-pulse:empty::before { animation: sail-edge 3.2s ease-in-out infinite alternate; }
+  .sail-pulse-start:empty::before { animation-duration: 2s; }
+  .sail-pulse-prompt:empty::before { animation-duration: 2.8s; }
+  .sail-pulse-workspace:empty::before { animation-duration: 3.6s; }
+}
+@keyframes sail-edge { to { background-position: 100% 50%; } }
+
+.lp-start-btn .sail-pulse-start {
+  inset: -1px;
+  opacity: .94;
+}
+.lp-start-btn .sail-pulse-start:not(:empty) { filter: drop-shadow(0 -2px 3px rgb(107 163 255 / 48%)); }
+.lp-start-btn:is(:hover, :focus-visible, [aria-expanded="true"]) .sail-pulse-start { opacity: 1; }
+.lp-start-btn:disabled .sail-pulse-start { opacity: .2; }
+/* The legacy hover glow would otherwise paint a second spectrum. */
+.lp-start-btn:has(.sail-pulse-start) > [data-uic-layer] { visibility: hidden; }
+.lp-reticle-wrap:has(.sail-pulse-start) .lp-reticle-corner { opacity: .39; }
+
+.landing-nav .landing-brand,
+.app-shell > .sidebar .sidebar-brand-row .brand {
+  position: relative;
+  isolation: isolate;
+}
+.landing-brand .sail-pulse-masthead {
+  z-index: -1;
+  inset: -6px -10px;
+  border-radius: 10px;
+  /* Fade with ScrollBrand's outgoing letters instead of boxing empty space. */
+  opacity: clamp(0, calc(.76 - var(--sb-p, 0) * 3.7), .76);
+}
+.landing-brand .sail-pulse-masthead:not(:empty) { filter: drop-shadow(0 -2px 3px rgb(166 190 255 / 36%)); }
+.landing-brand:is(:hover, :focus-visible) .sail-pulse-masthead {
+  opacity: clamp(0, calc(.92 - var(--sb-p, 0) * 3), .92);
+}
+.landing-brand:has(.scroll-brand[data-state="mark"]) .sail-pulse-masthead { display: none; }
+
+.app-shell:not(.sidebar-collapsed) > .sidebar.sidebar .sidebar-brand-row .brand {
+  flex: 0 1 auto;
+  margin-left: -4px;
+  padding-inline: 8px;
+  overflow: visible;
+}
+.sidebar-brand-row .sail-pulse-workspace { z-index: -1; opacity: .57; }
+.sidebar-brand-row .brand:is(:hover, :focus-visible) .sail-pulse-workspace { opacity: .82; }
+
+.iua-v2-composer-frame .sail-pulse-prompt {
+  inset: -1px;
+  opacity: .62;
+}
+.iua-v2-composer-frame:is(:hover, :focus-within) .sail-pulse-prompt { opacity: .79; }
+/* The white frame stays opaque. Its form sits above the edge and its menus stay unclipped. */
+.intelligent-agent .sail-pulse-prompt + .iua-composer.iua-composer-v2 { background: transparent; }

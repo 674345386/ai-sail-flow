@@ -29,4 +29,6 @@ tools: [analyze_reference, save_reference_analysis, save_video_production, gener
 
 ## 5. 质检与降级策略
 - 拆解与方案保存不等于授权付费生成；先产出完整提案与场景表，待路线选定或用户明确指令后再执行生图/生视频。
+- 同轮中某个关键帧步骤生成完成后，应直接交付已有结果，禁止在未获用户确认前自动 `branch-method` / 新建修正版草稿或二次重跑。
+- 若使用程序化脚本派生中间分镜格，只能用 `publish_experiment_file(purpose: "context")` 暂存素材；拼合 3×3 分镜板步骤必须调用 `build_video_storyboard(stepId, frameIds)`（≥2 张不同关键帧）完成真实产物绑定。
 - 若 V2V 区间编辑保留了不需要的原片残留元素，改用“重画关键帧 + I2V 重构”替代直接 V2V。

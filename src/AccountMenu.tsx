@@ -39,7 +39,7 @@ export default function AccountMenu({
   avatarUrl: string;
   bloub?: BloubAvatarConfig | null;
   animateTriggerAvatar?: boolean;
-  variant?: 'workspace' | 'landing';
+  variant?: 'workspace' | 'landing' | 'launchpad';
   theme?: 'dark' | 'light';
   busy?: boolean;
   shuffling?: boolean;
@@ -111,7 +111,7 @@ export default function AccountMenu({
       );
     }
     return (
-      <button type="button" className="account-chip" onClick={onOpenAuth} onMouseEnter={nudgeTrigger}>
+      <button type="button" className="account-chip" aria-label={signInLabel} title={variant === 'launchpad' ? signInLabel : undefined} onClick={onOpenAuth} onMouseEnter={nudgeTrigger}>
         <span className={bloub ? 'account-menu-trigger-avatar' : undefined}>
           {bloub ? (
             <BloubAvatar
@@ -124,6 +124,8 @@ export default function AccountMenu({
               ambient={animateTriggerAvatar ? 'subtle' : false}
               ambientPulse={triggerPulse}
             />
+          ) : variant === 'launchpad' ? (
+            <BloubAvatar size={24} color="bleu" expression="heureux" followPointer ambient="subtle" ambientPulse={triggerPulse} />
           ) : (
             <Mail size={14} aria-hidden="true" />
           )}
@@ -151,6 +153,7 @@ export default function AccountMenu({
         ref={triggerRef}
         type="button"
         className={triggerClass}
+        aria-label={variant === 'launchpad' ? profileName : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}

@@ -1,11 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, Folder, FolderOpen, LoaderCircle, MessageSquare, Pencil, Pin, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, Folder, FolderOpen, LoaderCircle, MessageSquare, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
 import { defaultProjectId, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { agentActivityTime, type AgentActivities, type AgentActivity } from '../shared/agent-activity';
+import { searchItems, searchTerms, SearchText, useSearchNavigation } from './workspace-search';
 
 const RECENT_LIMIT = 8;
-const MORE_LIST_LIMIT = 20;
 const pinsKey = (projectId: string) => `sop-creative-pins:${projectId}`;
 
 function readIds(key: string): string[] {
@@ -194,76 +194,122 @@ function CreativeRow({
 }
 
 function MorePopover({
-  creatives, pinnedIds, currentId, busy, onSelect, onTogglePin, onViewAll, onClose, anchorRef, agentActivities, unreadIds,
+  group, creatives, pinnedIds, currentId, busy, onSelect, onTogglePin, onViewAll, onSearch, onClose, anchorRef, agentActivities, unreadIds,
 }: {
-  creatives: ProjectSummary[]; pinnedIds: Set<string>; currentId: string; busy: boolean;
+  group: WorkspaceProject; creatives: ProjectSummary[]; pinnedIds: Set<string>; currentId: string; busy: boolean;
   onSelect: (id: string) => void; onTogglePin: (id: string) => void; onViewAll: () => void; onClose: () => void;
+  onSearch: (query: string) => void;
   anchorRef: RefObject<HTMLButtonElement | null>;
   agentActivities?: AgentActivities; unreadIds?: Set<string>;
 }) {
   const [query, setQuery] = useState('');
-  const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const terms = useMemo(() => searchTerms(query), [query]);
+  const filtered = useMemo(() => searchItems(creatives, terms), [creatives, terms]);
   const panelRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const listId = useId();
+  const choose = (index: number) => {
+    if (busy || !filtered[index]) return;
+    onClose();
+    onSelect(filtered[index].id);
+  };
+  const { inputRef, listRef, active, reset, onKeyDown, visibleCount, onScroll, onHover } = useSearchNavigation(filtered.length, choose);
+  const changeQuery = (value: string) => { setQuery(value); reset(); };
+  const searchAll = () => { onClose(); onSearch(query); };
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const anchor = anchorRef.current;
+    if (!panel || !anchor) return;
+    // Use the top layer to escape transformed/scrollable sidebar ancestors.
+    // Measure and focus before first paint, including when the trigger is near the bottom.
+    panel.showPopover();
     const place = () => {
-      const rect = anchorRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const width = Math.min(512, window.innerWidth - 24);
-      const left = Math.min(rect.right + 10, window.innerWidth - width - 12);
-      const top = Math.min(Math.max(12, rect.top), window.innerHeight - 80);
-      setCoords({ top, left: Math.max(12, left) });
+      const rect = anchor.getBoundingClientRect();
+      const edge = 12;
+      const left = Math.min(rect.right + 10, window.innerWidth - panel.offsetWidth - edge);
+      const top = Math.min(rect.top, window.innerHeight - panel.offsetHeight - edge);
+      panel.style.left = Math.max(edge, left) + 'px';
+      panel.style.top = Math.max(edge, top) + 'px';
     };
     place();
+    inputRef.current?.focus({ preventScroll: true });
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(anchor)) place();
+    };
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
-  }, [anchorRef]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = q ? creatives.filter(item => item.title.toLowerCase().includes(q)) : creatives;
-    return list.slice(0, MORE_LIST_LIMIT);
-  }, [creatives, query]);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', onScroll, true);
+      panel.hidePopover();
+    };
+  }, [anchorRef, inputRef]);
 
   useEffect(() => {
-    const onPointer = (event: MouseEvent) => {
+    const dismiss = (event: Event) => {
       const target = event.target as Node;
-      if (panelRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
-      onClose();
+      if (!panelRef.current?.contains(target) && !anchorRef.current?.contains(target)) onClose();
     };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onPointer); document.removeEventListener('keydown', onKey); };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
   }, [anchorRef, onClose]);
 
-  return <div className="sidebar-more-popover" ref={panelRef} role="dialog" aria-label="更多创作" style={{ top: coords.top, left: coords.left, maxHeight: `min(420px, calc(100dvh - ${coords.top + 12}px))` }}>
-    <div className="sidebar-more-toolbar">
-      <label className="sidebar-more-search">
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索创作…" aria-label="搜索创作" autoFocus />
-      </label>
-      <button type="button" className="sidebar-more-view-all" onClick={onViewAll}>查看全部</button>
+  return <div className="sidebar-more-popover" popover="manual" ref={panelRef} role="dialog" aria-label={group.title}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        anchorRef.current?.focus({ preventScroll: true });
+        onClose();
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+        searchAll();
+      }
+    }}>
+    <div className="sidebar-more-heading">
+      <FolderOpen size={15} aria-hidden="true" />
+      <strong data-no-i18n="" title={group.title}>{group.title}</strong>
+      <span role="status">{filtered.length} / {creatives.length}</span>
+      <button type="button" onClick={onClose} aria-label="关闭"><X size={15} /></button>
     </div>
-    <div className="sidebar-more-list">
-      {filtered.map(creative => {
+    <div className="sidebar-more-toolbar">
+      <div className="sidebar-more-search">
+        <Search size={15} aria-hidden="true" />
+        <input ref={inputRef} value={query} onChange={event => changeQuery(event.target.value)} onKeyDown={onKeyDown}
+          placeholder="搜索此工作空间的会话" aria-label="搜索此工作空间的会话" aria-controls={listId}
+          aria-activedescendant={active >= 0 ? listId + '-' + active : undefined} />
+        {query && <button type="button" onClick={() => changeQuery('')} aria-label="清除搜索"><X size={14} /></button>}
+      </div>
+    </div>
+    <div className="sidebar-more-list" ref={listRef} onScroll={onScroll} id={listId}>
+      {filtered.slice(0, visibleCount).map((creative, index) => {
         const pinned = pinnedIds.has(creative.id);
-        return <div key={creative.id} className={`sidebar-more-row${creative.id === currentId ? ' selected' : ''}`}>
-          <button type="button" className="sidebar-more-link" onClick={() => { onSelect(creative.id); onClose(); }} title={creative.title}>
+        return <div key={creative.id} onMouseMove={() => onHover(index)} className={`sidebar-more-row${index === active ? ' is-active' : ''}`}>
+          <button type="button" id={listId + '-' + index} className="sidebar-more-link" disabled={busy}
+            aria-current={creative.id === currentId ? 'page' : undefined} onClick={() => choose(index)} title={creative.title}>
+            <MessageSquare size={15} aria-hidden="true" />
             {unreadIds?.has(creative.id) && <UnreadDot />}
-            <span className="sidebar-more-avatar" aria-hidden="true">{creative.title.trim().charAt(0).toUpperCase()}</span><span className="sidebar-more-link-title">{creative.title}</span>
-            {agentActivities ? <CreativeActivityStatus creative={creative} activity={agentActivities[creative.id]} /> : <TaskBadge count={creative.inProgressCount || 0} showZero />}
+            <span className="sidebar-more-link-title" data-no-i18n=""><SearchText text={creative.title} terms={terms} /></span>
+            {creative.id === currentId && <small>当前</small>}
+            {agentActivities ? <CreativeActivityStatus creative={creative} activity={agentActivities[creative.id]} /> : <TaskBadge count={creative.inProgressCount || 0} />}
           </button>
-          <button
-            type="button"
-            className={`project-pin-action${pinned ? ' is-on' : ''} is-visible`}
+          <button type="button" className={`project-pin-action${pinned ? ' is-on' : ''} is-visible`}
             aria-label={pinned ? `取消固定：${creative.title}` : `固定到侧栏：${creative.title}`}
-            title={pinned ? '取消固定' : '固定到侧栏'}
-            aria-pressed={pinned}
-            disabled={busy}
-            onClick={() => onTogglePin(creative.id)}
-          ><Pin size={13} /></button>
+            title={pinned ? '取消固定' : '固定到侧栏'} aria-pressed={pinned} disabled={busy}
+            onClick={() => onTogglePin(creative.id)}><Pin size={13} /></button>
         </div>;
       })}
-      {!filtered.length && <p className="sidebar-more-empty">{query.trim() ? '没有匹配的创作' : '暂无创作'}</p>}
+      {!filtered.length && <p className="sidebar-more-empty">此工作空间中没有匹配的会话</p>}
+    </div>
+    <div className="sidebar-more-footer">
+      <button type="button" onClick={searchAll}><Search size={13} />搜索全部工作空间</button>
+      {!terms.phrase && <button type="button" onClick={onViewAll}>在侧栏展开全部</button>}
     </div>
   </div>;
 }
@@ -327,7 +373,7 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
   onDeleteProject: (group: WorkspaceProject) => void;
   onNewCreative: (parentId: string) => void; onSelect: (id: string) => void; onArchive: (id: string, archived: boolean) => void;
   collapsed?: boolean; onExpand?: () => void;
-  onSearch: () => void;
+  onSearch: (query?: string) => void;
   agentActivities?: AgentActivities; unreadIds?: Set<string>;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -372,7 +418,7 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
   const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
   if (collapsed) return <section className="sidebar-projects sidebar-workspaces sidebar-projects-compact" aria-label="工作空间与会话">
-    <SidebarTooltipButton className="sidebar-rail-button" placement="right" label="搜索工作空间与会话" shortcut={[modifier, 'K']} onClick={onSearch}><Search size={16} strokeWidth={1.5} aria-hidden="true" /></SidebarTooltipButton>
+    <SidebarTooltipButton className="sidebar-rail-button" placement="right" label="搜索工作空间与会话" shortcut={[modifier, 'K']} onClick={() => onSearch()}><Search size={16} strokeWidth={1.5} aria-hidden="true" /></SidebarTooltipButton>
     <SidebarTooltipButton className="sidebar-rail-button" placement="right" label="新建工作空间" disabled={busy} onClick={onNewProject}><Plus size={16} strokeWidth={1.65} aria-hidden="true" /></SidebarTooltipButton>
     <div className="sidebar-project-rail">{groups.filter(group => !showArchived || creatives.some(creative => creative.parentProjectId === group.id && creative.archivedAt)).map(group => {
       const current = group.id === currentParentId;
@@ -385,7 +431,7 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
   </section>;
 
   return <section className="sidebar-projects sidebar-workspaces" aria-label="工作空间与会话">
-    <div className="nav-section-label recent-label sidebar-workspaces-heading"><span>工作空间</span><div className="sidebar-workspaces-actions"><SidebarTooltipButton className="icon-btn" label="搜索" ariaLabel="搜索工作空间与会话" shortcut={[modifier, 'K']} onClick={onSearch}><Search size={14} strokeWidth={1.6} aria-hidden="true" /></SidebarTooltipButton><SidebarTooltipButton className="icon-btn" label="新建工作空间" onClick={onNewProject} disabled={busy}><Plus size={14} strokeWidth={1.7} aria-hidden="true" /></SidebarTooltipButton></div></div>
+    <div className="nav-section-label recent-label sidebar-workspaces-heading"><span>工作空间</span><div className="sidebar-workspaces-actions"><SidebarTooltipButton className="icon-btn" label="搜索" ariaLabel="搜索工作空间与会话" shortcut={[modifier, 'K']} onClick={() => onSearch()}><Search size={14} strokeWidth={1.6} aria-hidden="true" /></SidebarTooltipButton><SidebarTooltipButton className="icon-btn" label="新建工作空间" onClick={onNewProject} disabled={busy}><Plus size={14} strokeWidth={1.7} aria-hidden="true" /></SidebarTooltipButton></div></div>
     <div className="project-list project-tree">{groups.map(group => {
       const children = creatives.filter(creative => creative.parentProjectId === group.id && (showArchived ? Boolean(creative.archivedAt) : !creative.archivedAt)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '') || a.id.localeCompare(b.id));
       if (showArchived && !children.length) return null;
@@ -396,6 +442,13 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
       const pinnedSet = new Set(pinnedIds.filter(id => children.some(creative => creative.id === id)));
       const favorites = pinnedIds.map(id => children.find(creative => creative.id === id)).filter((item): item is ProjectSummary => !!item).slice(0, RECENT_LIMIT);
       const recent = children.filter(creative => !pinnedSet.has(creative.id)).slice(0, Math.max(0, RECENT_LIMIT - favorites.length));
+      // Keep a search hit visible even when it predates the compact list.
+      const selected = isCurrentProject && children.find(item => item.id === currentId);
+      if (selected && !favorites.includes(selected) && !recent.includes(selected)) {
+        if (recent.length) recent.pop();
+        if (pinnedSet.has(selected.id)) favorites.push(selected);
+        else recent.push(selected);
+      }
       const visibleIds = new Set([...favorites, ...recent].map(item => item.id));
       const showMore = useCompact && children.length > visibleIds.size;
 
@@ -464,6 +517,8 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
                 onClick={() => setMoreOpenFor(current => current === group.id ? null : group.id)}
               ><Ellipsis size={14} strokeWidth={1.6} aria-hidden="true" /><span>更多</span></button>
               {moreOpenFor === group.id && <MorePopover
+                group={group}
+                onSearch={onSearch}
                 creatives={children}
                 agentActivities={agentActivities}
                 unreadIds={unreadIds}

@@ -172,8 +172,17 @@ export function startMinimaxVideo(project: Project, body: unknown, extraImages: 
   const ids: { id: string; role: MinimaxAssetInput['role'] }[] = input.model === 'h3-video-frames'
     ? [...(input.firstFrameId ? [{ id: input.firstFrameId, role: 'first_frame' as const }] : []), ...(input.lastFrameId ? [{ id: input.lastFrameId, role: 'last_frame' as const }] : [])]
     : input.referenceIds.map(id => ({ id, role: 'reference_image' as const }));
-  const sources: ImageReference[] = [...project.assets.filter(asset => asset.kind === 'product'), ...extraImages,
-    ...(project.agentImages || []).filter(image => image.status === 'completed' && image.filename).map(image => ({ id: image.id, filename: image.filename! })), ...(project.storyboardGrids || [])];
+  const sources: ImageReference[] = [
+    ...extraImages,
+    ...project.assets.filter(asset => asset.kind === 'product'),
+    ...(project.agentImages || []).filter(image => image.status === 'completed' && image.filename).map(image => ({
+      id: image.id,
+      filename: image.filename!,
+      name: image.prompt ? image.prompt.trim().slice(0, 60) : '生成图片',
+    })),
+    ...(project.storyboardGrids || []).map(grid => ({ id: grid.id, filename: grid.filename, name: `连续分镜 · ${grid.start}–${grid.end} 秒` })),
+    ...(project.productionStoryboards || []).map(grid => ({ id: grid.id, filename: grid.filename, name: `制作故事板 · ${grid.start}–${grid.end} 秒` })),
+  ];
   const references: (NonNullable<GeneratedVideo['referenceMedia']>[number] & { mime: string; role: MinimaxAssetInput['role'] })[] = ids.map(({ id, role }) => {
     const source = sources.find(item => item.id === id);
     const filename = source?.filename;

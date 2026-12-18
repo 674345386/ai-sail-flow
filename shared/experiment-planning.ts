@@ -145,7 +145,9 @@ function selectProposalRoutes(graph: ExperimentGraph, proposal: ExperimentPropos
     plans.push(plan);
     let previousOutput: string | undefined;
     for (const [index, step] of route.steps.entries()) {
-      const inputs: string[] = previousOutput ? [previousOutput] : [];
+      // Independent text-to-image keyframe steps (0 explicit references) must not silently inherit the previous sibling keyframe's output as an upstream image node.
+      const isIndependentImageStep = step.tool === 'generate_image' && step.referenceIds.length === 0;
+      const inputs: string[] = previousOutput && !isIndependentImageStep ? [previousOutput] : [];
       for (const sourceId of step.referenceIds) {
         let asset = nodes.find(node => node.kind === 'asset' && node.sourceId === sourceId && node.status === 'completed');
         if (!asset) {
@@ -154,7 +156,7 @@ function selectProposalRoutes(graph: ExperimentGraph, proposal: ExperimentPropos
         }
         if (!inputs.includes(asset.id)) inputs.push(asset.id);
       }
-      if (index === 0 && inputs.length === 0) {
+      if ((index === 0 || isIndependentImageStep) && inputs.length === 0) {
         const briefSourceId = `proposal-brief:${proposal.id}`;
         let briefAsset = nodes.find(node => node.kind === 'asset' && node.sourceId === briefSourceId && node.status === 'completed');
         if (!briefAsset) {

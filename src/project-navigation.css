@@ -9,50 +9,53 @@
   --sb-active: color-mix(in srgb, var(--sb-ink) 9%, transparent);
   --sb-active-ring: transparent;
   --sb-divider: color-mix(in srgb, var(--sb-ink) 8%, transparent);
-  --sidebar-utility-size: 12.5px;
+  --sidebar-utility-size: 13px;
 }
 
-/* Light-neutral airy rail palette (matches Screenshot 2 blue-boxed style when not using custom surface/background) */
-.app-shell[data-agent-theme="studio-white"] > .sidebar.sidebar[data-custom-surface="off"]:not([data-region-background="on"]),
+/* Neutral rail for the light themes. Custom surfaces retain their own palette. */
 .app-shell > .sidebar.sidebar[data-theme="studio-white"][data-custom-surface="off"]:not([data-region-background="on"]),
 .app-shell > .sidebar.sidebar[data-theme="light"][data-custom-surface="off"]:not([data-region-background="on"]),
 .app-shell > .sidebar.sidebar[data-theme="compact"][data-custom-surface="off"]:not([data-region-background="on"]) {
-  background: #f3f3f4;
-  border-right-color: #e5e6ea;
-  color: #1c1d21;
-  --iui-canvas: #f3f3f4;
-  --iui-surface: #ececef;
+  background: #fafafa;
+  border-right-color: #eaeaea;
+  color: #171717;
+  --iui-canvas: #fafafa;
+  --iui-surface: #f3f3f3;
   --iui-border: rgba(0, 0, 0, 0.07);
   --iui-border-strong: rgba(0, 0, 0, 0.1);
-  --sb-ink: #1c1d21;
-  --sb-ink-nav: #2d3038;
-  --sb-ink-muted: #727681;
-  --sb-ink-faint: #989ca6;
-  --sb-hover: rgba(0, 0, 0, 0.045);
-  --sb-active: rgba(0, 0, 0, 0.078);
+  --sb-ink: #171717;
+  --sb-ink-nav: #696969;
+  --sb-ink-muted: #727272;
+  --sb-ink-faint: #949494;
+  --sb-hover: rgba(0, 0, 0, 0.035);
+  --sb-active: rgba(0, 0, 0, 0.045);
   --sb-active-ring: transparent;
   --sb-divider: rgba(0, 0, 0, 0.07);
 }
 
-/* Expanded shell geometry */
+/* Keep both edges aligned as the workspace narrows. */
+.app-shell {
+  --workspace-rail-width: clamp(220px, 15vw, 256px);
+  --workspace-rail-inset: clamp(8px, 1vw - 6px, 12px);
+}
 .app-shell:not(.sidebar-collapsed) > .sidebar.sidebar {
-  width: 220px;
-  padding: 12px 8px 10px;
+  width: var(--workspace-rail-width);
+  padding: 10px var(--workspace-rail-inset) 12px;
 }
 
 @media (min-width: 781px) {
   .app-shell:not(.sidebar-collapsed) > .main-shell {
-    margin-left: 220px;
+    margin-left: var(--workspace-rail-width);
   }
 }
 
-/* 1. Brand header row (Google AI Studio open monochrome style) */
+/* Brand header */
 .app-shell:not(.sidebar-collapsed) > .sidebar .sidebar-brand-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 2px 2px 14px;
+  padding: 0 4px 12px;
 }
 
 .app-shell > .sidebar.sidebar .sidebar-brand-row .brand {
@@ -98,8 +101,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-family: var(--sail-font-ui);
+  font-size: clamp(14px, 1vw, 16px);
+  font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
@@ -125,29 +129,29 @@
   justify-content: flex-start;
   order: 0;
   flex-shrink: 0;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   min-height: 32px;
   height: 32px;
-  margin: 0 0 2px;
+  margin: 0 0 8px;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
-  color: var(--sb-ink);
+  color: var(--sb-ink-nav);
   font: inherit;
-  font-size: 13px;
-  font-weight: 450;
-  line-height: 18px;
-  letter-spacing: -0.005em;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
 
 .app-shell > .sidebar.sidebar > .sidebar-new-session > svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: none;
   opacity: 0.78;
 }
@@ -175,13 +179,18 @@
   cursor: not-allowed;
 }
 
-/* 3. Primary navigation group */
+.app-shell:has(.iua-workspace.is-launchpad) > .sidebar.sidebar > .sidebar-new-session {
+  color: var(--sb-ink);
+  background: var(--sb-active);
+}
+
+/* Primary navigation group */
 .app-shell > .sidebar.sidebar .sidebar-primary-nav {
   order: 0;
   display: flex;
   flex-direction: column;
   flex: none;
-  gap: 2px;
+  gap: 4px;
   margin: 0;
 }
 
@@ -189,29 +198,29 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  min-height: 31px;
-  height: 31px;
+  min-height: 32px;
+  height: 32px;
   margin: 0;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--sb-ink-nav);
-  font-size: 13px;
-  font-weight: 450;
-  line-height: 18px;
-  letter-spacing: -0.005em;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
   text-decoration: none;
   transition: background 120ms ease, color 120ms ease;
 }
 
 .app-shell > .sidebar.sidebar .sidebar-primary-nav > .nav-item > svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: none;
-  opacity: 0.66;
+  opacity: 0.9;
   transition: opacity 120ms ease;
 }
 
@@ -238,7 +247,7 @@
 
 /* 4. Workspaces tree section */
 .app-shell > .sidebar.sidebar .sidebar-workspaces {
-  --workspace-nav-label-size: 13px;
+  --workspace-nav-label-size: 14px;
   order: 1;
   display: flex;
   flex-direction: column;
@@ -262,9 +271,9 @@
   margin: 0 0 4px;
   padding: 0 4px 0 8px;
   color: var(--sb-ink-muted);
-  font-size: 11px;
-  font-weight: 550;
-  letter-spacing: 0.03em;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 .sidebar-workspaces-actions {
@@ -335,14 +344,14 @@
 }
 
 .app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-folder {
-  gap: 9px;
+  gap: 8px;
   min-height: 30px;
   height: 30px;
   padding: 0 8px;
   color: var(--sb-ink-nav);
   font-size: var(--workspace-nav-label-size);
-  font-weight: 450;
-  line-height: 18px;
+  font-weight: 500;
+  line-height: 20px;
 }
 
 .app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading:hover .project-tree-folder,
@@ -351,7 +360,7 @@
 }
 
 .app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-heading.current .project-tree-folder {
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .app-shell > .sidebar .sidebar-workspaces .project-tree-folder > span:not(.project-tree-indicator) {
@@ -423,7 +432,7 @@
   border-radius: 5px;
   background: transparent;
   color: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .workspace-project-menu > button:hover:not(:disabled),
@@ -456,7 +465,7 @@
   padding: 5px 9px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 7px;
-  background: #1c1d21;
+  background: #171717;
   color: #f4f4f6;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24), 0 1px 2px rgba(0, 0, 0, 0.12);
   font: 500 11.5px/16px var(--sail-font-ui, system-ui, sans-serif);
@@ -515,7 +524,7 @@
 
 .app-shell > .sidebar.sidebar .sidebar-workspaces .project-tree-children .project-row {
   min-width: 0;
-  min-height: 29px;
+  min-height: 30px;
   max-width: 100%;
   padding-right: 0;
   border-radius: 8px;
@@ -533,13 +542,13 @@
 }
 
 .app-shell > .sidebar.sidebar .sidebar-workspaces .project-row .project-link {
-  min-height: 29px;
+  min-height: 30px;
   padding: 4px 6px;
   gap: 5px;
-  color: var(--sb-ink-nav);
-  font-size: 12.5px;
+  color: color-mix(in srgb, var(--sb-ink-nav) 80%, var(--sb-ink));
+  font-size: 13px;
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 20px;
   background: transparent;
 }
 
@@ -710,7 +719,7 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-height: 30px;
   height: 30px;
   margin-top: 6px;
@@ -718,14 +727,14 @@
   border-radius: 7px;
   color: var(--sb-ink-muted);
   font-size: var(--sidebar-utility-size);
-  font-weight: 450;
-  line-height: 18px;
+  font-weight: 500;
+  line-height: 20px;
   transition: background 120ms ease, color 120ms ease;
 }
 
 .app-shell > .sidebar.sidebar .sidebar-workspaces .archive-list-toggle > svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: none;
   opacity: 0.68;
   transition: opacity 120ms ease;
@@ -786,7 +795,7 @@
   display: flex;
   align-items: center;
   flex: none;
-  gap: 9px;
+  gap: 8px;
   min-height: 30px;
   height: 30px;
   margin: 6px 0 0;
@@ -796,8 +805,8 @@
   background: transparent;
   color: var(--sb-ink-muted);
   font-size: var(--sidebar-utility-size);
-  font-weight: 450;
-  line-height: 18px;
+  font-weight: 500;
+  line-height: 20px;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
@@ -830,7 +839,7 @@
   align-items: center;
   flex: 1 1 auto;
   min-width: 0;
-  gap: 9px;
+  gap: 8px;
   min-height: 32px;
   height: 32px;
   margin: 0;
@@ -840,16 +849,16 @@
   background: transparent;
   color: var(--sb-ink-nav);
   font: inherit;
-  font-size: 13px;
-  font-weight: 450;
-  line-height: 18px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
 
 .app-shell > .sidebar.sidebar .sidebar-settings-btn > svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: none;
   opacity: 0.7;
   transition: opacity 120ms ease, transform 160ms ease;
@@ -903,7 +912,7 @@
 @media (min-width: 781px) {
   .app-shell.sidebar-collapsed > .sidebar.sidebar {
     width: 56px;
-    padding: 12px 8px 10px;
+    padding: 10px var(--workspace-rail-inset) 12px;
   }
 
   .app-shell.sidebar-collapsed > .main-shell {
@@ -1217,7 +1226,7 @@
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.72);
   color: rgba(15, 23, 42, 0.72);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -1237,14 +1246,14 @@
   padding: 0;
   border: 1px solid transparent;
   border-radius: 6px;
-  background: rgba(47, 111, 214, 0.09);
-  color: #2f6fd6;
+  background: var(--sb-active);
+  color: var(--sb-ink);
 }
 
 .sidebar-pin-btn.is-pinned:hover {
-  background: rgba(47, 111, 214, 0.16);
+  background: var(--sb-divider);
   border-color: transparent;
-  color: #1d5bc2;
+  color: var(--sb-ink);
 }
 
 .app-shell.workflow-dark .sidebar-pin-btn {

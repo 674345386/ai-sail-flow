@@ -47,9 +47,13 @@ export async function publishExperimentFile(graph: ExperimentGraph | undefined, 
   try {
     await fs.copyFile(absolute, destination);
     if (mediaType === 'video') await inspectMedia(filename, 'video');
+    const purpose = input.purpose || (mediaType === 'video' ? 'output' : 'context');
     const file: ExperimentFile = { id: `local-${randomUUID()}`, title: input.title || path.basename(absolute), url: `/media/${filename}`, mediaType, status: 'completed', filename, size: stat.size,
-      createdAt: new Date().toISOString(), storage: 'local', purpose: input.purpose || (mediaType === 'video' ? 'output' : 'context'), sourceId: input.sourceId, sourceTime: input.sourceTime };
-    const next = bindExperimentSource({ ...current, files: [...(current.files || []), file] }, project, { stepId: step.id, sourceId: file.id, runId: input.runId, title: input.title });
+      createdAt: new Date().toISOString(), storage: 'local', purpose, sourceId: input.sourceId, sourceTime: input.sourceTime };
+    // Context files (intermediate extracted frames, derived storyboard cells, debug screenshots) are saved as reference assets without binding/completing the step's deliverable output.
+    const next = purpose === 'context'
+      ? { ...current, files: [...(current.files || []), file], revision: current.revision + 1, updatedAt: new Date().toISOString() }
+      : bindExperimentSource({ ...current, files: [...(current.files || []), file] }, project, { stepId: step.id, sourceId: file.id, runId: input.runId, title: input.title });
     return { graph: next, file };
   } catch (error) { await fs.unlink(destination).catch(() => {}); throw error; }
 }

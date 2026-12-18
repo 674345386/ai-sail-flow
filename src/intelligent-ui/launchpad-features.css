@@ -1,0 +1,223 @@
+/* The header occupies the first 50px of the existing space above the prompt. */
+.intelligent-agent .iua-workspace.is-launchpad .iua-conversation:has(> .iua-launchpad-header) {
+  padding-top: 0;
+}
+.iua-launchpad-header {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 50px;
+  margin: 0 calc(-1 * var(--launchpad-gutter)) calc(var(--launchpad-top) - 50px);
+  padding: 0 16px 0 10px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+  background: var(--launchpad-base);
+  color: var(--iua-text);
+}
+.iua-launchpad-header .sidebar-collapse-toggle {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--iua-muted);
+}
+.iua-launchpad-header .sidebar-collapse-toggle svg { width: 18px; height: 18px; stroke-width: 1.85; }
+.iua-launchpad-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.intelligent-agent .iua-launchpad-tools > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: 500 13px/18px var(--sail-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.intelligent-agent .iua-launchpad-tools > .iua-launchpad-tasks { padding: 0; }
+.iua-launchpad-gallery svg { display: none; }
+.iua-launchpad-header .sidebar-collapse-toggle:hover,
+.intelligent-agent .iua-launchpad-tools > button:is(:hover, [aria-expanded="true"]),
+.iua-launchpad-tools:has(:popover-open) > button[popovertarget] {
+  color: var(--iua-text);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.iua-launchpad-account { display: flex; }
+.app-shell .iua-launchpad-account .account-chip {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  padding: 0;
+  border: 2px solid color-mix(in srgb, currentColor 17%, transparent);
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.iua-launchpad-account .account-chip:is(:hover, .is-open) { border-color: var(--iua-muted); }
+.iua-launchpad-account .account-chip > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+}
+.iua-launchpad-account .account-chip > :is(.account-chip-label, .account-menu-caret, .account-menu-trigger-name) { display: none; }
+.iua-launchpad-news {
+  position: fixed;
+  inset: 56px 16px auto auto;
+  width: min(326px, 100vw - 32px);
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--iua-line);
+  border-radius: 14px;
+  background: var(--launchpad-base);
+  color: var(--iua-text);
+  box-shadow: 0 6px 26px rgb(0 0 0 / 10%);
+  font: 14px/20px var(--sail-font-ui);
+}
+.iua-launchpad-news strong { font-weight: 600; }
+.iua-launchpad-news p { margin: 6px 0 16px; color: var(--iua-muted); font-size: 13px; }
+.intelligent-agent .iua-launchpad-news button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.iua-launchpad-news button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.iua-launchpad-highlights {
+  position: relative;
+  flex: none;
+  width: min(var(--iua-content-width), 100%);
+  margin-top: 38px;
+  font: 14px/20px var(--sail-font-ui);
+  color: var(--iua-text);
+  --launchpad-art: url('/assets/brand/launchpad-tide.svg') center / cover no-repeat #134362;
+}
+.iua-launchpad-article {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 7px 22px 7px 8px;
+  color: inherit;
+  background: color-mix(in srgb, var(--launchpad-base) 78%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 11%, transparent);
+  border-radius: 16px;
+  text-decoration: none;
+  transition: border-color .15s, background .15s;
+}
+.iua-launchpad-article:hover {
+  border-color: color-mix(in srgb, currentColor 20%, transparent);
+  background: color-mix(in srgb, var(--launchpad-base) 96%, currentColor);
+}
+.iua-launchpad-cover {
+  display: block;
+  flex: none;
+  width: 68px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.iua-launchpad-article-copy { min-width: 0; }
+.iua-launchpad-article-copy strong { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.iua-launchpad-article-copy strong span {
+  padding: 0 9px;
+  border-radius: 10px;
+  background: #f2e8ff;
+  color: #63269c;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.iua-launchpad-article-copy small { display: block; margin-top: 1px; font-size: 12px; line-height: 17px; color: var(--iua-muted); }
+.iua-launchpad-read { margin-left: auto; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.iua-launchpad-article > svg { flex: none; margin-left: -8px; opacity: .7; }
+.iua-launchpad-film {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 191px;
+  margin-top: 32px;
+  padding: 28px 40px;
+  border-radius: 24px;
+  background: var(--launchpad-art);
+  color: #fff;
+  text-align: center;
+}
+.iua-launchpad-film h2 {
+  margin: 0;
+  font: 500 24px/32px var(--sail-font-ui);
+  letter-spacing: -.025em;
+  color: inherit;
+  text-wrap: balance;
+}
+.iua-launchpad-film h2:lang(zh) { letter-spacing: normal; }
+.iua-launchpad-film p { margin: 6px 0 0; font-size: 14px; line-height: 20px; text-wrap: balance; }
+.iua-launchpad-film-actions { display: flex; align-items: center; gap: 4px; margin-top: 24px; }
+.intelligent-agent .iua-launchpad-film button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-weight: 500;
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.intelligent-agent .iua-launchpad-film button:hover { background: rgb(255 255 255 / 13%); }
+.intelligent-agent .iua-launchpad-film-actions button:first-child { background: white; color: #141414; }
+.intelligent-agent .iua-launchpad-film-actions button:first-child:hover { background: #edf5f9; }
+.intelligent-agent .iua-launchpad-film .iua-launchpad-dismiss { position: absolute; top: 22px; right: 22px; width: 32px; padding: 0; }
+
+@media (max-width: 780px) {
+  .app-shell:has(.iua-launchpad-header) .mobile-menu-fab { top: 8px; border: 0; background: transparent; box-shadow: none; }
+  .iua-launchpad-header { padding-right: 10px; margin-bottom: clamp(44px, 11dvh, 108px); }
+  .iua-launchpad-tools { gap: 6px; }
+}
+@container agent-workspace (max-width: 600px) {
+  .intelligent-agent .iua-launchpad-tools > button { padding: 0; }
+  .iua-launchpad-tools > button span, .iua-launchpad-read { display: none; }
+  .iua-launchpad-gallery svg { display: block; }
+  .iua-launchpad-article > svg { margin-left: auto; }
+  .iua-launchpad-cover { width: 44px; }
+  .iua-launchpad-article { padding-right: 12px; gap: 10px; }
+  .iua-launchpad-article-copy strong { font-size: 13px; }
+  .iua-launchpad-article-copy strong span { display: none; }
+  .iua-launchpad-highlights { margin-top: 28px; }
+  .iua-launchpad-film { padding: 38px 12px 28px; margin-top: 20px; }
+  .iua-launchpad-film h2 { padding: 0 14px; font-size: 20px; line-height: 26px; }
+  .iua-launchpad-film p { font-size: 13px; padding: 0 10px; }
+  .intelligent-agent .iua-launchpad-film button { font-size: 13px; padding: 0 8px; }
+  .intelligent-agent .iua-launchpad-film .iua-launchpad-dismiss { top: 5px; right: 5px; }
+  .iua-launchpad-film-actions { flex-wrap: wrap; justify-content: center; }
+}

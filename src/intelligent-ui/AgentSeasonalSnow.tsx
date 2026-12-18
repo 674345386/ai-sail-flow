@@ -4,8 +4,8 @@ const SEASONAL_SNOW_KEY = 'sail-agent-seasonal-snow';
 const SEASONAL_SNOW_EVENT = 'sail-seasonal-snow-change';
 
 function readSeasonalSnow(): boolean {
-  try { return localStorage.getItem(SEASONAL_SNOW_KEY) !== 'false'; }
-  catch { return true; }
+  try { return localStorage.getItem(SEASONAL_SNOW_KEY) === 'true'; }
+  catch { return false; }
 }
 
 export function useSeasonalSnow(): [boolean, (next: boolean) => void] {

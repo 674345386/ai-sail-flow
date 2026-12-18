@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronRight, Info } from 'lucide-react';
+import { Check, ChevronRight, Info, Workflow } from 'lucide-react';
 import { effortsForAgentModel } from '../../shared/agent-models';
 import { ProviderModelIcon } from './AgentComposerIcons';
 
@@ -95,6 +95,19 @@ const EFFORT_LABELS: Record<string, { label: string; desc: string }> = {
 export function formatEffortLabel(effort: string): string {
   const key = effort.toLowerCase();
   return EFFORT_LABELS[key]?.label || (effort ? effort.charAt(0).toUpperCase() + effort.slice(1) : 'High');
+}
+
+export function ModelTriggerLabel({ orchestrator, model, label, effort }: {
+  orchestrator: boolean; model: string; label: string; effort: string;
+}) {
+  return <>
+    {orchestrator ? <>
+      <Workflow size={15} strokeWidth={1.7} aria-hidden="true" />
+      <span className="iua-v2-model-mode">Orchestrator</span>
+    </> : <ProviderModelIcon modelId={model} size={15} />}
+    <span className="iua-v2-model-trigger-primary">{label}</span>
+    <span className="iua-v2-model-trigger-secondary">{formatEffortLabel(effort)}</span>
+  </>;
 }
 
 function inferProvider(modelId: string, provider?: string): CuratedModelEntry['provider'] {
@@ -223,11 +236,15 @@ export function AgentModelMenu({
     if (!open || !anchorEl) return;
     const updatePosition = () => {
       const rect = anchorEl.getBoundingClientRect();
-      const menuWidth = 312;
+      const menuWidth = popoverRef.current?.offsetWidth || 312;
       const submenuWidth = 268;
       const tier3Width = 184;
       const left = Math.max(12, Math.min(rect.left - 8, window.innerWidth - menuWidth - 12));
-      const bottom = Math.max(12, window.innerHeight - rect.top + 12);
+      const menuHeight = popoverRef.current?.offsetHeight ?? 0;
+      const above = window.innerHeight - rect.top + 8;
+      const below = window.innerHeight - rect.bottom - 8 - menuHeight;
+      const bottom = Math.max(12, Math.min(window.innerHeight - menuHeight - 12,
+        rect.top < menuHeight + 20 && below >= 12 ? below : above));
       const flipLeft = left + menuWidth + submenuWidth + 16 > window.innerWidth;
       const flipTier3Left = flipLeft || left + menuWidth + submenuWidth + tier3Width + 24 > window.innerWidth;
       setCoords({ left, bottom, flipLeft, flipTier3Left });
@@ -330,7 +347,7 @@ export function AgentModelMenu({
                 type="button"
                 role="menuitem"
                 disabled={modelSaving}
-                className={`iua-v2-model-row${isHovered ? ' is-hovered' : ''}${isCurrent ? ' is-selected' : ''}`}
+                className={`iua-v2-model-row${isOrch ? ' is-orchestrator' : ''}${isHovered ? ' is-hovered' : ''}${isCurrent ? ' is-selected' : ''}`}
                 onMouseEnter={e => handleRowHover(row.id, e.currentTarget)}
                 onFocus={e => handleRowHover(row.id, e.currentTarget)}
                 onClick={() => {
@@ -344,7 +361,7 @@ export function AgentModelMenu({
                 }}
               >
                 <span className="iua-v2-model-icon-slot" aria-hidden="true">
-                  {!isOrch && <ProviderModelIcon modelId={row.id} provider={row.provider} size={16} />}
+                  {isOrch ? <Workflow size={16} strokeWidth={1.7} /> : <ProviderModelIcon modelId={row.id} provider={row.provider} size={16} />}
                 </span>
                 <span className="iua-v2-model-label-group">
                   <span className="iua-v2-model-name">{row.label}</span>

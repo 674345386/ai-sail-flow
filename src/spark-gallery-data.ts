@@ -26,6 +26,7 @@ export interface SparkItem {
   avatarInitial: string;
   title: string;
   src: string;
+  fullSrc?: string;
   poster?: string;
   duration?: string;
   aspect: 'portrait' | 'square' | 'landscape' | 'video16x9';
@@ -218,6 +219,7 @@ export const SPARK_ITEMS: SparkItem[] = [
     avatarInitial: 'M',
     title: 'Stagger spectrum',
     src: '/assets/landing/video-examples/motion-graphics-preview.mp4',
+    fullSrc: '/assets/landing/video-examples/motion-graphics.mp4',
     poster: '/assets/spark/vid-motion-graphics.webp',
     duration: '1:13',
     aspect: 'video16x9',
@@ -379,6 +381,7 @@ export const SPARK_ITEMS: SparkItem[] = [
     avatarInitial: 'C',
     title: 'Orbital launch film',
     src: '/assets/landing/video-examples/commercial-en-v4-preview.mp4',
+    fullSrc: '/assets/landing/video-examples/commercial-en-v4.mp4',
     poster: '/assets/spark/vid-commercial-en-v4.webp',
     duration: '1:43',
     aspect: 'video16x9',
@@ -486,6 +489,7 @@ export const SPARK_ITEMS: SparkItem[] = [
     avatarInitial: 'A',
     title: 'Pantone lookbook',
     src: '/assets/landing/video-examples/fashion-ad-preview.mp4',
+    fullSrc: '/assets/landing/video-examples/fashion-ad.mp4',
     poster: '/assets/spark/vid-fashion-ad.webp',
     duration: '0:10',
     aspect: 'video16x9',
@@ -541,6 +545,7 @@ export const SPARK_ITEMS: SparkItem[] = [
     avatarInitial: 'T',
     title: 'Alpine monochrome bloom',
     src: '/assets/landing/video-examples/scenic-aerial-bloom-preview.mp4',
+    fullSrc: '/assets/landing/video-examples/scenic-aerial-bloom.mp4',
     poster: '/assets/spark/vid-scenic-aerial-bloom.webp',
     duration: '1:13',
     aspect: 'video16x9',
@@ -596,6 +601,7 @@ export const SPARK_ITEMS: SparkItem[] = [
     avatarInitial: 'R',
     title: 'Cabana daylight',
     src: '/assets/landing/video-examples/travel-vlog-preview.mp4',
+    fullSrc: '/assets/landing/video-examples/travel-vlog.mp4',
     poster: '/assets/spark/vid-travel-vlog.webp',
     duration: '0:10',
     aspect: 'video16x9',

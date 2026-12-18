@@ -93,6 +93,7 @@ export function AgentChatDeliverables({
   const stagePool = [...visiblePrimary, ...visibleMilestones];
   const fallbackItem = stagePool[0] || visibleSupporting[0];
   const [activeId, setActiveId] = useState<string>(fallbackItem?.id || '');
+  const [gridMode, setGridMode] = useState(false);
   const [lightboxItem, setLightboxItem] = useState<AgentDeliverable | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -101,6 +102,10 @@ export function AgentChatDeliverables({
       setActiveId(fallbackItem.id);
     }
   }, [activeId, fallbackItem?.id, stagePool.length]);
+
+  useEffect(() => {
+    if (stagePool.length < 3 && gridMode) setGridMode(false);
+  }, [stagePool.length, gridMode]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -113,9 +118,13 @@ export function AgentChatDeliverables({
   }, [lightboxItem]);
 
   if (!stagePool.length && !visibleSupporting.length) return null;
-  const active = stagePool.find(item => item.id === activeId) || fallbackItem;
-  const showParallel = group.layout === 'parallel' && visiblePrimary.length > 1;
-  const showStrip = !showParallel && stagePool.length > 1;
+  const activeIndex = Math.max(0, stagePool.findIndex(item => item.id === activeId));
+  const active = stagePool[activeIndex] || fallbackItem;
+  const stageImageCount = stagePool.filter(item => item.kind === 'image').length;
+  const useVerticalGallery = stageImageCount >= 3;
+  const allStageImages = stagePool.every(item => item.kind === 'image');
+  const showParallel = !useVerticalGallery && group.layout === 'parallel' && visiblePrimary.length > 1;
+  const showStrip = !useVerticalGallery && !showParallel && stagePool.length > 1;
 
   const proposal = findMatchingProposal(group, experiment, isLatestDeliverable);
   const selectedRoutes = proposal ? proposal.routes.filter(route => proposal.selectedRouteIds.includes(route.id)) : [];
@@ -124,66 +133,164 @@ export function AgentChatDeliverables({
     : [];
   const showAlternatives = !!proposal && alternativeRoutes.length > 0 && !!onRunAlternativeRoute && (isLatestDeliverable || proposal.id === experiment?.activeProposalId);
 
-  return <section className={`iua-deliverables iua-deliverables-${group.layout}`} aria-label="本轮创作产物">
-    {!showParallel && active && <div className="iua-deliv-inline-bar">
-      <button type="button" className="iua-deliv-inline-link" onClick={() => onOpenArtifact(active.artifactId)} title="在右侧打开详情">
-        <ExternalLink size={13} aria-hidden="true" />
-        <span>右侧详情</span>
-      </button>
-      <span className="iua-deliv-inline-sep" aria-hidden="true">·</span>
-      <span className="iua-deliv-inline-meta" title={active.title}>
-        {active.title}{active.meta ? ` · ${active.meta}` : ''}
-      </span>
-    </div>}
-
-    {showParallel ? (
-      <>
-        <div className="iua-deliv-inline-bar">
-          <span className="iua-deliv-inline-meta">共 {visiblePrimary.length} 条平行方案产物</span>
+  return <section className={`iua-deliverables iua-deliverables-${group.layout}${useVerticalGallery ? ' is-vertical-gallery' : ''}`} aria-label="本轮创作产物">
+    {useVerticalGallery && active ? (
+      <div className="iua-deliv-gallery">
+        <div className="iua-deliv-inline-bar iua-deliv-gallery-bar">
+          {gridMode ? (
+            <>
+              <span className="iua-deliv-inline-meta">全部 {stagePool.length} {allStageImages ? '张产物图' : '项产物'} · 点击切回主图</span>
+              <button type="button" className="iua-deliv-gallery-back" onClick={() => setGridMode(false)}>
+                返回主图
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="iua-deliv-inline-link" onClick={() => onOpenArtifact(active.artifactId)} title="在右侧打开详情">
+                <ExternalLink size={13} aria-hidden="true" />
+                <span>右侧详情</span>
+              </button>
+              <span className="iua-deliv-inline-sep" aria-hidden="true">·</span>
+              <span className="iua-deliv-inline-meta" title={active.title}>
+                {active.title}{active.meta ? ` · ${active.meta}` : ''}
+              </span>
+              <span className="iua-deliv-gallery-counter">{activeIndex + 1} / {stagePool.length}</span>
+            </>
+          )}
         </div>
-        <div className="iua-deliv-parallel" data-count={visiblePrimary.length}>
-          {visiblePrimary.map(item => (
-            <figure className="iua-deliv-parallel-card" key={item.id}>
-              <div className={`iua-deliv-stage is-${item.kind}`}>
-                <DeliverableMedia item={item} onExpand={item.url ? () => setLightboxItem(item) : undefined} />
-              </div>
-              <figcaption>
-                <button type="button" className="iua-deliv-inline-link" onClick={() => onOpenArtifact(item.artifactId)} title="在右侧打开详情">
-                  <ExternalLink size={12} aria-hidden="true" />
-                  <span>右侧详情</span>
+
+        {gridMode ? (
+          <div className="iua-deliv-gallery-grid" role="list" aria-label="全部产物总览">
+            {stagePool.map((item, idx) => {
+              const isActive = item.id === active.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="listitem"
+                  className={`iua-deliv-gallery-grid-tile${isActive ? ' is-active' : ''}`}
+                  title={item.title}
+                  onClick={() => { setActiveId(item.id); setGridMode(false); }}
+                >
+                  {item.thumbnail ? (
+                    <img src={item.thumbnail} alt={item.title} loading="lazy" />
+                  ) : (
+                    <span className="iua-deliv-gallery-thumb-fallback"><AgentArtifactIcon kind={item.kind} size={18} /></span>
+                  )}
+                  {item.kind === 'video' && <span className="iua-deliv-play-dot" aria-hidden="true"><Play size={10} fill="currentColor" /></span>}
+                  <span className="iua-deliv-gallery-grid-caption">
+                    {String(idx + 1).padStart(2, '0')} · {item.title}
+                  </span>
                 </button>
-                <span className="iua-deliv-inline-sep" aria-hidden="true">·</span>
-                <span className="iua-deliv-inline-meta" title={item.title}>{item.title}</span>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-      </>
-    ) : active && (
-      <div className={`iua-deliv-stage is-${active.kind}`}>
-        <DeliverableMedia item={active} onExpand={active.url ? () => setLightboxItem(active) : undefined} />
+              );
+            })}
+          </div>
+        ) : (
+          <div className="iua-deliv-gallery-body">
+            <div className={`iua-deliv-stage iua-deliv-gallery-stage is-${active.kind}`}>
+              <DeliverableMedia item={active} onExpand={active.url ? () => setLightboxItem(active) : undefined} />
+            </div>
+            <div className="iua-deliv-gallery-rail-col">
+              <div className="iua-deliv-gallery-rail" role="listbox" aria-label="产物缩略图列表">
+                {stagePool.map((item, idx) => {
+                  const isActive = item.id === active.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      className={`iua-deliv-gallery-thumb${isActive ? ' is-active' : ''}`}
+                      title={item.title}
+                      onClick={() => setActiveId(item.id)}
+                    >
+                      {item.thumbnail ? (
+                        <img src={item.thumbnail} alt={item.title} loading="lazy" />
+                      ) : (
+                        <span className="iua-deliv-gallery-thumb-fallback"><AgentArtifactIcon kind={item.kind} size={16} /></span>
+                      )}
+                      {item.kind === 'video' && <span className="iua-deliv-gallery-play-badge" aria-hidden="true"><Play size={9} fill="currentColor" /></span>}
+                      <span className="iua-deliv-gallery-idx">{String(idx + 1).padStart(2, '0')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="iua-deliv-gallery-all-tile"
+                title={`展开查看全部 ${stagePool.length} ${allStageImages ? '张图片' : '项产物'}`}
+                onClick={() => setGridMode(true)}
+              >
+                <strong>{stagePool.length}{allStageImages ? '张' : '项'}</strong>
+                <span>全览</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
-    )}
+    ) : (
+      <>
+        {!showParallel && active && <div className="iua-deliv-inline-bar">
+          <button type="button" className="iua-deliv-inline-link" onClick={() => onOpenArtifact(active.artifactId)} title="在右侧打开详情">
+            <ExternalLink size={13} aria-hidden="true" />
+            <span>右侧详情</span>
+          </button>
+          <span className="iua-deliv-inline-sep" aria-hidden="true">·</span>
+          <span className="iua-deliv-inline-meta" title={active.title}>
+            {active.title}{active.meta ? ` · ${active.meta}` : ''}
+          </span>
+        </div>}
 
-    {showStrip && (
-      <div className="iua-deliv-strip-wrap">
-        <div className="iua-deliv-strip-label">
-          <span>{visiblePrimary.length ? `主产物 + ${visibleMilestones.length} 个阶段产物` : `${stagePool.length} 个产物`}</span>
-          <small>点击就地切换 · 右角查看详情</small>
-        </div>
-        <div className="iua-deliv-strip" role="group" aria-label="产物切换轨">
-          {stagePool.map((item, idx) => (
-            <StripThumb
-              key={item.id}
-              item={item}
-              index={idx}
-              active={item.id === active?.id}
-              onSelect={() => setActiveId(item.id)}
-              onOpenRight={() => onOpenArtifact(item.artifactId)}
-            />
-          ))}
-        </div>
-      </div>
+        {showParallel ? (
+          <>
+            <div className="iua-deliv-inline-bar">
+              <span className="iua-deliv-inline-meta">{`共 ${visiblePrimary.length} 条平行方案产物`}</span>
+            </div>
+            <div className="iua-deliv-parallel" data-count={visiblePrimary.length}>
+              {visiblePrimary.map(item => (
+                <figure className="iua-deliv-parallel-card" key={item.id}>
+                  <div className={`iua-deliv-stage is-${item.kind}`}>
+                    <DeliverableMedia item={item} onExpand={item.url ? () => setLightboxItem(item) : undefined} />
+                  </div>
+                  <figcaption>
+                    <button type="button" className="iua-deliv-inline-link" onClick={() => onOpenArtifact(item.artifactId)} title="在右侧打开详情">
+                      <ExternalLink size={12} aria-hidden="true" />
+                      <span>右侧详情</span>
+                    </button>
+                    <span className="iua-deliv-inline-sep" aria-hidden="true">·</span>
+                    <span className="iua-deliv-inline-meta" title={item.title}>{item.title}</span>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </>
+        ) : active && (
+          <div className={`iua-deliv-stage is-${active.kind}`}>
+            <DeliverableMedia item={active} onExpand={active.url ? () => setLightboxItem(active) : undefined} />
+          </div>
+        )}
+
+        {showStrip && (
+          <div className="iua-deliv-strip-wrap">
+            <div className="iua-deliv-strip-label">
+              <span>{visiblePrimary.length ? `主产物 + ${visibleMilestones.length} 个阶段产物` : `${stagePool.length} 个产物`}</span>
+              <small>点击就地切换 · 右角查看详情</small>
+            </div>
+            <div className="iua-deliv-strip" role="group" aria-label="产物切换轨">
+              {stagePool.map((item, idx) => (
+                <StripThumb
+                  key={item.id}
+                  item={item}
+                  index={idx}
+                  active={item.id === active?.id}
+                  onSelect={() => setActiveId(item.id)}
+                  onOpenRight={() => onOpenArtifact(item.artifactId)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      </>
     )}
 
     {visibleSupporting.length > 0 && (

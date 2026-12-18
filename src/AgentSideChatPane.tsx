@@ -29,8 +29,8 @@ import { clipboardMediaFiles } from '../shared/prompt-media';
 import { api } from './api';
 import { libraryFile, mediaChanged, type LibraryMedia } from './mediaLibrary';
 import { AgentConversationText } from './intelligent-ui/AgentConversationText';
-import { formatEffortLabel } from './intelligent-ui/AgentModelMenu';
-import { GaugeMeterIcon, LiveWaveSparkleIcon, ProviderModelIcon } from './intelligent-ui/AgentComposerIcons';
+import { formatEffortLabel, ModelTriggerLabel } from './intelligent-ui/AgentModelMenu';
+import { LiveWaveSparkleIcon } from './intelligent-ui/AgentComposerIcons';
 import { AgentPromptMedia, type PromptMediaItem } from './AgentPromptMedia';
 import { AgentMentionPopover, type AgentMentionPopoverHandle, type MentionFilter, type MentionSkill } from './intelligent-ui/AgentMentionPopover';
 import { AgentSlashMenu, type AgentSlashMenuHandle, type SlashActionId } from './intelligent-ui/AgentSlashMenu';
@@ -871,7 +871,7 @@ export default function AgentSideChatPane({
                 <textarea
                   ref={composerRef}
                   aria-label="发送给 Side Chat 的消息"
-                  placeholder="Ask anything, @ to mention, / for actions"
+                  placeholder="输入消息，输入 @ 引用素材或技能，输入 / 查看快捷操作"
                   maxLength={6000}
                   rows={1}
                   value={draft}
@@ -988,21 +988,7 @@ export default function AgentSideChatPane({
                       title={`与主会话同步 · ${orchestratorEnabled ? 'Orchestrator · ' : ''}${currentModelLabel} ${formatEffortLabel(currentEffort)}`}
                       aria-label="当前模型（与主会话一致）"
                     >
-                      {orchestratorEnabled ? (
-                        <>
-                          <span className="iua-v2-model-trigger-primary">Orchestrator</span>
-                          <span className="iua-v2-model-trigger-secondary">
-                            {currentModelLabel} {formatEffortLabel(currentEffort)}
-                          </span>
-                          <GaugeMeterIcon size={15} color="#eab308" />
-                        </>
-                      ) : (
-                        <>
-                          <ProviderModelIcon modelId={currentModel} size={15} />
-                          <span className="iua-v2-model-trigger-primary">{currentModelLabel}</span>
-                          <span className="iua-v2-model-trigger-secondary">{formatEffortLabel(currentEffort)}</span>
-                        </>
-                      )}
+                      <ModelTriggerLabel orchestrator={orchestratorEnabled} model={currentModel} label={currentModelLabel} effort={currentEffort} />
                       <ChevronDown size={13} className="iua-v2-model-trigger-chevron" />
                     </button>
                   </div>

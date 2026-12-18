@@ -339,11 +339,13 @@ function registerExperimentRoutes(prefix: string) {
       }) };
       return res.json(setAgentExperiment(p.id, syncExperimentSources(updated, p)!));
     }
-    if (internal && operation.op === 'start-run' && !officialJobFor(p.id)) {
+    if (internal && (operation.op === 'start-run' || operation.op === 'method' || operation.op === 'branch-method') && !officialJobFor(p.id)) {
       const targetStep = graph.nodes.find(node => node.id === operation.stepId && node.kind === 'step');
-      const isImageStep = targetStep && (targetStep.mediaType === 'image' || /image/i.test(operation.model || targetStep.methods?.find(m => m.id === (operation.methodId || targetStep.activeMethodId))?.model || ''));
+      const opModel = 'model' in operation && typeof operation.model === 'string' ? operation.model : '';
+      const opMethodId = 'methodId' in operation && typeof operation.methodId === 'string' ? operation.methodId : undefined;
+      const isImageStep = targetStep && (targetStep.mediaType === 'image' || /image/i.test(opModel || targetStep.methods?.find(m => m.id === (opMethodId || targetStep.activeMethodId))?.model || targetStep.method || ''));
       if (isImageStep && hasCompletedImageRunInCurrentTurn(p.id, graph, operation.stepId)) {
-        throw new HttpError(409, '本轮已在该步骤生成并完成图片，请直接交付已有结果；不要自动二次重跑或精修，需等用户明确要求后再重新生成。');
+        throw new HttpError(409, '本轮已在该步骤生成并完成图片，请直接交付已有结果；不要自动新建修订方法或二次重跑，需等用户明确要求后再重新生成。');
       }
     }
     res.json(mutateAgentExperiment(p.id, operation));
@@ -369,7 +371,9 @@ function registerExperimentRoutes(prefix: string) {
       // Publication must not overwrite a graph edited during media inspection.
       if (getAgentState(p.id).experiment !== graph) {
         const latest = getAgentState(p.id).experiment || emptyExperiment();
-        const updated = bindExperimentSource({ ...latest, files: [...(latest.files || []), result.file] }, p, { stepId: req.body.stepId, sourceId: result.file.id, runId: req.body.runId, title: req.body.title });
+        const updated = result.file.purpose === 'context'
+          ? { ...latest, files: [...(latest.files || []), result.file], revision: latest.revision + 1, updatedAt: new Date().toISOString() }
+          : bindExperimentSource({ ...latest, files: [...(latest.files || []), result.file] }, p, { stepId: req.body.stepId, sourceId: result.file.id, runId: req.body.runId, title: req.body.title });
         setAgentExperiment(p.id, updated);
       } else setAgentExperiment(p.id, result.graph);
       res.json({ file: result.file, graph: getAgentState(p.id).experiment });
@@ -544,6 +548,23 @@ app.post('/api/agent-internal/:id/images', startAgentImage);
 function generationScope(project: Project) {
   return getAgentState(project.id).messages.filter(message => message.role === 'user').at(-1)?.id || project.id;
 }
+function semanticProductionImages(p: Project) {
+  const graph = getAgentState(p.id).experiment;
+  const stepTitles = new Map<string, string>();
+  if (graph?.nodes) {
+    const nodeById = new Map(graph.nodes.map(node => [node.id, node]));
+    for (const node of graph.nodes) {
+      if (!node.sourceId) continue;
+      const parentStep = node.inputs.map(id => nodeById.get(id)).find(parent => parent?.kind === 'step');
+      const label = (parentStep?.title || node.title || '').replace(/\s*·\s*产物\d*$/, '').trim();
+      if (label) stepTitles.set(node.sourceId, label);
+    }
+  }
+  return productionImages(p, getAgentImageReferences(p.id)).map(img => {
+    const semantic = stepTitles.get(img.id);
+    return semantic ? { ...img, name: semantic } : img;
+  });
+}
 function startAgentVideo(firstLastFrame: boolean) {
   return async (req: Request, res: Response) => {
     const p = record(req);
@@ -551,7 +572,7 @@ function startAgentVideo(firstLastFrame: boolean) {
     if (req.path.startsWith('/api/agent-internal/') || req.body?.stepId) checkGenerationExperiment(req, p, firstLastFrame ? 'generate_first_last_frame_video' : 'generate_video');
     const input = productionVideoInput.parse(req.body);
     if (firstLastFrame && !input.firstFrameId && !input.lastFrameId) throw new HttpError(400, '请提供首帧或尾帧素材。');
-    const result = await startProductionVideo(p, input, productionImages(p, getAgentImageReferences(p.id)), generationScope(p));
+    const result = await startProductionVideo(p, input, semanticProductionImages(p), generationScope(p));
     if (result.videoId) trackGenerationExperiment(req, p, result.videoId);
     res.status(202).json(result);
   };
@@ -563,7 +584,7 @@ app.post('/api/agent-internal/:id/videos/minimax', (req, res) => {
   checkGenerationExperiment(req, p, 'generate_minimax_video');
   if (uploadsInProgress.has(p.id)) throw new HttpError(409, '请等待素材上传完成。');
   const userMessageId = getAgentState(p.id).messages.filter(message => message.role === 'user').at(-1)?.id;
-  const result = startMinimaxVideo(p, req.body, productionImages(p, getAgentImageReferences(p.id)), userMessageId || p.id);
+  const result = startMinimaxVideo(p, req.body, semanticProductionImages(p), userMessageId || p.id);
   trackGenerationExperiment(req, p, result.videoId);
   res.status(202).json(result);
 });
@@ -671,6 +692,7 @@ async function buildProductionStoryboardRoute(req: Request, res: Response) {
   if (req.body?.stepId) checkGenerationExperiment(req, p, 'build_video_storyboard');
   const input = productionStoryboardInput.parse(req.body);
   if (input.end <= input.start || input.end - input.start > 10 + 1e-6) throw new HttpError(400, '制作故事板每段须大于 0 秒且不超过 10 秒。');
+  if (new Set(input.frameIds).size < 2) throw new HttpError(400, '3×3 制作故事板至少需要 2 张不同的关键帧，不能用单张画面重复平铺。');
   const sources = productionImages(p, getAgentImageReferences(p.id));
   const filenames = input.frameIds.map(id => {
     const source = sources.find(item => item.id === id && ![...p.storyboardGrids || [], ...p.productionStoryboards || []].some(grid => grid.id === id));
@@ -751,7 +773,7 @@ async function generateGridRoute(req: Request, res: Response) {
   const prompt = draftPrompt === undefined ? grid.prompt : z.string().trim().min(1).max(12000).parse(draftPrompt);
   const input = productionGridVideoInput.parse(body);
   const result = await startProductionVideo(p, { ...input, prompt, duration: Math.min(10, grid.end - grid.start), referenceIds: [grid.id, ...input.referenceIds] },
-    productionImages(p, getAgentImageReferences(p.id)), generationScope(p), grid.id);
+    semanticProductionImages(p), generationScope(p), grid.id);
   if (result.videoId) trackGenerationExperiment(req, p, result.videoId);
   res.status(202).json(result);
 }

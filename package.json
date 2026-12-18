@@ -20,6 +20,8 @@
     "check:component-comparison": "node --import tsx scripts/component-comparison-check.ts",
     "check:node-menu": "node --import tsx scripts/node-menu-check.ts",
     "check:deletion": "node --import tsx scripts/experiment-deletion-check.ts",
+    "check:ui-regression": "node --import tsx scripts/ui-regression-guard.ts",
+    "check:regression": "tsc --noEmit && npm run check:ui-regression && node --import tsx scripts/canvas-live-taxonomy-check.ts && npm run check:node-menu && npm run check:deletion",
     "smoke": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/smoke.ts"
   },
   "dependencies": {

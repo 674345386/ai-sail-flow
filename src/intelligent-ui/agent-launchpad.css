@@ -1,8 +1,4 @@
-/* ============================================================================
- * Level 4 Agent Harness Launchpad (Fixed Dark Obsidian + Indigo Radial Glow)
- * & Dual-Mode Adaptive Workspace (Single-Column Chat vs Split-Pane Task)
- * ============================================================================ */
-
+/* Agent launchpad and single-column chat layout. */
 /* Seamless edge-to-edge dark topbar & canvas when empty launchpad is active */
 .app-shell.is-launchpad-dark .unified-workspace {
   background: var(--launchpad-base, #0b0c0f) !important;
@@ -91,17 +87,17 @@
   }
 }
 
-/* ============================================================================
- * Fixed Dark Launchpad Layout (Matches Gemini Desktop / DeepSeek Harness)
- * ============================================================================ */
+/* Keep the writing area near the top third, including when the draft grows. */
 .intelligent-agent .iua-workspace.is-launchpad .iua-conversation {
   position: relative;
   isolation: isolate;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 20px 24px 88px;
+  justify-content: flex-start;
+  --launchpad-gutter: clamp(14px, 3vw, 24px);
+  --launchpad-top: clamp(126px, 100dvh - 642px, max(203px, 23dvh));
+  padding: var(--launchpad-top) var(--launchpad-gutter) 32px;
   background: var(--launchpad-base, #070708) !important;
   color: rgba(255, 255, 255, 0.94);
   --iua-bg: #151722;
@@ -119,7 +115,22 @@
   transition: background 280ms ease;
 }
 
-/* Hide legacy backdrop & chat elements on empty launchpad so the glow is unobstructed */
+/* Keep the reader width preference for narrow, wide and full-width layouts. */
+.iua-workspace.is-launchpad[data-chat-width="default"] .iua-conversation {
+  --iua-content-width: 812px;
+}
+
+.iua-workspace.is-launchpad :is(.iua-launchpad-hero, .iua-composer-area, .iua-mode-toggle) {
+  flex: none;
+}
+
+@media (max-height: 620px) {
+  .intelligent-agent .iua-workspace.is-launchpad .iua-conversation {
+    --launchpad-top: 104px;
+    padding-bottom: 24px;
+  }
+}
+
 .intelligent-agent .iua-workspace.is-launchpad .iua-conversation > .iua-chat-backdrop,
 .intelligent-agent .iua-workspace.is-launchpad .iua-agent-presence,
 .intelligent-agent .iua-workspace.is-launchpad .iua-messages {
@@ -134,7 +145,7 @@
   align-items: center;
   width: 100%;
   max-width: var(--iua-content-width, 780px);
-  margin-bottom: 26px;
+  margin-bottom: 32px;
   text-align: center;
   animation: iua-launchpad-fade 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -152,63 +163,24 @@
 
 .iua-launchpad-title {
   margin: 0;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  font-size: clamp(26px, 2.8vw, 32px);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
+  font-family: var(--sail-font-ui);
+  font-size: clamp(21px, 3vw, 24px);
+  font-weight: 500;
+  letter-spacing: -.025em;
+  line-height: 1.3334;
+  text-wrap: balance;
   color: rgba(255, 255, 255, 0.94);
 }
 
-/* Center floating glass composer card */
+.iua-launchpad-title:lang(zh) {
+  letter-spacing: 0;
+}
+
 .intelligent-agent .iua-workspace.is-launchpad .iua-composer-area {
   position: relative;
   z-index: 20;
   width: min(var(--iua-content-width, 780px), 100%);
   padding: 0;
-}
-
-.intelligent-agent .iua-workspace.is-launchpad .iua-composer {
-  position: relative;
-  padding: 16px 18px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  border-radius: 22px !important;
-  background: rgba(30, 32, 48, 0.58) !important;
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
-  box-shadow:
-    0 20px 56px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
-}
-.intelligent-agent .iua-workspace.is-launchpad .iua-composer::before {
-  display: none;
-}
-.intelligent-agent .iua-workspace.is-launchpad .iua-composer:focus-within {
-  border-color: rgba(165, 180, 252, 0.34) !important;
-  background: rgba(32, 35, 52, 0.72) !important;
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.54),
-    0 0 0 1px rgba(129, 140, 248, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-.intelligent-agent .iua-workspace.is-launchpad .iua-composer textarea {
-  min-height: 36px;
-  max-height: 180px;
-  padding: 2px 4px 12px;
-  color: rgba(255, 255, 255, 0.94);
-  caret-color: #818cf8;
-  font-size: 15px;
-  line-height: 1.5;
-}
-.intelligent-agent .iua-workspace.is-launchpad .iua-composer textarea::placeholder {
-  color: rgba(255, 255, 255, 0.44);
-}
-
-.intelligent-agent .iua-workspace.is-launchpad .iua-composer-actions {
-  margin-top: 6px;
-  gap: 6px;
 }
 
 /* Override .iua-composer-actions > button circle rule with higher specificity */
@@ -338,81 +310,38 @@
   background: rgba(255, 255, 255, 0.14);
 }
 
-/* Mode Toggle Pill (Chat | Task) */
+/* The switch sits on the page. Only the selected segment is raised. */
 .iua-mode-toggle {
   position: relative;
   z-index: 2;
   display: inline-flex;
-  align-items: center;
   gap: 2px;
-  margin-top: 8px;
+  margin-top: 16px;
   padding: 3px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 13, 22, 0.86);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 10%);
 }
-.iua-mode-toggle button {
-  min-width: 58px;
+.intelligent-agent .iua-mode-toggle button {
+  min-width: 62px;
   height: 28px;
-  padding: 0 14px;
+  padding: 0 15px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 9px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.58);
+  color: var(--iua-muted);
   font-size: 13px;
   font-weight: 500;
+  line-height: 20px;
   cursor: pointer;
-  transition: background 160ms ease, color 160ms ease;
+  transition: background 150ms ease, color 150ms ease;
 }
-.iua-mode-toggle button:hover:not([aria-pressed="true"]) {
-  color: rgba(255, 255, 255, 0.88);
+.intelligent-agent .iua-mode-toggle button:hover {
+  color: var(--iua-text);
 }
-.iua-mode-toggle button[aria-pressed="true"] {
-  background: rgba(54, 58, 76, 0.92);
-  color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
-/* 3 Prompt Starter Suggestions below the toggle (left-aligned with composer) */
-.iua-launchpad-starters {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(var(--iua-content-width, 780px), 100%);
-  padding: 0 8px;
-  margin-top: 38px;
-}
-.iua-launchpad-starter {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 9px 12px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.88);
-  font-size: 14px;
-  line-height: 1.4;
-  text-align: left;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
-}
-.iua-launchpad-starter svg {
-  flex: none;
-  color: rgba(255, 255, 255, 0.68);
-  transition: color 140ms ease;
-}
-.iua-launchpad-starter:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: #ffffff;
-}
-.iua-launchpad-starter:hover svg {
-  color: #a5b4fc;
+.intelligent-agent .iua-mode-toggle button[aria-pressed="true"] {
+  background: #fff;
+  color: #171717;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 9%), 0 0 0 1px rgb(0 0 0 / 4%);
 }
 
 /* @ Mention & Skills Quick-Mount Popover */
@@ -425,7 +354,7 @@
   max-height: 340px;
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(20, 22, 34, 0.96);
   color: rgba(255, 255, 255, 0.92);
@@ -439,11 +368,11 @@
   top: calc(100% + 10px);
   bottom: auto;
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-popover {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-popover {
   border-color: var(--iua-line);
   background: var(--iua-bg);
   color: var(--iua-text);
-  box-shadow: var(--iui-shadow);
+  box-shadow: var(--iua-menu-shadow, var(--iui-shadow));
 }
 .iua-mention-head {
   display: flex;
@@ -455,7 +384,7 @@
   font-weight: 500;
   color: rgba(255, 255, 255, 0.56);
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-head {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-head {
   border-bottom-color: var(--iua-line);
   color: var(--iua-muted);
 }
@@ -491,7 +420,7 @@
   font-weight: 500;
   color: rgba(255, 255, 255, 0.45);
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-group-label {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-group-label {
   color: var(--iua-muted);
 }
 .iua-mention-item {
@@ -511,8 +440,8 @@
 .iua-mention-item:hover {
   background: rgba(129, 140, 248, 0.16);
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-item.is-active,
-.iua-workspace:not(.is-launchpad) .iua-mention-item:hover {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-item.is-active,
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-item:hover {
   background: var(--iui-hover);
 }
 .iua-mention-icon {
@@ -529,7 +458,7 @@
   background: rgba(99, 102, 241, 0.2);
   color: #a5b4fc;
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-icon {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-icon {
   background: var(--iua-raised);
   color: var(--iua-muted);
 }
@@ -564,7 +493,7 @@
   background: rgba(0, 0, 0, 0.65);
   color: #ffffff;
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-thumb {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-thumb {
   background: var(--iua-raised);
   border-color: var(--iua-line);
   color: var(--iua-muted);
@@ -591,7 +520,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-copy small {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-copy small {
   color: var(--iua-muted);
 }
 .iua-mention-check {
@@ -611,7 +540,7 @@
   padding: 6px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-footer {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-footer {
   border-top-color: var(--iua-line);
 }
 .iua-mention-footer button {
@@ -631,39 +560,20 @@
   background: rgba(255, 255, 255, 0.08);
   color: #ffffff;
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-footer button {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-footer button {
   color: var(--iua-muted);
 }
-.iua-workspace:not(.is-launchpad) .iua-mention-footer button:hover {
+.iua-workspace:not([data-launchpad-surface="dark"]) .iua-mention-footer button:hover {
   background: var(--iui-hover);
   color: var(--iua-text);
 }
 
-/* Header toggle button for expanding/collapsing workspace in Chat mode */
+/* Header toggle button group in Chat mode; individual buttons inherit the unified top-bar primitive in intelligent-ui-agent.css */
 .iua-agent-presence-actions {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   flex: none;
-}
-.iua-pane-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--iua-header-radius, 7px);
-  background: transparent;
-  color: var(--iua-muted);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
-}
-.iua-pane-toggle-btn:hover {
-  background: var(--iui-hover);
-  color: var(--iua-text);
 }
 
 /* Launchpad Live Background Host + Docked Background Palette Drawer */
@@ -706,7 +616,7 @@
   min-height: 0;
 }
 
-/* Light surface adaptation when 浅色流光 or light 氛围渐变 is selected */
+/* White and light custom backgrounds. */
 .intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-conversation {
   color: rgba(18, 20, 26, 0.92);
   --iua-bg: rgba(255, 255, 255, 0.86);
@@ -715,82 +625,43 @@
   --iua-muted: rgba(18, 20, 26, 0.56);
   --iua-line: rgba(18, 20, 26, 0.14);
 }
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-title {
-  color: rgba(18, 20, 26, 0.92);
+.iua-workspace[data-launchpad-surface="light"] .iua-launchpad-title {
+  color: #101012;
 }
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer {
-  border-color: rgba(18, 20, 26, 0.12) !important;
-  background: rgba(255, 255, 255, 0.72) !important;
-  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+.iua-workspace[data-launchpad-surface="light"] .iua-mode-toggle {
+  background: #f4f4f4;
+  --iua-muted: #686868;
 }
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer textarea {
-  color: rgba(18, 20, 26, 0.92);
+.iua-workspace[data-launchpad-surface="light"] .iua-launchpad-playground-btn {
+  border-color: #e6e6e6;
+  background: #fff;
+  color: #363636;
 }
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer textarea::placeholder {
-  color: rgba(18, 20, 26, 0.44);
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer-actions > .iua-composer-tool-btn,
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer-actions > .iua-attach-button,
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer .iua-model-picker > button {
-  color: rgba(18, 20, 26, 0.82);
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer .iua-model-picker > button small {
-  color: rgba(18, 20, 26, 0.48);
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-mode-toggle {
-  border-color: rgba(18, 20, 26, 0.12);
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-mode-toggle button {
-  color: rgba(18, 20, 26, 0.56);
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-mode-toggle button[aria-pressed="true"] {
-  background: rgba(18, 20, 26, 0.88);
-  color: #ffffff;
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-starter {
-  color: rgba(18, 20, 26, 0.84);
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-starter svg {
-  color: rgba(18, 20, 26, 0.56);
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-starter:hover {
-  background: rgba(18, 20, 26, 0.06);
-  color: #0f172a;
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-playground-btn {
-  border-color: rgba(18, 20, 26, 0.14);
-  background: rgba(255, 255, 255, 0.72);
-  color: rgba(18, 20, 26, 0.86);
-}
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-launchpad-playground-btn:hover {
-  background: rgba(255, 255, 255, 0.92);
-  color: #0f172a;
+.iua-workspace[data-launchpad-surface="light"] .iua-launchpad-playground-btn:is(:hover, [aria-expanded="true"]) {
+  background: #f6f6f6;
+  color: #101012;
 }
 
 /* Launchpad Top-Right Color Playground */
 .iua-launchpad-playground {
   position: absolute;
-  top: 14px;
+  top: 12px;
   right: 20px;
   z-index: 30;
 }
-.iua-launchpad-playground-btn {
+.intelligent-agent .iua-launchpad-playground-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
   color: rgba(255, 255, 255, 0.86);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
   transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 .iua-launchpad-playground-btn:hover,

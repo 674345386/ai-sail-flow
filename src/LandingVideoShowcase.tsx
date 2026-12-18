@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Pause, Play, VolumeX, X } from 'lucide-react';
 import { useDict } from './i18n';
 import './landing-video-showcase.css';
@@ -42,12 +42,8 @@ const copy = {
 export default function LandingVideoShowcase({ onSelectVideo }: { onSelectVideo?: (id: string) => void } = {}) {
   const t = useDict(copy);
   const titleId = 'examples';
-  const dialogTitleId = useId();
   const section = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const player = useRef<HTMLVideoElement>(null);
-  const trigger = useRef<HTMLButtonElement | null>(null);
   const [paused, setPaused] = useState(false);
   const [inView, setInView] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -91,20 +87,6 @@ export default function LandingVideoShowcase({ onSelectVideo }: { onSelectVideo?
     };
   }, [stopped]);
 
-  useEffect(() => {
-    if (!active || !dialog.current) return;
-    const modal = dialog.current;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    modal.showModal();
-    return () => {
-      player.current?.pause();
-      modal.close();
-      document.body.style.overflow = originalOverflow;
-      trigger.current?.focus({ preventScroll: true });
-    };
-  }, [active]);
-
   return <section ref={section} className="lvs-showcase" aria-labelledby={titleId}>
     <header className="lvs-heading">
       <div><h2 id={titleId}>{t.title}</h2><span>{t.hint}</span></div>
@@ -120,7 +102,7 @@ export default function LandingVideoShowcase({ onSelectVideo }: { onSelectVideo?
             const label = t.examples[example.id];
             return <button type="button" className="lvs-card" key={`${example.id}-${index}`} tabIndex={duplicate ? -1 : 0}
               aria-hidden={duplicate || undefined} aria-label={`${t.watch}：${label.title}`} aria-haspopup="dialog"
-              onClick={event => { trigger.current = event.currentTarget; if (onSelectVideo) onSelectVideo(example.id); else setActive(example); }}>
+              onClick={() => { if (onSelectVideo) onSelectVideo(example.id); else setActive(example); }}>
               <video data-preview={asset(example.id, '-preview.mp4')} poster={asset(example.id, '.jpg')} muted loop playsInline preload="none" tabIndex={-1} aria-hidden="true" disablePictureInPicture />
               <span className="lvs-muted" title={t.muted}><VolumeX size={14} aria-hidden="true" /></span>
               <span className="lvs-duration">{example.duration}</span>
@@ -130,17 +112,37 @@ export default function LandingVideoShowcase({ onSelectVideo }: { onSelectVideo?
         </div>)}
       </div>
     </div>
-    <dialog ref={dialog} className="lvs-dialog" aria-labelledby={dialogTitleId}
-      onCancel={event => { event.preventDefault(); setActive(null); }}
-      onClick={event => {
-        if (event.target !== event.currentTarget) return;
-        const bounds = event.currentTarget.getBoundingClientRect();
-        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) setActive(null);
-      }}>
-      {active && <>
-        <header className="lvs-player-heading"><div><h2 id={dialogTitleId}>{t.examples[active.id].title}</h2><p>{t.examples[active.id].detail}</p></div><button type="button" className="lvs-close" aria-label={t.close} onClick={() => setActive(null)}><X size={21} /></button></header>
-        <video ref={player} className="lvs-player" src={asset(active.id, '.mp4')} poster={asset(active.id, '.jpg')} controls autoPlay playsInline preload="metadata">{t.unsupported}</video>
-      </>}
-    </dialog>
+    {active && <ExampleVideoPlayer id={active.id} onClose={() => setActive(null)} />}
   </section>;
+}
+
+export function ExampleVideoPlayer({ id, onClose }: { id: Example['id']; onClose: () => void }) {
+  const t = useDict(copy);
+  const dialogTitleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    modal.showModal();
+    return () => {
+      modal.querySelector('video')?.pause();
+      modal.close();
+      document.body.style.overflow = originalOverflow;
+    };
+  }, []);
+
+  return <dialog ref={dialog} className="lvs-dialog" aria-labelledby={dialogTitleId}
+    onCancel={event => { event.preventDefault(); onClose(); }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
+    }}>
+    <header className="lvs-player-heading">
+      <div><h2 id={dialogTitleId}>{t.examples[id].title}</h2><p>{t.examples[id].detail}</p></div>
+      <button type="button" className="lvs-close" aria-label={t.close} onClick={onClose}><X size={21} /></button>
+    </header>
+    <video className="lvs-player" src={asset(id, '.mp4')} poster={asset(id, '.jpg')} controls autoPlay playsInline preload="metadata">{t.unsupported}</video>
+  </dialog>;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CircleAlert, Code2, Download, ExternalLink, FileText, Film, Image as ImageIcon, LayoutDashboard, LoaderCircle, Table2, X } from 'lucide-react';
+import { CircleAlert, Code2, Crosshair, Download, ExternalLink, FileText, Film, Image as ImageIcon, LayoutDashboard, LoaderCircle, Pin, Table2, X } from 'lucide-react';
 import type { AgentImage, GeneratedVideo, Project } from '../../shared/domain';
 import { referenceSceneTableTitle, type ReferenceSceneTable } from '../../shared/agent-video-analysis';
 import type { AgentMessage } from '../../shared/agent-message';
@@ -118,6 +118,25 @@ export function collectAgentArtifacts(project: Project, messages: AgentMessage[]
       createdAt: project.createdAt,
     });
   }
+  const opaqueNamePattern = /^(?:agent-image|minimax|video|image|frame|grid|storyboard|output|artifact|composed)[-_][0-9a-f-]{8,}(?:\.[a-z0-9]+)?$/i;
+  const uuidOnlyPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[a-z0-9]+)?$/i;
+  const isOpaqueName = (value?: string) => {
+    const trimmed = value?.trim();
+    if (!trimmed) return true;
+    return opaqueNamePattern.test(trimmed) || uuidOnlyPattern.test(trimmed);
+  };
+  const semanticNodeInfo = (sourceId?: string): { title?: string; stepTitle?: string } => {
+    if (!sourceId || !experiment?.nodes?.length) return {};
+    const node = experiment.nodes.find(n => n.sourceId === sourceId && n.kind === 'artifact')
+      || experiment.nodes.find(n => n.sourceId === sourceId);
+    if (!node) return {};
+    const step = node.kind === 'step'
+      ? node
+      : experiment.nodes.find(s => s.kind === 'step' && node.inputs.includes(s.id));
+    const cleanNodeTitle = node.title?.replace(/\s*·\s*产物(?:\s*\d+)?$/, '').trim();
+    const title = (!isOpaqueName(cleanNodeTitle) && cleanNodeTitle) || (!isOpaqueName(step?.title) && step?.title) || undefined;
+    return { title, stepTitle: step?.title };
+  };
   const suppressedFailedIds = supersededFailedSourceIds(experiment);
   const artifacts: AgentArtifact[] = [
     ...inputs.values(),
@@ -128,9 +147,21 @@ export function collectAgentArtifacts(project: Project, messages: AgentMessage[]
       const sourceTitle = file.sourceId ? project.assets.find(asset => asset.id === file.sourceId)?.name || experiment?.files?.find(source => source.id === file.sourceId)?.title || (canonicalRefId ? inputs.get(canonicalRefId)?.title : undefined) : undefined;
       return { ...file, id: `file:${file.id}`, sourceId: file.id, kind: file.mediaType, origin: file.purpose === 'output' ? 'output' as const : 'process' as const, createdAt: file.createdAt || messages.find(message => message.text.includes(file.url))?.createdAt || project.createdAt, stepTitle: step?.title, sourceTitle };
     }),
-    ...(project.agentImages || []).filter(image => !(image.status === 'failed' && suppressedFailedIds.has(image.id))).map(image => ({ ...image, imageGeneration: image, id: `image:${image.id}`, sourceId: image.id, origin: 'output' as const, kind: 'image' as const, title: image.prompt || image.filename || '生成图片' })),
-    ...project.generatedVideos.filter(video => !(video.status === 'failed' && suppressedFailedIds.has(video.id))).map(video => ({ ...video, generation: video, id: `video:${video.id}`, sourceId: video.id, origin: 'output' as const, kind: 'video' as const, title: video.prompt || video.filename || '生成视频', createdAt: video.startedAt })),
-    ...(project.composedVideos || []).map(video => ({ ...video, id: `composed:${video.id}`, sourceId: video.id, origin: 'output' as const, kind: 'video' as const, title: video.filename || '合成视频', createdAt: video.startedAt, status: 'completed' as const })),
+    ...(project.agentImages || []).filter(image => !(image.status === 'failed' && suppressedFailedIds.has(image.id))).map(image => {
+      const info = semanticNodeInfo(image.id);
+      const fallback = (!isOpaqueName(image.filename) && image.filename) || image.prompt || '生成图片';
+      return { ...image, imageGeneration: image, id: `image:${image.id}`, sourceId: image.id, origin: 'output' as const, kind: 'image' as const, title: info.title || fallback, stepTitle: info.stepTitle };
+    }),
+    ...project.generatedVideos.filter(video => !(video.status === 'failed' && suppressedFailedIds.has(video.id))).map(video => {
+      const info = semanticNodeInfo(video.id);
+      const fallback = (!isOpaqueName(video.filename) && video.filename) || video.prompt || '生成视频';
+      return { ...video, generation: video, id: `video:${video.id}`, sourceId: video.id, origin: 'output' as const, kind: 'video' as const, title: info.title || fallback, stepTitle: info.stepTitle, createdAt: video.startedAt };
+    }),
+    ...(project.composedVideos || []).map(video => {
+      const info = semanticNodeInfo(video.id);
+      const fallback = (!isOpaqueName(video.filename) && video.filename) || '合成视频';
+      return { ...video, id: `composed:${video.id}`, sourceId: video.id, origin: 'output' as const, kind: 'video' as const, title: info.title || fallback, stepTitle: info.stepTitle, createdAt: video.startedAt, status: 'completed' as const };
+    }),
     ...(project.productionStoryboards || []).map(grid => ({ ...grid, id: `storyboard:${grid.id}`, sourceId: grid.id, origin: 'process' as const, kind: 'image' as const, title: `制作故事板 · ${grid.start}–${grid.end} 秒`, createdAt: grid.generatedAt, status: 'completed' as const })),
   ];
   const sceneTable = project.referenceSceneTable;
@@ -177,8 +208,10 @@ export function collectAgentArtifacts(project: Project, messages: AgentMessage[]
   for (const video of project.generatedVideos) for (const reference of video.referenceMedia || []) {
     const kind = reference.role === 'reference_video' ? 'video' : 'image';
     const canonicalRefId = sourceIdToCanonical.get(reference.id) || reference.id;
+    const nodeInfo = semanticNodeInfo(canonicalRefId);
+    const resolvedTitle = nodeInfo.title || (!isOpaqueName(reference.name) ? reference.name : undefined) || (kind === 'video' ? '参考视频' : '参考图片');
     if (!artifacts.some(artifact => artifact.sourceId === canonicalRefId && artifact.kind === kind)) artifacts.push({
-      id: `reference:${reference.id}`, sourceId: reference.id, kind, origin: 'process', title: reference.name,
+      id: `reference:${reference.id}`, sourceId: reference.id, kind, origin: 'process', title: resolvedTitle,
       filename: reference.filename, url: reference.url, createdAt: video.startedAt, status: 'completed',
     });
   }
@@ -186,9 +219,9 @@ export function collectAgentArtifacts(project: Project, messages: AgentMessage[]
     const matchIds = (artifact.sourceId && canonicalSourceIds.get(artifact.sourceId)) || (artifact.sourceId ? new Set([artifact.sourceId]) : null);
     artifact.usedBy = [
       ...project.generatedVideos.filter(video => matchIds && video.referenceIds?.some(rid => matchIds.has(rid)) && (video.requestId || video.status === 'completed'))
-        .map(video => ({ id: `video:${video.id}`, title: video.prompt.slice(0, 80) || '生成视频' })),
+        .map(video => ({ id: `video:${video.id}`, title: semanticNodeInfo(video.id).title || video.prompt.slice(0, 80) || '生成视频' })),
       ...(project.agentImages || []).filter(image => matchIds && image.referenceIds?.some(rid => matchIds.has(rid)) && image.status === 'completed')
-        .map(image => ({ id: `image:${image.id}`, title: image.prompt.slice(0, 80) || '生成图片' })),
+        .map(image => ({ id: `image:${image.id}`, title: semanticNodeInfo(image.id).title || image.prompt.slice(0, 80) || '生成图片' })),
     ];
   }
   for (const artifact of artifacts) if (artifact.generation || artifact.imageGeneration) {
@@ -199,7 +232,13 @@ export function collectAgentArtifacts(project: Project, messages: AgentMessage[]
       const canonicalId = sourceIdToCanonical.get(id) || id;
       const source = artifacts.find(item => item.sourceId === canonicalId && item.kind === (snapshot?.role === 'reference_video' ? 'video' : 'image'));
       const grid = [...project.storyboardGrids || [], ...project.productionStoryboards || []].find(grid => grid.id === id);
-      return { id, artifactId: source?.id, title: snapshot?.name || source?.title || (grid ? '分镜网格' : id), filename: snapshot?.filename || source?.filename || grid?.filename, url: snapshot?.url || source?.url || grid?.url,
+      const nodeInfo = semanticNodeInfo(canonicalId);
+      const resolvedTitle = nodeInfo.title
+        || (source && !isOpaqueName(source.title) ? source.title : undefined)
+        || (snapshot && !isOpaqueName(snapshot.name) ? snapshot.name : undefined)
+        || (grid ? `分镜网格 · ${grid.start}–${grid.end} 秒` : undefined)
+        || (snapshot?.role === 'reference_video' ? '参考视频' : '参考图片');
+      return { id, artifactId: source?.id, title: resolvedTitle, filename: snapshot?.filename || source?.filename || grid?.filename, url: snapshot?.url || source?.url || grid?.url,
         role: snapshot?.role || video?.minimax?.request?.inputs[index]?.role || (video?.providerRequest?.first_last_frame ? index === 0 ? 'first_frame' : 'last_frame' : 'reference_image') };
     });
   }
@@ -229,10 +268,48 @@ function ArtifactThumbnail({ artifact }: { artifact: AgentArtifact }) {
   return src && !failed ? <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} /> : <AgentArtifactIcon kind={artifact.kind} format={artifact.format} />;
 }
 
-export function AgentTaskAssets({ artifacts, active = true, onOpen, onClose }: { artifacts: AgentArtifact[]; active?: boolean; onOpen: (artifact: AgentArtifact, pin?: boolean) => void; onClose?: () => void }) {
+function ArtifactContextMenu({ menu, canLocate, onOpen, onLocate, onClose }: {
+  menu: { artifact: AgentArtifact; x: number; y: number };
+  canLocate: boolean;
+  onOpen: (artifact: AgentArtifact, pin?: boolean) => void;
+  onLocate?: (artifact: AgentArtifact) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !ref.current?.contains(event.target)) onClose();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    const onScroll = () => onClose();
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [onClose]);
+  const left = Math.min(menu.x, Math.max(8, window.innerWidth - 220));
+  const top = Math.min(menu.y, Math.max(8, window.innerHeight - 150));
+  return <div ref={ref} className="iua-artifact-context-menu" role="menu" aria-label="产物操作" style={{ left, top }}>
+    {onLocate && <button type="button" role="menuitem" disabled={!canLocate} title={canLocate ? '在创作实验台执行画布中定位并高亮对应节点' : '该素材未关联到当前执行画布节点'} onClick={() => { onLocate(menu.artifact); onClose(); }}><Crosshair size={14} aria-hidden="true" /><span>打开对应画布位置</span></button>}
+    <button type="button" role="menuitem" onClick={() => { onOpen(menu.artifact, true); onClose(); }}><Pin size={14} aria-hidden="true" /><span>在新标签页固定打开</span></button>
+    {menu.artifact.url && <a role="menuitem" href={menu.artifact.url} download={menu.artifact.filename || 'artifact'} onClick={onClose}><Download size={14} aria-hidden="true" /><span>下载原文件</span></a>}
+  </div>;
+}
+
+export function AgentTaskAssets({ artifacts, active = true, onOpen, onClose, onLocateInCanvas, canLocateInCanvas }: {
+  artifacts: AgentArtifact[]; active?: boolean; onOpen: (artifact: AgentArtifact, pin?: boolean) => void; onClose?: () => void;
+  onLocateInCanvas?: (artifact: AgentArtifact) => void; canLocateInCanvas?: (artifact: AgentArtifact) => boolean;
+}) {
   const [filter, setFilter] = useState('all');
   const [kind, setKind] = useState('all');
   const [lastOpenedId, setLastOpenedId] = useState<string>();
+  const [contextMenu, setContextMenu] = useState<{ artifact: AgentArtifact; x: number; y: number } | null>(null);
   const list = useRef<HTMLElement>(null);
   const scrollPosition = useRef(0);
   useLayoutEffect(() => {
@@ -249,11 +326,12 @@ export function AgentTaskAssets({ artifacts, active = true, onOpen, onClose }: {
     <header><div><h2>当前任务素材 <span>{media.length}</span></h2><p>过程素材仅保存在本机，不会自动加入素材库或同步云端。</p></div>{onClose && <button type="button" className="iua-icon-button" aria-label="关闭任务素材" title="关闭任务素材" onClick={onClose}><X size={18} /></button>}</header>
     <div className="iua-asset-filters iua-asset-kind-filters" role="group" aria-label="素材类型">{kinds.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-pressed={kind === id} onClick={() => { setKind(id); setFilter('all'); }}><Icon size={15} aria-hidden="true" />{label}<span>{media.filter(artifact => matchesKind(artifact, id)).length}</span></button>)}</div>
     <div className="iua-asset-source-filters"><span>来源与用途</span><div className="iua-asset-filters" role="group" aria-label="筛选任务素材">{filters.map(item => <button type="button" key={item.id} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}<span>{kindMedia.filter(artifact => matches(artifact, item.id)).length}</span></button>)}</div></div>
-    {visible.length ? <ul className="iua-asset-grid">{visible.map(artifact => { const timeLabel = formatArtifactTime(artifact.createdAt); return <li key={artifact.id}><button type="button" aria-current={lastOpenedId === artifact.id ? 'true' : undefined} onClick={() => { setLastOpenedId(artifact.id); onOpen(artifact); }} onDoubleClick={() => { setLastOpenedId(artifact.id); onOpen(artifact, true); }} title={artifact.title}>
+    {visible.length ? <ul className="iua-asset-grid">{visible.map(artifact => { const timeLabel = formatArtifactTime(artifact.createdAt); return <li key={artifact.id}><button type="button" aria-current={lastOpenedId === artifact.id ? 'true' : undefined} onClick={() => { setLastOpenedId(artifact.id); onOpen(artifact); }} onDoubleClick={() => { setLastOpenedId(artifact.id); onOpen(artifact, true); }} onContextMenu={event => { event.preventDefault(); setContextMenu({ artifact, x: event.clientX, y: event.clientY }); }} title={artifact.title}>
       <span className="iua-asset-cover"><ArtifactThumbnail artifact={artifact} /><span className="iua-asset-kind"><AgentArtifactIcon kind={artifact.kind} format={artifact.format} />{artifact.kind === 'ui' && artifact.format === 'html' ? 'HTML' : kindLabels[artifact.kind]}</span>{artifact.status === 'running' && <LoaderCircle className="spin" size={20} />}{artifact.status === 'failed' && <CircleAlert size={20} />}</span>
       <strong>{artifact.title}</strong><span className="iua-asset-description">{originLabels[artifact.origin]}{artifact.sourceTime !== undefined ? ` · ${artifact.sourceTime} 秒` : ''}{artifact.usedBy?.length ? ' · 已用于生成' : ''}{timeLabel ? ` · ${timeLabel}` : ''}</span>
-      {artifact.stepTitle && <span className="iua-asset-description">{artifact.stepTitle}</span>}
+      {artifact.stepTitle && artifact.stepTitle !== artifact.title && <span className="iua-asset-description">{artifact.stepTitle}</span>}
     </button></li>; })}</ul> : <div className="iua-artifacts-empty"><ImageIcon size={28} /><p>{media.length ? '这里暂时没有素材' : '还没有任务素材'}</p><span>{media.length ? '可以切换上方筛选查看其他素材。' : '上传素材或开始任务后，Agent 保存的抽帧、截图和产物会显示在这里。'}</span></div>}
+    {contextMenu && <ArtifactContextMenu menu={contextMenu} canLocate={canLocateInCanvas ? canLocateInCanvas(contextMenu.artifact) : !!contextMenu.artifact.sourceId} onOpen={onOpen} onLocate={onLocateInCanvas} onClose={() => setContextMenu(null)} />}
   </section>;
 }
 
@@ -262,18 +340,21 @@ export function AgentArtifactIcon({ kind, format, size = 18 }: { kind: AgentArti
   return <Icon size={size} aria-hidden="true" />;
 }
 
-export function AgentArtifacts({ artifacts, activeId, onOpen, onClose }: {
+export function AgentArtifacts({ artifacts, activeId, onOpen, onClose, onLocateInCanvas, canLocateInCanvas }: {
   artifacts: AgentArtifact[]; activeId: string; onOpen: (artifact: AgentArtifact, pin?: boolean) => void; onClose: () => void;
+  onLocateInCanvas?: (artifact: AgentArtifact) => void; canLocateInCanvas?: (artifact: AgentArtifact) => boolean;
 }) {
+  const [contextMenu, setContextMenu] = useState<{ artifact: AgentArtifact; x: number; y: number } | null>(null);
   return <aside className="iua-artifacts" id="iua-artifact-summary" aria-label="素材与产物">
     <header><h2>素材与产物 <span>{artifacts.length}</span></h2><button type="button" className="iua-icon-button" aria-label="收起产物" onClick={onClose}><X size={16} /></button></header>
     {artifacts.length ? <ul className="iua-artifact-list">{artifacts.map(artifact => { const timeLabel = formatArtifactTime(artifact.createdAt); const metaLabel = artifact.format === 'html' && artifact.stepTitle ? artifact.stepTitle : originLabels[artifact.origin]; return <li key={artifact.id}>
-      <button type="button" className="iua-artifact-item" aria-current={activeId === artifact.id ? 'true' : undefined} onClick={() => onOpen(artifact)} onDoubleClick={() => onOpen(artifact, true)} title={timeLabel ? `${artifact.title} (${timeLabel})` : artifact.title}>
+      <button type="button" className="iua-artifact-item" aria-current={activeId === artifact.id ? 'true' : undefined} onClick={() => onOpen(artifact)} onDoubleClick={() => onOpen(artifact, true)} onContextMenu={event => { event.preventDefault(); setContextMenu({ artifact, x: event.clientX, y: event.clientY }); }} title={timeLabel ? `${artifact.title} (${timeLabel})` : artifact.title}>
         <span className="iua-artifact-thumbnail"><ArtifactThumbnail artifact={artifact} /></span>
         <span className="iua-artifact-description"><strong>{artifact.title}</strong><span className="iua-artifact-meta-row"><span>{metaLabel}{artifact.status === 'running' ? ' · 生成中' : artifact.status === 'failed' ? ' · 生成失败' : ''}</span>{timeLabel && <time dateTime={artifact.createdAt}>{timeLabel}</time>}</span></span>
         {artifact.status === 'running' ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : artifact.status === 'failed' ? <CircleAlert size={14} aria-hidden="true" /> : null}
       </button>
     </li>; })}</ul> : <div className="iua-artifacts-empty"><ImageIcon size={25} aria-hidden="true" /><p>还没有素材与产物</p><span>上传的素材、过程图片和生成结果会收纳在这里。</span></div>}
+    {contextMenu && <ArtifactContextMenu menu={contextMenu} canLocate={canLocateInCanvas ? canLocateInCanvas(contextMenu.artifact) : !!contextMenu.artifact.sourceId} onOpen={onOpen} onLocate={onLocateInCanvas} onClose={() => setContextMenu(null)} />}
   </aside>;
 }
 

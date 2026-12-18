@@ -4,6 +4,7 @@ import { useDict } from './i18n';
 import { landingPromptModels } from './landing-prompt-models';
 import LandingVideoShowcase from './LandingVideoShowcase';
 import VgpuPrismBackground from './VgpuPrismBackground';
+import { ShaderBorder } from './ShaderBackdrop';
 import { prewarmSparkAssets } from './spark-gallery-data';
 import './landing-prompt-hero.css';
 import './spark-gallery-modal.css';
@@ -41,8 +42,12 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
 }) {
   const t = useDict(messages);
   const section = useRef<HTMLElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [mindmapOpen, setMindmapOpen] = useState(false);
+  const [mindmapPinned, setMindmapPinned] = useState(false);
+  const [branchNudge, setBranchNudge] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
+  const nudgeTimerRef = useRef<number | null>(null);
 
   const openMindmap = () => {
     if (closeTimerRef.current !== null) {
@@ -54,6 +59,7 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
   };
 
   const scheduleCloseMindmap = () => {
+    if (mindmapPinned) return;
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;
@@ -61,9 +67,46 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
     }, 220);
   };
 
+  const triggerBranchNudge = () => {
+    setMindmapPinned(true);
+    openMindmap();
+    setBranchNudge(false);
+    if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current);
+    window.requestAnimationFrame(() => {
+      setBranchNudge(true);
+      nudgeTimerRef.current = window.setTimeout(() => {
+        nudgeTimerRef.current = null;
+        setBranchNudge(false);
+      }, 480);
+    });
+  };
+
   useEffect(() => () => {
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!mindmapPinned) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (rootRef.current && event.target instanceof Node && !rootRef.current.contains(event.target)) {
+        setMindmapPinned(false);
+        setMindmapOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMindmapPinned(false);
+        setMindmapOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mindmapPinned]);
 
   useEffect(() => {
     const hero = section.current;
@@ -93,12 +136,13 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
       <div className="lp-heading"><h1 id="lp-title">{t.title}</h1><p className="lp-subtitle">{t.subtitle}</p></div>
       <div className="lp-cta-row">
         <div
-          className={`lp-mm-root${mindmapOpen ? ' is-open' : ''}`}
+          ref={rootRef}
+          className={`lp-mm-root${mindmapOpen ? ' is-open' : ''}${branchNudge ? ' is-nudged' : ''}`}
           onMouseEnter={openMindmap}
           onMouseLeave={scheduleCloseMindmap}
           onFocus={openMindmap}
           onBlur={e => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            if (!mindmapPinned && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
               setMindmapOpen(false);
             }
           }}
@@ -113,17 +157,19 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
               className="lp-start-btn"
               data-ui-target="landing-start-creating"
               aria-label={busy ? t.preparing : t.start}
+              aria-haspopup="menu"
               aria-expanded={mindmapOpen}
-              title={busy ? t.preparing : t.start}
+              title={busy ? t.preparing : t.branchGroup}
               disabled={busy}
-              onClick={() => {
-                setMindmapOpen(false);
-                onOpenSpark();
+              onClick={event => {
+                event.preventDefault();
+                triggerBranchNudge();
               }}
             >
+              <ShaderBorder variant="start" />
               <span className="lp-reticle-led" aria-hidden="true" />
               <span>{busy ? t.preparing : t.start}</span>
-              <span className="lp-reticle-code" aria-hidden="true">{busy ? <LoaderCircle className="spin" size={13} /> : 'RUN ↵'}</span>
+              <span className="lp-reticle-code" aria-hidden="true">{busy ? <LoaderCircle className="spin" size={13} /> : '→'}</span>
             </button>
           </span>
 
@@ -150,6 +196,7 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
               className="lp-mm-node"
               disabled={busy}
               onClick={() => {
+                setMindmapPinned(false);
                 setMindmapOpen(false);
                 onEnter();
               }}
@@ -163,6 +210,7 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
               className="lp-mm-node is-spark"
               disabled={busy}
               onClick={() => {
+                setMindmapPinned(false);
                 setMindmapOpen(false);
                 onOpenSpark();
               }}

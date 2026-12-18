@@ -54,13 +54,32 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--lab-line);
   font-size: 12px;
   font-weight: 600;
   color: var(--lab-ink);
   flex: none;
+}
+
+.lab-dual-tree-head > .lab-scope-dropdown {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.lab-dual-tree-head > .lab-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 8px;
 }
 
 .lab-dual-tree-head small {
@@ -132,13 +151,13 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.4;
   color: var(--lab-muted);
 }
 .lab-dual-step-top { gap: 10px; }
-.lab-dual-step-code { font-variant-numeric: tabular-nums; font-weight: 650; }
+.lab-dual-step-code { font-variant-numeric: tabular-nums; font-weight: 500; }
 .lab-step-row.is-active .lab-dual-step-code { color: var(--lab-cobalt-ink); }
 .lab-step-state[data-status="completed"] { color: var(--iui-success); }
 .lab-step-state[data-status="failed"] { color: var(--iui-danger); }
@@ -168,20 +187,20 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   font-size: 13px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-weight: 500;
+  line-height: 20px;
+  text-wrap: pretty;
   color: var(--lab-ink);
   overflow: hidden;
   overflow-wrap: anywhere;
 }
 
 .lab-dual-step-sub {
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--lab-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Shared cards inside Split Workbench */
@@ -1292,4 +1311,416 @@
   min-height: 36px;
   padding-inline: 18px;
   font-size: 12.5px;
+}
+
+/* ==================== Multi-Route Scope Bar & Grouped Task Sections ==================== */
+.lab-plan-scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--lab-line);
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex: none;
+  scrollbar-width: none;
+}
+
+.lab-plan-scope-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.experiment-workbench.lab-media-canvas .lab-plan-scope-chip,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-plan-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 156px;
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--lab-pill-border, var(--lab-line));
+  border-radius: 999px;
+  background: var(--lab-pill-bg, var(--lab-paper));
+  color: var(--lab-muted);
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.experiment-workbench.lab-media-canvas .lab-plan-scope-chip:hover:not(:disabled),
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-plan-scope-chip:hover:not(:disabled) {
+  background: var(--lab-pill-hover, var(--iui-hover));
+  border-color: var(--lab-pill-border-hover, var(--iui-border-strong));
+  color: var(--lab-ink);
+}
+
+.experiment-workbench.lab-media-canvas .lab-plan-scope-chip[aria-pressed="true"],
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-plan-scope-chip[aria-pressed="true"] {
+  background: var(--lab-cta-bg, #2F6FD6);
+  color: var(--lab-cta-ink, #FFFFFF);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.lab-plan-scope-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.lab-plan-scope-chip[aria-pressed="true"] .lab-plan-scope-dot {
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 72%);
+}
+
+.lab-plan-scope-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lab-plan-scope-count {
+  flex: none;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  opacity: .76;
+}
+
+.lab-plan-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lab-plan-group + .lab-plan-group {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--lab-line);
+}
+
+.experiment-workbench.lab-media-canvas .lab-plan-group-head,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-plan-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--lab-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.experiment-workbench.lab-media-canvas .lab-plan-group-head:hover,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-plan-group-head:hover {
+  background: var(--iui-hover);
+  color: var(--lab-ink);
+}
+
+.lab-plan-group-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--lab-ink);
+}
+
+.lab-plan-round-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--lab-bg);
+  border: 1px solid var(--lab-line);
+  color: var(--lab-muted);
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1.5;
+}
+
+.lab-plan-group-adopted {
+  flex: none;
+  color: var(--iui-success);
+}
+
+.lab-plan-group-count {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--lab-muted);
+}
+
+.lab-plan-group-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-left: 7px;
+  border-left: 2px solid color-mix(in srgb, var(--plan-accent, var(--lab-line)) 34%, transparent);
+}
+
+.lab-scope-divider {
+  width: 1px;
+  height: 14px;
+  flex: none;
+  margin: 0 2px;
+  background: var(--lab-line);
+}
+
+.lab-turn-plan-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding-right: 8px;
+  margin-right: 4px;
+  border-right: 1px solid var(--lab-line);
+}
+
+.lab-turn-plan-switcher::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==================== O(1)-Width Route Scope Dropdown ==================== */
+.lab-scope-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 248px;
+}
+
+.lab-scope-dropdown.is-full-width {
+  display: flex;
+  width: 100%;
+  max-width: none;
+}
+
+.experiment-workbench.lab-media-canvas .lab-scope-dropdown-trigger,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-scope-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--lab-pill-border, var(--lab-line));
+  border-radius: 8px;
+  background: var(--lab-pill-bg, var(--lab-paper));
+  color: var(--lab-ink);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.lab-scope-dropdown.is-full-width .lab-scope-dropdown-trigger {
+  width: 100%;
+}
+
+.experiment-workbench.lab-media-canvas .lab-scope-dropdown-trigger:hover,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-scope-dropdown-trigger:hover {
+  background: var(--lab-pill-hover, var(--iui-hover));
+  border-color: var(--lab-pill-border-hover, var(--iui-border-strong));
+}
+
+.experiment-workbench.lab-media-canvas .lab-scope-dropdown-trigger.is-filtered,
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-scope-dropdown-trigger.is-filtered {
+  border-color: var(--lab-cobalt-border, color-mix(in srgb, var(--lab-cta-bg, #2F6FD6) 44%, var(--lab-line)));
+  background: var(--lab-cobalt-soft, rgb(47 111 214 / 8%));
+  color: var(--lab-cobalt-ink, #2359B8);
+}
+
+.lab-scope-dropdown-icon {
+  flex: none;
+  opacity: .78;
+}
+
+.lab-scope-dropdown-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.lab-scope-dropdown-count {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lab-line) 55%, transparent);
+  color: var(--lab-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.lab-scope-dropdown-trigger.is-filtered .lab-scope-dropdown-count {
+  background: color-mix(in srgb, var(--lab-cobalt-ink, #2359B8) 14%, transparent);
+  color: var(--lab-cobalt-ink, #2359B8);
+}
+
+.lab-scope-dropdown-chevron {
+  flex: none;
+  color: var(--lab-muted);
+  transition: transform 160ms ease;
+}
+
+.lab-scope-dropdown.is-open .lab-scope-dropdown-chevron {
+  transform: rotate(180deg);
+}
+
+/* Portaled dropdown panel mounted on document.body (outside .experiment-workbench overflow: hidden) */
+.lab-scope-dropdown-menu {
+  --scope-bg: #FFFFFF;
+  --scope-border: rgba(15, 23, 42, 0.12);
+  --scope-ink: #0F172A;
+  --scope-muted: #64748B;
+  --scope-hover: #F1F5F9;
+  --scope-selected-bg: rgba(47, 111, 214, 0.1);
+  --scope-selected-ink: #1D4ED8;
+  --scope-divider: rgba(15, 23, 42, 0.08);
+  --scope-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.18), 0 4px 10px -4px rgba(15, 23, 42, 0.08);
+
+  position: fixed;
+  z-index: 1200;
+  max-width: min(360px, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--scope-border);
+  border-radius: 12px;
+  background: var(--scope-bg);
+  color: var(--scope-ink);
+  box-shadow: var(--scope-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scope-border) transparent;
+}
+
+.lab-scope-dropdown-menu[data-theme="dark"] {
+  --scope-bg: #161A22;
+  --scope-border: rgba(255, 255, 255, 0.12);
+  --scope-ink: #F1F5F9;
+  --scope-muted: #94A3B8;
+  --scope-hover: rgba(255, 255, 255, 0.07);
+  --scope-selected-bg: rgba(59, 124, 235, 0.2);
+  --scope-selected-ink: #93C5FD;
+  --scope-divider: rgba(255, 255, 255, 0.08);
+  --scope-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.32);
+}
+
+.lab-scope-dropdown-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--scope-divider);
+}
+
+.lab-scope-dropdown-heading {
+  padding: 2px 8px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--scope-muted);
+}
+
+.lab-scope-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--scope-ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.lab-scope-dropdown-item:hover {
+  background: var(--scope-hover);
+}
+
+.lab-scope-dropdown-item.is-selected {
+  background: var(--scope-selected-bg);
+  color: var(--scope-selected-ink);
+}
+
+.lab-scope-dropdown-item-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.lab-scope-dropdown-item-text strong {
+  font-weight: 550;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.lab-scope-dropdown-item.is-selected .lab-scope-dropdown-item-text strong {
+  font-weight: 650;
+}
+
+.lab-scope-dropdown-item-text small {
+  font-size: 10.5px;
+  color: var(--scope-muted);
+  line-height: 1.3;
+}
+
+.lab-scope-dropdown-item-text small.is-adopted {
+  color: #10B981;
+  font-weight: 600;
+}
+
+.lab-scope-dropdown-meta {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--scope-muted);
+}
+
+.lab-scope-dropdown-item.is-selected .lab-scope-dropdown-meta {
+  color: var(--scope-selected-ink);
+}
+
+.lab-scope-dropdown-check {
+  flex: none;
+  color: var(--scope-selected-ink);
 }

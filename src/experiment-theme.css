@@ -84,13 +84,23 @@
   border-color: var(--iui-border-strong);
 }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas :is(button:hover:not(:disabled):not(:where(.lab-context-menu-item, .lab-media-preview-pill button, .lab-code-open-link)), button[aria-pressed="true"], .lab-toolbar-popover > summary:hover) { color: var(--lab-ink); background: var(--iui-hover); }
-.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views { border-radius: 999px; padding: 2px; border: 1px solid var(--lab-pill-border); }
-.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views > button { border-radius: 999px; padding: 4px 11px; border: 0; background: transparent; }
-.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views > button[aria-pressed="false"] { color: var(--iui-label-ink); }
-.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views > button[aria-pressed="true"] {
-  background: var(--lab-cobalt-soft);
-  color: var(--lab-cobalt-ink);
-  font-weight: 600;
+.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views { border-radius: 9px; padding: 2px; gap: 2px; border: 1px solid var(--lab-pill-border); }
+.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views > button { height: 26px; min-height: 26px; border-radius: 7px; padding: 0 10px; border: 0; background: transparent; font-size: 12px; font-weight: 500; line-height: 1; }
+/* Keep the two adjacent view switches on one neutral surface. */
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-toolbar :is(.lab-workbench-views, .lab-canvas-mode-switch) > button[aria-pressed="false"]:not(:disabled) {
+  background: transparent;
+  color: var(--lab-muted);
+}
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-toolbar :is(.lab-workbench-views, .lab-canvas-mode-switch) > button[aria-pressed="false"]:hover:not(:disabled) {
+  background: var(--iui-hover);
+  color: var(--lab-ink);
+}
+.experiment-workbench.intelligent-ui-surface[data-theme] .lab-workbench-views > button[aria-pressed="true"],
+.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-toolbar :is(.lab-workbench-views, .lab-canvas-mode-switch) > button[aria-pressed="true"] {
+  background: var(--lab-pill-bg, var(--lab-paper));
+  color: var(--lab-ink);
+  font-weight: 500;
+  box-shadow: var(--lab-pill-shadow);
 }
 .experiment-workbench.intelligent-ui-surface[data-theme] :is(.lab-primary, .lab-composer-generate, .lab-canvas-add) {
   border-radius: 999px;

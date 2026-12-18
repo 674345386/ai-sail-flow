@@ -14,11 +14,12 @@ tools: [generate_image, build_video_storyboard, generate_grid_video, generate_vi
 
 ## 2. 前置资产与输入检查
 - 检查 `get_creative.imageReferences` 中的真实人物图、商品图、场景图 ID。
-- 九宫格路线需先准备 1–9 张有序关键帧图片 ID，且每张网格对应时长不超过 10 秒。
+- 九宫格路线需先准备 **2–9 张不同的**有序关键帧图片 ID（禁止用单张画面重复平铺），且每张网格对应时长不超过 10 秒。
+- 若需通过程序化脚本从母版关键帧派生多格变体（如黑白/起晕/全彩分镜格），派生出的单格图片必须以 `publish_experiment_file(purpose: "context")` 保存为过程参考素材，**不得**将其当作「拼合 3×3 分镜板」步骤的最终产物。
 
 ## 3. 标准画布拓扑与底层工具映射
 - **分支 A（多图要素直驱 R2V）**：`asset`（人物/商品/场景图）→ `step`（多图参考生视频，`tool: "generate_video"`，传入有序 `referenceIds`）→ `artifact`（视频片段）。
-- **分支 B（3×3 九宫格分镜）**：`step`（关键帧准备，`tool: "generate_image"`）→ `step`（拼合 3×3 故事板，`tool: "build_video_storyboard"`）→ `step`（网格生视频，`tool: "generate_grid_video"`）→ `step`（合成，`tool: "compose_video"`）。
+- **分支 B（3×3 九宫格分镜）**：`step`（关键帧准备，`tool: "generate_image"`）→ `step`（拼合 3×3 故事板，`tool: "build_video_storyboard"`，**必须携带该步骤的 `stepId` 与 2–9 张不同 `frameIds`**，确保画布该步骤真实绑定 3×3 故事板产物）→ `step`（网格生视频，`tool: "generate_grid_video"`）→ `step`（合成，`tool: "compose_video"`）。
 
 ## 4. Prompt 编译规范
 - **显式绑定槽位关系**：在 Prompt 中清晰说明每张参考图的角色与交互（例如“图 1 中的人物手持图 2 的产品，在图 3 的环境中完成展示动作”）。

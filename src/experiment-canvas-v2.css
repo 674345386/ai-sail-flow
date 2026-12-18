@@ -19,7 +19,9 @@
 .lab-turn-drawer-toggle, .lab-turn-all { flex: none; white-space: nowrap; }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas button.lab-turn-all {
   gap: 7px;
-  min-height: 34px;
+  height: 30px;
+  min-height: 30px;
+  border-radius: 8px;
   color: var(--lab-cobalt-ink);
   background: var(--lab-cobalt-soft);
   border: 1px solid var(--lab-cobalt-border);
@@ -35,15 +37,12 @@
 .lab-turn-all > span { font-variant-numeric: tabular-nums; }
 .lab-dual-tree-head > .lab-turn-all { flex: 1; justify-content: flex-start; }
 .lab-dual-tree-head > .lab-turn-all > span { margin-left: auto; }
-.lab-turn-navigation button.lab-turn-drawer-toggle { min-height: 34px; }
+.lab-turn-navigation button.lab-turn-drawer-toggle { height: 30px; min-height: 30px; border-radius: 8px; }
 .lab-media-canvas .lab-workbench-stats { font-size: 12px; }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-toolbar :is(.lab-workbench-views, .lab-canvas-mode-switch) > button {
-  min-height: 32px;
+  height: 26px;
+  min-height: 26px;
   font-size: 12px;
-}
-.experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-toolbar :is(.lab-workbench-views, .lab-canvas-mode-switch) > button[aria-pressed="true"] {
-  color: var(--lab-cobalt-ink);
-  background: var(--lab-cobalt-soft);
 }
 .experiment-workbench.intelligent-ui-surface[data-theme].lab-media-canvas .lab-toolbar .lab-canvas-mode-switch > button:disabled {
   opacity: .42;

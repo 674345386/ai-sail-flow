@@ -1,17 +1,21 @@
-/* ============================================================================
- * Prompt Composer V2 (Light Frosted Pill + Cascading Model Menu + Seasonal Snow)
- * ============================================================================ */
+/* A single writing surface across the launchpad, main and side conversations. */
+.iua-v2-composer-shell,
+.iua-v2-model-portal,
+.iua-v2-turbo-portal {
+  --iua-menu-shadow: 0 2px 5px rgb(0 0 0 / 5%), 0 10px 28px -6px rgb(0 0 0 / 12%);
+}
 
 .iua-v2-composer-shell {
   position: relative;
   width: 100%;
-  color: #202124;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  color: #191919;
+  font-family: var(--sail-font-ui);
 }
 
 .intelligent-agent .iua-workspace.is-launchpad .iua-v2-composer-shell {
-  --iua-v2-composer-min-height: 85px;
-  --iua-v2-composer-padding: 13px 8px 3px 16px;
+  --iua-v2-composer-min-height: clamp(136px, 20dvh, 166px);
+  --iua-v2-composer-padding: 18px 10px 10px;
+  --iua-v2-radius: 24px;
 }
 
 /* Floating Seasonal Snow & Controls above Composer (overlay so Main & Side Chat composers share exact bottom baseline) */
@@ -54,12 +58,12 @@
   right: -8px;
   bottom: calc(100% + 7px);
   padding: 6px 14px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid #e8e8e8;
   border-radius: 999px;
   background: #ffffff;
-  color: #202124;
+  color: #191919;
   font-size: 13px;
-  font-weight: 450;
+  font-weight: 400;
   line-height: 1.2;
   white-space: nowrap;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.04);
@@ -83,9 +87,9 @@
   padding: 0 11px 0 12px;
   border: 1px solid rgba(15, 23, 42, 0.06);
   border-radius: 999px;
-  background: #f1f3f4;
-  color: #202124;
-  font-size: 12.5px;
+  background: #f4f4f4;
+  color: #191919;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
@@ -98,30 +102,24 @@
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
 
-/* Outer Double-Rim Frosted Halo Wrapper */
+/* The border and focus state live on the frame, never on both layers. */
 .iua-v2-composer-frame {
   position: relative;
   z-index: 1;
-  padding: 4px;
-  border-radius: 28px;
-  border: 1px solid rgba(214, 222, 232, 0.85);
-  background: linear-gradient(180deg, rgba(248, 251, 255, 0.92) 0%, rgba(255, 255, 255, 0.88) 100%);
-  box-shadow:
-    0 6px 24px rgba(15, 23, 42, 0.055),
-    0 1px 3px rgba(15, 23, 42, 0.035);
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  border-radius: var(--iua-v2-radius, 20px);
+  border: 1px solid #e7e7e7;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 12px -6px rgb(0 0 0 / 10%);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .iua-workspace.is-launchpad .iua-v2-composer-frame {
-  padding: 2px;
-  border-radius: 27px;
+  border-color: #ededed;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 4px 8px -4px rgb(0 0 0 / 9%), 0 14px 24px -12px rgb(0 0 0 / 9%);
 }
 
-.iua-v2-composer-frame:focus-within {
-  border-color: rgba(180, 198, 224, 0.95);
-  box-shadow:
-    0 8px 28px rgba(15, 23, 42, 0.08),
-    0 1px 4px rgba(15, 23, 42, 0.04);
+.iua-v2-composer-shell .iua-v2-composer-frame:focus-within {
+  border-color: #bdbdbd;
 }
 
 /* Lift composer frame above the seasonal snow stage whenever an inline popover is open */
@@ -129,25 +127,19 @@
   z-index: 25;
 }
 
-/* Inner White Pill Composer Card (overrides legacy dark .iua-composer) */
-.intelligent-agent .iua-composer.iua-composer-v2,
-.intelligent-agent .iua-workspace.is-launchpad .iua-composer.iua-composer-v2,
-.intelligent-agent .iua-workspace.is-launchpad[data-launchpad-surface="light"] .iua-composer.iua-composer-v2 {
+.intelligent-agent .iua-composer.iua-composer-v2 {
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  min-height: var(--iua-v2-composer-min-height, 98px);
+  min-height: var(--iua-v2-composer-min-height, 100px);
   margin: 0;
-  padding: var(--iua-v2-composer-padding, 13px 14px 10px 16px) !important;
-  border: 1px solid #d7dce3 !important;
-  border-radius: 24px !important;
-  background: #ffffff !important;
-  color: #202124 !important;
-  box-shadow: none !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+  padding: var(--iua-v2-composer-padding, 14px 10px 10px);
+  border: 0;
+  border-radius: inherit;
+  background: #fff;
+  color: #191919;
+  box-shadow: none;
 }
 .intelligent-agent .iua-composer.iua-composer-v2.is-drag-over {
   border-color: #2563eb !important;
@@ -156,12 +148,6 @@
 
 .intelligent-agent .iua-composer.iua-composer-v2::before {
   display: none !important;
-}
-
-.intelligent-agent .iua-composer.iua-composer-v2:focus-within {
-  border-color: #c5d0de !important;
-  background: #ffffff !important;
-  box-shadow: none !important;
 }
 
 /* Subtle Frost Corner Filigree Clipped Inside Card */
@@ -220,15 +206,16 @@
   z-index: 1;
   display: block;
   width: 100%;
-  min-height: 30px;
+  flex: 1 0 auto;
+  min-height: 34px;
   max-height: 180px;
-  padding: 2px 4px 10px;
+  padding: 0 10px 8px;
   border: 0 !important;
   background: transparent;
-  color: #202124 !important;
-  caret-color: #202124 !important;
-  font-size: 15px;
-  line-height: 1.5;
+  color: #191919 !important;
+  caret-color: #191919 !important;
+  font-size: 14px;
+  line-height: 22px;
   resize: none;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -237,7 +224,7 @@
 
 .intelligent-agent .iua-composer.iua-composer-v2 textarea::placeholder,
 .intelligent-agent .iua-workspace.is-launchpad .iua-composer.iua-composer-v2 textarea::placeholder {
-  color: #6b7280 !important;
+  color: #757575 !important;
   opacity: 1;
 }
 
@@ -267,8 +254,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
-  margin-top: 2px;
+  min-height: 32px;
+  margin-top: 4px;
 }
 
 .iua-v2-toolbar-left {
@@ -286,20 +273,6 @@
   flex: none;
 }
 
-.iua-workspace.is-launchpad .iua-v2-toolbar {
-  min-height: 30px;
-}
-
-.intelligent-agent .iua-workspace.is-launchpad .iua-v2-model-trigger {
-  height: 30px;
-  gap: 4px;
-}
-
-.intelligent-agent .iua-workspace.is-launchpad :is(.iua-v2-icon-btn, .iua-v2-primary-btn) {
-  width: 30px;
-  height: 30px;
-}
-
 /* Hairline Icon Buttons (+, Mic) */
 .intelligent-agent .iua-v2-icon-btn {
   display: inline-grid;
@@ -311,14 +284,14 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #3c4043;
+  color: #696969;
   cursor: pointer;
   transition: background 140ms ease, color 140ms ease;
 }
 
 .intelligent-agent .iua-v2-icon-btn:hover:not(:disabled) {
-  background: #f1f3f4;
-  color: #202124;
+  background: #f4f4f4;
+  color: #191919;
 }
 
 .intelligent-agent .iua-v2-icon-btn.is-listening {
@@ -341,12 +314,12 @@
   min-width: 0;
   max-width: 100%;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 9px;
   background: transparent;
-  color: #202124;
-  font-size: 13.5px;
+  color: #191919;
+  font-size: 13px;
   line-height: 1.4;
   cursor: pointer;
   transition: background 140ms ease;
@@ -354,7 +327,7 @@
 
 .intelligent-agent .iua-v2-model-trigger:hover:not(:disabled),
 .intelligent-agent .iua-v2-model-trigger[aria-expanded="true"] {
-  background: #f1f3f4;
+  background: #f4f4f4;
 }
 
 .iua-v2-model-trigger-primary,
@@ -367,15 +340,25 @@
   text-overflow: ellipsis;
 }
 
+.iua-v2-model-mode {
+  flex: none;
+  color: #525252;
+  font-weight: 500;
+  padding-right: 8px;
+  margin-right: 2px;
+  border-right: 1px solid #e6e6e6;
+  line-height: 14px;
+}
+
 .iua-v2-model-trigger-primary {
-  color: #202124;
+  color: #525252;
   font-weight: 500;
 }
 
 .iua-v2-model-trigger-secondary {
-  color: #5f6368;
+  color: #6b6b6b;
   font-weight: 400;
-  flex-shrink: 2;
+  flex: none;
 }
 
 .intelligent-agent .iua-v2-model-trigger > svg,
@@ -390,13 +373,13 @@
   height: 16px;
   overflow: visible;
   stroke-width: 2.25;
-  color: #5f6368;
+  color: #6b6b6b;
 }
 
 /* Reconnecting Status */
 .iua-v2-reconnecting {
-  font-size: 11.5px;
-  color: #5f6368;
+  font-size: 12px;
+  color: #6b6b6b;
   white-space: nowrap;
   padding: 0 4px;
 }
@@ -417,9 +400,9 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #202124;
-  font-size: 13.5px;
-  font-weight: 450;
+  color: #191919;
+  font-size: 13px;
+  font-weight: 400;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -428,42 +411,33 @@
 
 .intelligent-agent .iua-v2-turbo-btn:hover:not(:disabled),
 .intelligent-agent .iua-v2-turbo-btn[aria-expanded="true"] {
-  background: #f1f3f4;
+  background: #f4f4f4;
 }
 
-/* Intelligent UI Toggle Pill */
+/* Use the indicator for state so the toolbar has a single primary action. */
 .intelligent-agent .iua-v2-iui-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid #e0e3e7;
-  border-radius: 999px;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
   background: transparent;
-  color: #5f6368;
-  font-size: 12px;
+  color: #757575;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1;
+  line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background 140ms ease, color 140ms ease;
 }
-
-.intelligent-agent .iua-v2-iui-toggle:hover:not(:disabled) {
-  background: #f1f3f4;
-  color: #202124;
-}
-
 .intelligent-agent .iua-v2-iui-toggle.is-on {
-  background: #eef4ff;
-  border-color: #c7dafb;
-  color: #1a56db;
+  color: #525252;
 }
-
-.intelligent-agent .iua-v2-iui-toggle.is-on:hover:not(:disabled) {
-  background: #e3edff;
-  border-color: #b2cdf9;
+.intelligent-agent .iua-v2-iui-toggle:hover:not(:disabled) {
+  background: #f4f4f4;
+  color: #191919;
 }
 
 .intelligent-agent .iua-v2-iui-toggle:disabled {
@@ -479,21 +453,22 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #b0b5bc;
+  border: 1px solid #aaa;
   flex: none;
   transition: background 140ms ease, box-shadow 140ms ease;
 }
 
 .intelligent-agent .iua-v2-iui-toggle.is-on .iua-v2-iui-dot {
-  background: #1a73e8;
-  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.18);
+  background: #3673d3;
+  border-color: transparent;
 }
 
 .iua-v2-turbo-portal {
   position: fixed;
   z-index: 1200;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  color: #202124;
+  font-family: var(--sail-font-ui);
+  -webkit-font-smoothing: antialiased;
+  color: #191919;
 }
 
 .iua-v2-turbo-popover {
@@ -505,18 +480,18 @@
   width: 248px;
   max-width: calc(100vw - 24px);
   padding: 6px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid #e8e8e8;
   border-radius: 14px;
   background: #ffffff;
-  color: #202124;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  color: #191919;
+  box-shadow: var(--iua-menu-shadow);
 }
 
 .iua-v2-turbo-head {
   padding: 5px 10px 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
-  color: #5f6368;
+  color: #6b6b6b;
   text-align: left;
 }
 
@@ -530,14 +505,14 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #202124;
+  color: #191919;
   text-align: left;
   cursor: pointer;
   transition: background 120ms ease;
 }
 
 .iua-v2-turbo-popover .iua-v2-turbo-option:hover:not(:disabled) {
-  background: #f1f3f4;
+  background: #f4f4f4;
 }
 
 .iua-v2-turbo-popover .iua-v2-turbo-option[aria-checked="true"] {
@@ -567,7 +542,7 @@
   font-size: 13px;
   font-weight: 500;
   line-height: 1.3;
-  color: #202124;
+  color: #191919;
 }
 
 .iua-v2-turbo-option[aria-checked="true"] strong {
@@ -576,9 +551,9 @@
 }
 
 .iua-v2-turbo-option small {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.35;
-  color: #5f6368;
+  color: #6b6b6b;
 }
 
 .iua-v2-turbo-option > svg {
@@ -596,30 +571,30 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #3c4043;
-  font-size: 12.5px;
-  font-weight: 450;
+  color: #696969;
+  font-size: 13px;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
 
 .iua-v2-turbo-popover .iua-v2-turbo-settings-btn:hover {
-  background: #f1f3f4;
-  color: #202124;
+  background: #f4f4f4;
+  color: #191919;
 }
 
 /* Light Context Ring & Popover inside Composer V2 */
 .iua-composer-v2 .iua-context-ring-btn {
   width: 30px;
   height: 30px;
-  color: #5f6368;
+  color: #6b6b6b;
 }
 
 .iua-composer-v2 .iua-context-ring-btn:hover,
 .iua-composer-v2 .iua-context-ring-btn[aria-expanded="true"] {
-  background: #f1f3f4;
-  color: #202124;
+  background: #f4f4f4;
+  color: #191919;
 }
 
 .iua-composer-v2 .iua-context-ring-track {
@@ -645,10 +620,10 @@
   border-color: rgba(15, 23, 42, 0.08);
   border-radius: 14px;
   background: #ffffff;
-  color: #202124;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --iua-text: #202124;
-  --iua-muted: #5f6368;
+  color: #191919;
+  box-shadow: var(--iua-menu-shadow);
+  --iua-text: #191919;
+  --iua-muted: #6b6b6b;
   --iua-line: #eceff3;
 }
 
@@ -662,7 +637,7 @@
   border: 1px solid #e0e3e7;
   border-radius: 999px;
   background: #f8f9fa;
-  color: #202124;
+  color: #191919;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -680,8 +655,8 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #f1f3f4;
-  color: #202124;
+  background: #f4f4f4;
+  color: #191919;
   cursor: pointer;
 }
 
@@ -689,13 +664,13 @@
   background: #e4e7eb;
 }
 
-/* Primary Action Button: Black Live Circle (Empty) vs Google Blue Arrow Circle (Active) */
+/* Live audio and send share a silhouette, with a darker enabled send state. */
 .intelligent-agent .iua-v2-primary-btn {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -704,12 +679,12 @@
 }
 
 .intelligent-agent .iua-v2-primary-btn.is-live {
-  background: #0b0d10;
+  background: #686868;
   color: #ffffff;
 }
 
 .intelligent-agent .iua-v2-primary-btn.is-live:hover:not(:disabled) {
-  background: #202124;
+  background: #191919;
   transform: scale(1.03);
 }
 
@@ -719,44 +694,44 @@
 }
 
 .intelligent-agent .iua-v2-primary-btn.is-send {
-  background: #1a73e8;
+  background: #171717;
   color: #ffffff;
-  box-shadow: 0 1px 4px rgba(26, 115, 232, 0.32);
 }
 
 .intelligent-agent .iua-v2-primary-btn.is-send:hover:not(:disabled) {
-  background: #1557b0;
+  background: #303030;
   transform: scale(1.03);
 }
 
 /* ============================================================================
- * Portal Model Popover & Cascading Right Submenu (Pixel-matched to Image 1)
+ * Model picker and cascading submenus
  * ============================================================================ */
 
 .iua-v2-model-portal {
   position: fixed;
   z-index: 1200;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  color: #202124;
+  font-family: var(--sail-font-ui);
+  -webkit-font-smoothing: antialiased;
+  color: #191919;
 }
 
 .iua-v2-model-card {
   width: 312px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   max-width: calc(100vw - 24px);
   padding: 10px 6px 8px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 16px;
+  border: 1px solid #e8e8e8;
+  border-radius: 14px;
   background: #ffffff;
-  box-shadow:
-    0 14px 40px rgba(15, 23, 42, 0.13),
-    0 2px 8px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--iua-menu-shadow);
 }
 
 .iua-v2-model-head {
-  padding: 3px 12px 7px;
-  font-size: 13px;
+  padding: 2px 10px 6px;
+  font-size: 12px;
   font-weight: 500;
-  color: #5f6368;
+  color: #6b6b6b;
 }
 
 .iua-v2-model-list {
@@ -773,10 +748,11 @@
   height: 36px;
   padding: 0 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
-  color: #202124;
-  font-size: 13.5px;
+  color: #191919;
+  font-size: 13px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
   transition: background 110ms ease;
@@ -784,7 +760,7 @@
 
 .iua-v2-model-row:hover,
 .iua-v2-model-row.is-hovered {
-  background: #f1f3f4;
+  background: #f4f4f4;
 }
 
 .iua-v2-model-icon-slot {
@@ -806,18 +782,35 @@
 }
 
 .iua-v2-model-name {
-  color: #202124;
-  font-weight: 450;
+  color: #191919;
+  font-weight: 400;
   white-space: nowrap;
-  flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+.iua-v2-model-row.is-orchestrator {
+  height: 50px;
+}
+.iua-v2-model-row.is-orchestrator .iua-v2-model-label-group {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+  justify-items: start;
+}
+.iua-v2-model-row.is-orchestrator .iua-v2-model-effort {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  max-width: 100%;
+  font-size: 12px;
+}
 .iua-v2-model-row.is-selected .iua-v2-model-name {
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .iua-v2-model-effort {
-  color: #5f6368;
+  color: #6b6b6b;
   font-weight: 400;
   line-height: 1.4;
   padding-block: 1px;
@@ -834,28 +827,28 @@
   height: 20px;
   padding: 0 6px 0 7px;
   border-radius: 999px;
-  background: #f1f3f4;
-  color: #5f6368;
-  font-size: 11px;
+  background: #f4f4f4;
+  color: #6b6b6b;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
 }
 
 .iua-v2-model-row:hover .iua-v2-new-pill,
 .iua-v2-model-row.is-hovered .iua-v2-new-pill {
-  background: #e6e9ed;
+  background: #e9e9e9;
 }
 
 .iua-v2-info-icon {
   display: inline-flex;
   align-items: center;
   flex: none;
-  color: #80868b;
+  color: #858585;
 }
 
 .iua-v2-row-chevron {
   flex: none;
-  color: #80868b;
+  color: #858585;
   margin-left: auto;
 }
 
@@ -873,12 +866,10 @@
   width: max-content;
   max-width: min(336px, calc(100vw - 24px));
   padding: 6px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid #e8e8e8;
   border-radius: 14px;
   background: #ffffff;
-  box-shadow:
-    0 12px 34px rgba(15, 23, 42, 0.13),
-    0 2px 8px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--iua-menu-shadow);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -925,9 +916,9 @@
 
 .iua-v2-sub-head {
   padding: 4px 10px 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
-  color: #5f6368;
+  color: #6b6b6b;
 }
 
 .iua-v2-sub-head-effort {
@@ -938,7 +929,7 @@
   padding: 5px 10px 6px;
   font-size: 13px;
   font-weight: 500;
-  color: #5f6368;
+  color: #6b6b6b;
 }
 
 .iua-v2-sub-row {
@@ -951,8 +942,9 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #202124;
-  font-size: 13.5px;
+  color: #191919;
+  font-size: 13px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
   transition: background 110ms ease;
@@ -960,7 +952,7 @@
 
 .iua-v2-sub-row:hover:not(:disabled),
 .iua-v2-sub-row.is-hovered {
-  background: #f1f3f4;
+  background: #f4f4f4;
 }
 
 .iua-v2-sub-label {
@@ -974,23 +966,23 @@
 
 .iua-v2-sub-label strong {
   font-weight: 500;
-  color: #202124;
+  color: #191919;
 }
 
 .iua-v2-sub-label span {
-  color: #5f6368;
+  color: #6b6b6b;
   font-weight: 400;
 }
 
 .iua-v2-sub-effort-label {
   flex: 1;
-  font-size: 13.5px;
-  font-weight: 450;
-  color: #202124;
+  font-size: 13px;
+  font-weight: 400;
+  color: #191919;
 }
 
 .iua-v2-sub-row.is-selected .iua-v2-sub-effort-label {
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .iua-v2-sub-effort-copy {
@@ -1004,17 +996,17 @@
 .iua-v2-sub-effort-copy strong {
   font-size: 13px;
   font-weight: 500;
-  color: #202124;
+  color: #191919;
 }
 
 .iua-v2-sub-effort-copy small {
-  font-size: 11px;
-  color: #5f6368;
+  font-size: 12px;
+  color: #6b6b6b;
 }
 
 .iua-v2-sub-check {
   flex: none;
-  color: #202124;
+  color: #191919;
   margin-left: auto;
 }
 
@@ -1031,11 +1023,11 @@
   max-height: 320px;
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 16px;
+  border: 1px solid #e8e8e8;
+  border-radius: 14px;
   background: #ffffff;
-  color: #202124;
-  box-shadow: 0 14px 38px rgba(15, 23, 42, 0.13), 0 2px 8px rgba(15, 23, 42, 0.06);
+  color: #191919;
+  box-shadow: var(--iua-menu-shadow);
   overflow: hidden;
 }
 
@@ -1045,17 +1037,17 @@
   justify-content: space-between;
   padding: 9px 14px 7px;
   border-bottom: 1px solid #eceff3;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
-  color: #5f6368;
+  color: #6b6b6b;
 }
 
 .iua-slash-head small {
   padding: 1px 7px;
   border-radius: 999px;
-  background: #f1f3f4;
-  color: #202124;
-  font-size: 11px;
+  background: #f4f4f4;
+  color: #191919;
+  font-size: 12px;
 }
 
 .iua-slash-list {
@@ -1074,14 +1066,14 @@
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: #202124;
+  color: #191919;
   text-align: left;
   cursor: pointer;
 }
 
 .iua-slash-item:hover,
 .iua-slash-item.is-active {
-  background: #f1f3f4;
+  background: #f4f4f4;
 }
 
 .iua-slash-icon {
@@ -1092,7 +1084,7 @@
   height: 28px;
   border-radius: 8px;
   background: #f4f6f9;
-  color: #3c4043;
+  color: #696969;
 }
 
 .iua-slash-copy {
@@ -1105,20 +1097,20 @@
 
 .iua-slash-copy strong {
   font-size: 13px;
-  font-weight: 550;
-  color: #202124;
+  font-weight: 500;
+  color: #191919;
 }
 
 .iua-slash-copy strong small {
   margin-left: 4px;
   font-weight: 400;
-  color: #5f6368;
+  color: #6b6b6b;
   font-size: 12px;
 }
 
 .iua-slash-copy span {
-  font-size: 11.5px;
-  color: #5f6368;
+  font-size: 12px;
+  color: #6b6b6b;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1128,10 +1120,10 @@
   flex: none;
   padding: 2px 7px;
   border-radius: 999px;
-  background: #f1f3f4;
-  color: #5f6368;
+  background: #f4f4f4;
+  color: #6b6b6b;
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -1144,17 +1136,25 @@
   padding: 16px 12px;
   text-align: center;
   font-size: 12px;
-  color: #5f6368;
+  color: #6b6b6b;
 }
 
 /* Responsive Narrow Chat Column Adjustments */
+/* Keep the actual model readable before collapsing secondary labels. */
+@container agent-composer (max-width: 760px) {
+  .iua-v2-model-mode { display: none; }
+}
+@container agent-composer (max-width: 620px) {
+  .iua-composer-v2 .iua-context-ring-text { display: none; }
+}
+@container agent-composer (max-width: 500px) {
+  .intelligent-agent .iua-v2-iui-toggle { padding-inline: 6px; gap: 3px; }
+  .iua-v2-iui-toggle > span:not(.iua-v2-iui-dot) { display: none; }
+}
 @container agent-composer (max-width: 390px) {
-  .iua-v2-model-trigger-secondary {
-    max-width: 88px;
-  }
-  .iua-v2-iui-toggle > span:not(.iua-v2-iui-dot) {
-    display: none;
-  }
+  .iua-v2-toolbar, .iua-v2-toolbar-left, .iua-v2-toolbar-right { gap: 1px; }
+  .intelligent-agent .iua-v2-model-trigger { padding-inline: 4px; gap: 4px; }
+  .iua-v2-model-trigger-secondary { display: none; }
   .iua-v2-turbo-btn > span {
     display: none;
   }

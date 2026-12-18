@@ -6,7 +6,7 @@
 }
 
 .bloub-perch[data-home="true"] {
-  --bloub-size: 78px;
+  --bloub-size: 54px;
   height: 0;
 }
 
@@ -14,8 +14,8 @@
 
 /* Leave the title its own line when the avatar would collide with it. */
 .bloub-perch[data-home="true"][data-space="compact"] {
-  --bloub-size: 62px;
-  height: 45px;
+  --bloub-size: 46px;
+  height: 28px;
 }
 
 .bloub-perch .bloub-companion {
@@ -39,9 +39,9 @@
   transition: left .58s ease-in-out, bottom .46s .45s ease-in, width .42s, height .42s;
 }
 .bloub-perch[data-spot="beside"] .bloub-companion {
-  --bloub-size: 52px;
-  left: calc(var(--title-gap) - 68px);
-  bottom: calc(var(--title-height) / 2);
+  --bloub-size: 40px;
+  left: calc(var(--title-gap) - 52px);
+  bottom: calc(var(--title-height) / 2 + 12px);
   animation: bloub-skip .94s both;
 }
 .bloub-perch:is([data-spot="above"], [data-spot="drift"]) .bloub-companion {
@@ -51,7 +51,7 @@
   animation: bloub-leap 1.15s both;
 }
 .bloub-perch[data-spot="drift"] .bloub-companion {
-  --bloub-size: 66px;
+  --bloub-size: 48px;
   left: min(77%, calc(100% - 112px));
   animation-name: bloub-skip;
 }
@@ -75,7 +75,7 @@
   opacity: 0;
 }
 .bloub-perch[data-spot="ledge"] .bloub-companion {
-  --bloub-size: 60px;
+  --bloub-size: 48px;
   left: min(26%, calc(var(--title-gap) - 84px));
 }
 .bloub-perch[data-pose="walk"] .bloub-companion {

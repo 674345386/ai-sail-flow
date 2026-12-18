@@ -33,7 +33,7 @@ import { MediaPreviewDialog, type PreviewMedia } from './MediaPreviewDialog';
 import { addCanvasReference, canvasModels, canvasNodeRatio, canvasOutputKind, canvasReference, composerStep, selectedCanvasRelations, type CanvasModel, type CanvasStatus } from './experiment-canvas-model';
 import { executionTurnCanvas, filterTurnCanvas, type TurnFilter, type TurnCanvasItem, type TurnPosition } from './experiment-turns';
 import { buildBracketCanvas, graphHasVideoContext, type BracketNodeData } from './experiment-bracket';
-import { ExperimentSplitWorkbench, ExperimentTreeFilterDrawer, summarizeExperimentSteps } from './ExperimentDualViews';
+import { buildPlanScopeGroups, buildProposalScopeGroups, ExperimentSplitWorkbench, ExperimentTreeFilterDrawer, isStepSummaryCompleted, matchesPlanScope, PROPOSAL_SCOPE_PREFIX, RouteScopeDropdown, summarizeExperimentSteps, UNGROUPED_PLAN_SCOPE } from './ExperimentDualViews';
 import ExperimentCanvasOutlineRail, { type CanvasOutlineItem } from './ExperimentCanvasOutlineRail';
 import type { SideChatSession, SideChatTarget } from '../shared/side-chat';
 
@@ -71,10 +71,11 @@ function WorkbenchPopover({ label, summary, children, className, closeOnAction =
   </details>;
 }
 
-export default function ExperimentWorkbench({ project, graph: incoming, codingRuns, agentRunning = false, activeAction, onOpenCodeRun, onGraph, onDraft, onExecute, onExecuteAction, onPlanReference, onProjectUpdate, disabled = false, active = true, theme, themeStyle, workflowControls, workflowRequest = 0, canvasStatus, sideChats = [], sideChatOpen = false, sideChatCreating = false, onToggleSideChat, onCreateSideChat, onOpenSideChatForTarget }: {
+export default function ExperimentWorkbench({ project, graph: incoming, codingRuns, agentRunning = false, activeAction, onOpenCodeRun, onGraph, onDraft, onExecute, onExecuteAction, onPlanReference, onProjectUpdate, disabled = false, active = true, theme, themeStyle, workflowControls, workflowRequest = 0, canvasStatus, locateRequest, sideChats = [], sideChatOpen = false, sideChatCreating = false, onToggleSideChat, onCreateSideChat, onOpenSideChatForTarget }: {
   project: Project; graph?: ExperimentGraph; onGraph: (graph: ExperimentGraph) => void; onDraft: (text: string) => void; onExecute?: (text: string) => void; onExecuteAction?: (action: AgentTurnAction, meta: AgentMessageAction) => void; onProjectUpdate?: (project: Project) => void; disabled?: boolean; active?: boolean; theme: ResolvedTheme;
   themeStyle?: CSSProperties; workflowControls?: ReactNode; workflowRequest?: number;
   canvasStatus?: CanvasStatus;
+  locateRequest?: { sourceId?: string; artifactId: string; url?: string; at: number } | null;
   codingRuns?: OrcaCodingArtifact[];
   agentRunning?: boolean;
   activeAction?: AgentMessageAction;
@@ -212,15 +213,31 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   const turnCanvas = useMemo(() => executionTurnCanvas(graph, project, sources, naturalRatios, turnPositions), [graph, project, sources, naturalRatios, turnPositions]);
   const hasVideoContext = useMemo(() => graphHasVideoContext(graph, project), [graph, project]);
   const bracketCanvas = useMemo(() => buildBracketCanvas(graph, project, sources), [graph, project, sources]);
+  const [activePlanScope, setActivePlanScope] = useState('');
   const stepSummaries = useMemo(() => summarizeExperimentSteps(graph, sources, hasVideoContext), [graph, sources, hasVideoContext]);
+  const planGroups = useMemo(() => buildPlanScopeGroups(graph, stepSummaries), [graph, stepSummaries]);
+  const proposalGroups = useMemo(() => buildProposalScopeGroups(planGroups), [planGroups]);
+  const activePlanGroup = useMemo(() => activePlanScope ? planGroups.find(group => group.id === activePlanScope) : undefined, [planGroups, activePlanScope]);
+  const activeProposalGroup = useMemo(() => activePlanScope.startsWith(PROPOSAL_SCOPE_PREFIX) ? proposalGroups.find(group => group.scopeId === activePlanScope) : undefined, [proposalGroups, activePlanScope]);
+  const scopedStepSummaries = useMemo(() => {
+    if (!activePlanScope) return stepSummaries;
+    return stepSummaries.filter(item => matchesPlanScope(item, activePlanScope));
+  }, [stepSummaries, activePlanScope]);
   const taxonomy = useMemo(() => resolveCanvasUnitTaxonomy(graph, stepSummaries.map(item => item.step)), [graph, stepSummaries]);
   const stepCraftById = useMemo(() => new Map(stepSummaries.map(item => [item.step.id, item.craftKind])), [stepSummaries]);
-  const filteredTurnCanvas = useMemo(() => filterTurnCanvas(turnCanvas, turnFilter, stepCraftById), [turnCanvas, turnFilter, stepCraftById]);
+  const filteredTurnCanvas = useMemo(() => filterTurnCanvas(turnCanvas, turnFilter, stepCraftById, activePlanScope), [turnCanvas, turnFilter, stepCraftById, activePlanScope]);
   const bracketMode = canvasMode === 'split';
   const turnMode = canvasMode === 'turns' && turnCanvas.turns.length > 0;
   const turnStepFilterId = turnFilter && 'stepId' in turnFilter ? turnFilter.stepId : '';
   const turnCraftFilter = turnFilter && 'craft' in turnFilter ? turnFilter.craft : 'all';
   const hasRepeatedSteps = new Set(filteredTurnCanvas.turns.map(turn => turn.stepId)).size < filteredTurnCanvas.turns.length;
+  useEffect(() => {
+    const isValidScope = planGroups.some(group => group.id === activePlanScope)
+      || proposalGroups.some(group => group.scopeId === activePlanScope);
+    if (activePlanScope && (planGroups.length <= 1 || !isValidScope)) {
+      setActivePlanScope('');
+    }
+  }, [activePlanScope, planGroups, proposalGroups]);
   useEffect(() => {
     if (turnFilter && !filteredTurnCanvas.turns.length) setTurnFilter(null);
   }, [turnFilter, filteredTurnCanvas.turns.length]);
@@ -257,7 +274,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
           label: `Turn ${turn.index}`,
           badge: turn.retryAttempt ? `系统重试 #${turn.retryAttempt}` : undefined,
           isRetry: !!turn.retryAttempt,
-          title: turn.title,
+          title: planGroups.length > 1 && !activePlanScope && turn.planTitle ? `${turn.title} · ${turn.planTitle}` : turn.title,
           minY,
           maxY,
         };
@@ -450,7 +467,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   useEffect(() => {
     if (view !== 'execution') { initialViewportFitRef.current = ''; return; }
     if (!active || (!graph.nodes.length && !(bracketMode && bracketCanvas.nodes.length))) return;
-    const fitScopeKey = `${project.id}:${canvasMode}:${turnMode}:${turnCraftFilter}:${turnStepFilterId}:${turnDrawerOpen}`;
+    const fitScopeKey = `${project.id}:${canvasMode}:${turnMode}:${activePlanScope}:${turnCraftFilter}:${turnStepFilterId}:${turnDrawerOpen}`;
     if (initialViewportFitRef.current === fitScopeKey && (!turnMode || initialTurnFit.current)) return;
     const timer = setTimeout(() => {
       if (!flow.current) return;
@@ -468,7 +485,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
       initialViewportFitRef.current = fitScopeKey;
     }, 100);
     return () => clearTimeout(timer);
-  }, [active, view, project.id, canvasMode, graph.nodes.length, turnMode, bracketMode, bracketCanvas.nodes.length, filteredTurnCanvas.turns.length, turnCraftFilter, turnStepFilterId, turnDrawerOpen]);
+  }, [active, view, project.id, canvasMode, graph.nodes.length, turnMode, bracketMode, bracketCanvas.nodes.length, filteredTurnCanvas.turns.length, activePlanScope, turnCraftFilter, turnStepFilterId, turnDrawerOpen]);
   useEffect(() => {
     if (!overviewFocus) return;
     if (turnMode && turnFilter && !filteredTurnCanvas.items.some(item => item.stepId === overviewFocus || item.canonicalId === overviewFocus)) {
@@ -482,6 +499,55 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     }, 150);
     return () => clearTimeout(timer);
   }, [overviewFocus, canvasMode, turnFilter]);
+  const lastHandledLocateRef = useRef(0);
+  useEffect(() => {
+    if (!locateRequest || locateRequest.at === lastHandledLocateRef.current) return;
+    lastHandledLocateRef.current = locateRequest.at;
+    setView('execution');
+    setCanvasMode('turns');
+    setDrawer(null);
+    setInspectorOpen(false);
+    setContextMenu(null);
+    const matchesEntry = (entry: TurnCanvasItem) => {
+      if (locateRequest.sourceId && (entry.item.sourceId === locateRequest.sourceId || entry.canonicalId === locateRequest.sourceId)) return true;
+      if (locateRequest.url && entry.item.url === locateRequest.url) return true;
+      return false;
+    };
+    const matchedOutput = turnCanvas.items.find(entry => entry.role === 'output' && matchesEntry(entry));
+    const matchedAny = matchedOutput || turnCanvas.items.find(entry => entry.role !== 'heading' && matchesEntry(entry));
+    const matchedGraphNode = graph.nodes.find(node =>
+      (locateRequest.sourceId && (node.sourceId === locateRequest.sourceId || node.id === locateRequest.sourceId))
+      || (locateRequest.url && node.url === locateRequest.url),
+    );
+    if (matchedAny) {
+      const targetTurn = turnCanvas.turns.find(t => t.id === matchedAny.turnId);
+      const targetScope = targetTurn?.planId || UNGROUPED_PLAN_SCOPE;
+      if (activePlanScope && activePlanScope !== targetScope) {
+        setActivePlanScope(planGroups.some(group => group.id === targetScope) ? targetScope : '');
+      }
+      if (turnFilter && !filteredTurnCanvas.items.some(item => item.id === matchedAny.id)) {
+        setTurnFilter(null);
+      }
+      setActiveTurnId(matchedAny.turnId);
+      setSelectedInstance(matchedAny.id);
+      if (matchedAny.canonicalId || matchedAny.stepId) setSelectedId(matchedAny.canonicalId || matchedAny.stepId);
+      const focusIds = targetTurn ? targetTurn.nodeIds.map(id => ({ id })) : [{ id: matchedAny.id }];
+      window.setTimeout(() => {
+        void flow.current?.fitView({ nodes: focusIds, padding: turnPadding(turnCanvas.turns.length > 1), maxZoom: 1, duration: 240 });
+      }, 140);
+      setNotice(`已定位到画布：${targetTurn ? `Turn ${targetTurn.index} · ${targetTurn.title}` : matchedAny.item.title}`);
+    } else if (matchedGraphNode) {
+      if (activePlanScope && activePlanScope !== (matchedGraphNode.planId || UNGROUPED_PLAN_SCOPE)) {
+        setActivePlanScope('');
+      }
+      setTurnFilter(null);
+      setSelectedId(matchedGraphNode.id);
+      setOverviewFocus(matchedGraphNode.id);
+      setNotice(`已定位到画布节点：${matchedGraphNode.title}`);
+    } else {
+      setNotice('该素材暂未绑定到当前执行画布中的具体节点。');
+    }
+  }, [locateRequest?.at]);
   const run = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
     if (workingRef.current) return;
     workingRef.current = true; setWorking(true); setError('');
@@ -885,15 +951,33 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   };
   void sideChats; void sideChatOpen; void sideChatCreating; void onToggleSideChat; void onCreateSideChat;
 
+  const selectPlanScope = (nextScope: string) => {
+    setActivePlanScope(nextScope);
+    setPlanId(nextScope && nextScope !== UNGROUPED_PLAN_SCOPE && !nextScope.startsWith(PROPOSAL_SCOPE_PREFIX) ? nextScope : '');
+    setSelectedId(undefined);
+    setSelectedInstance('');
+    setDrawer(null);
+    setInspectorOpen(false);
+    setContextMenu(null);
+    if (!nextScope) {
+      setTurnFilter(null);
+    } else if (turnFilter && 'stepId' in turnFilter) {
+      const targetSummary = stepSummaries.find(item => item.step.id === turnFilter.stepId);
+      if (!targetSummary || !matchesPlanScope(targetSummary, nextScope)) setTurnFilter(null);
+    }
+    initialTurnFit.current = false;
+    overviewRequested.current = true;
+    setActiveTurnId('');
+  };
   const selectTurnFilter = (filter: TurnFilter) => {
-    setPlanId(filter && 'stepId' in filter ? graph.nodes.find(node => node.id === filter.stepId)?.planId || '' : '');
+    setPlanId(filter && 'stepId' in filter ? graph.nodes.find(node => node.id === filter.stepId)?.planId || '' : (activePlanScope && activePlanScope !== UNGROUPED_PLAN_SCOPE && !activePlanScope.startsWith(PROPOSAL_SCOPE_PREFIX) ? activePlanScope : ''));
     setSelectedId(undefined);
     setSelectedInstance('');
     setDrawer(null);
     setInspectorOpen(false);
     setContextMenu(null);
     if (narrowCanvas) setTurnDrawerOpen(false);
-    if (!filter && !turnFilter && view === 'execution' && !narrowCanvas) { fit(); return; }
+    if (!filter && !turnFilter && !activePlanScope && view === 'execution' && !narrowCanvas) { fit(); return; }
     if (view === 'execution' && filter && 'stepId' in filter && filter.stepId === turnStepFilterId) {
       if (activeOutlineId) handleOutlineSelect(activeOutlineId);
       return;
@@ -903,10 +987,14 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     setActiveTurnId('');
     setTurnFilter(filter);
   };
+  const isScopedOrFiltered = !!turnFilter || !!activePlanScope;
   const allSteps = (
-    <button type="button" className="lab-turn-all" aria-pressed={!turnFilter} title={taxonomy.fitAllTitle}
-      onClick={() => selectTurnFilter(null)}>
-      <LayoutGrid size={14} />{turnFilter ? taxonomy.showAllLabel : taxonomy.allLabel} <span>{stepSummaries.length}</span>
+    <button type="button" className="lab-turn-all" aria-pressed={!isScopedOrFiltered} title={taxonomy.fitAllTitle}
+      onClick={() => {
+        if (activePlanScope) setActivePlanScope('');
+        selectTurnFilter(null);
+      }}>
+      <LayoutGrid size={14} />{isScopedOrFiltered ? taxonomy.showAllLabel : taxonomy.allLabel} <span>{isScopedOrFiltered ? `${scopedStepSummaries.length}/${stepSummaries.length}` : stepSummaries.length}</span>
     </button>
   );
   const openExecution = (result?: { stepId: string; id: string }) => {
@@ -916,6 +1004,13 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     }
     setView('execution');
     setCanvasMode('turns');
+    if (result) {
+      const targetStep = graph.nodes.find(node => node.id === result.stepId);
+      const targetScope = targetStep?.planId || UNGROUPED_PLAN_SCOPE;
+      if (activePlanScope && activePlanScope !== targetScope) {
+        setActivePlanScope(planGroups.some(group => group.id === targetScope) ? targetScope : '');
+      }
+    }
     selectTurnFilter(result ? { stepId: result.stepId } : null);
     if (result) setActiveTurnId(turnCanvas.turns.find(turn => turn.runId === result.id)?.id || '');
   };
@@ -939,8 +1034,9 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
           <button type="button" disabled aria-disabled="true" aria-pressed={false} title="依赖图暂未开放"><GitBranch size={13} />依赖图</button>
         </div>
       )}
-      {view === 'execution' && !!graph.nodes.length && <span className="lab-workbench-stats" role="status">
-        {turnMode ? taxonomy.statsText(stepSummaries.filter(item => item.step.status === 'completed').length, stepSummaries.length)
+      {view === 'execution' && !!graph.nodes.length && <span className="lab-workbench-stats" role="status" title={activeProposalGroup ? `提案 ${activeProposalGroup.proposalIndex}` : activePlanGroup ? activePlanGroup.title : undefined}>
+        {turnMode
+          ? `${taxonomy.statsText(scopedStepSummaries.filter(isStepSummaryCompleted).length, scopedStepSummaries.length)}${activeProposalGroup ? ` · 提案 ${activeProposalGroup.proposalIndex}` : activePlanGroup ? ` · ${activePlanGroup.title}` : proposalGroups.length > 1 ? ` · ${proposalGroups.length} 轮提案（${proposalGroups.map(item => `提案${item.proposalIndex}:${item.totalCount}`).join(' / ')}）` : ''}`
           : <>{completed} 个节点已完成{stale > 0 && <span> · {stale} 需更新</span>}</>}
       </span>}
       <div className="lab-toolbar-actions">
@@ -984,14 +1080,26 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
           <button type="button" className="lab-turn-drawer-toggle" onClick={() => setTurnDrawerOpen(true)} title={taxonomy.expandListTitle}>
             <ChevronRight size={14} />{taxonomy.listLabel}
           </button>
+          {planGroups.length > 1 && (
+            <RouteScopeDropdown
+              planGroups={planGroups}
+              proposalGroups={proposalGroups}
+              planScope={activePlanScope}
+              onPlanScope={selectPlanScope}
+              totalCount={stepSummaries.length}
+              completedCount={stepSummaries.filter(isStepSummaryCompleted).length}
+              allLabel={taxonomy.allLabel}
+              theme={theme}
+            />
+          )}
           {turnFilter && allSteps}
         </>}
         <nav ref={turnNavRef} aria-label="尝试轮次">
           {filteredTurnCanvas.turns.map(turn => (
             <button type="button" key={turn.id} data-turn-id={turn.id} aria-pressed={activeOutlineId === turn.id}
-              title={`Turn ${turn.index} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id)}>
+              title={`Turn ${turn.index}${turn.draftOfTurnIndex ? '（未执行草稿）' : ''}${turn.planTitle ? ` · ${turn.planTitle}` : ''} · ${turn.title}`} onClick={() => handleOutlineSelect(turn.id)}>
               <span>Turn {turn.index}</span>
-              {turn.retryAttempt ? <em className="lab-turn-pill-retry">系统重试 #{turn.retryAttempt}</em> : null}
+              {turn.draftOfTurnIndex ? <em className="lab-turn-pill-retry">草稿</em> : turn.retryAttempt ? <em className="lab-turn-pill-retry">系统重试 #{turn.retryAttempt}</em> : null}
               <small>{turn.title}</small>
             </button>
           ))}
@@ -1199,6 +1307,10 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
               <div className="lab-dual-shell">
                 {turnDrawerOpen && <ExperimentTreeFilterDrawer
                   summaries={stepSummaries}
+                  planGroups={planGroups}
+                  proposalGroups={proposalGroups}
+                  planScope={activePlanScope}
+                  onPlanScope={selectPlanScope}
                   filter={turnFilter}
                   currentStepId={filteredTurnCanvas.turns.find(turn => turn.id === activeOutlineId)?.stepId}
                   hasVideoContext={hasVideoContext}
@@ -1208,6 +1320,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
                   onFilter={selectTurnFilter}
                   previewByRun={previewByRun}
                   onOpenCodeRun={onOpenCodeRun}
+                  theme={theme}
                 />}
                 <div className="lab-turns-right">
                   {flowElement}

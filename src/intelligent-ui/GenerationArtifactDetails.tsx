@@ -4,6 +4,21 @@ import type { AgentImage } from '../../shared/domain';
 import type { AgentArtifact } from './AgentArtifacts';
 import type { VideoReferenceMedia } from './video-artifact';
 
+const OPAQUE_GENERATED_NAME_RE = /^(?:agent-image|minimax|experiment|storyboard|video|local|composed|grid|frame|output)-[0-9a-f-]{8,}(?:\.[a-z0-9]+)?$/i;
+const UUID_ONLY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[a-z0-9]+)?$/i;
+
+function isOpaqueReferenceLabel(value?: string): boolean {
+  const trimmed = (value || '').trim();
+  if (!trimmed) return true;
+  return OPAQUE_GENERATED_NAME_RE.test(trimmed) || UUID_ONLY_RE.test(trimmed);
+}
+
+function referenceSecondaryText(reference: VideoReferenceMedia): string | undefined {
+  const candidate = (reference.filename || '').trim();
+  if (!candidate || candidate === reference.title.trim() || isOpaqueReferenceLabel(candidate)) return undefined;
+  return candidate;
+}
+
 export function GenerationArtifactDetails({ fields, prompt, references, optimizedPrompt, onOpen }: {
   fields: { label: string; value: string | number }[]; prompt: string; references: VideoReferenceMedia[];
   optimizedPrompt?: string; onOpen?: (id: string) => void;
@@ -15,13 +30,18 @@ export function GenerationArtifactDetails({ fields, prompt, references, optimize
     catch { setNotice('复制未成功，可以直接选中下方提示词复制。'); }
   };
   return <>
-    <dl className="iua-video-fields">{fields.map(field => <div key={field.label}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>
+    <section className="iua-video-references"><h3>参考素材 <span>({references.length})</span></h3>{references.length ? <ol>{references.map((reference, index) => {
+      const roleLabel = reference.role === 'first_frame' ? '首帧' : reference.role === 'last_frame' ? '尾帧' : reference.role === 'reference_video' ? '参考视频' : '参考图';
+      const displayTitle = isOpaqueReferenceLabel(reference.title) ? `${roleLabel} ${index + 1}` : reference.title;
+      const secondary = referenceSecondaryText(reference);
+      return <li key={`${reference.id}:${index}`}><button type="button" disabled={!reference.artifactId || !onOpen} onClick={() => { if (reference.artifactId) onOpen?.(reference.artifactId); }}>
+        {reference.url && reference.role !== 'reference_video' ? <img src={reference.url} alt={displayTitle} loading="lazy" /> : <ImageIcon size={24} />}
+        <span><strong>{roleLabel} · {index + 1}</strong><span>{displayTitle}</span>{secondary && <small>{secondary}</small>}{!reference.url && <small>本地参考文件暂不可用</small>}</span>
+      </button></li>;
+    })}</ol> : <p>本次没有记录参考素材。</p>}</section>
     <section className="iua-video-prompt"><header><h3>完整提示词</h3><button type="button" onClick={() => void copyPrompt()}><Copy size={14} />{copied ? '已复制' : '复制'}</button></header><p>{prompt}</p>{notice && <p className="iua-video-detail-note" role="status">{notice}</p>}</section>
     {optimizedPrompt && <section className="iua-video-prompt"><h3>优化后提示词</h3><p>{optimizedPrompt}</p></section>}
-    <section className="iua-video-references"><h3>参考素材 <span>({references.length})</span></h3>{references.length ? <ol>{references.map((reference, index) => <li key={`${reference.id}:${index}`}><button type="button" disabled={!reference.artifactId || !onOpen} onClick={() => { if (reference.artifactId) onOpen?.(reference.artifactId); }}>
-      {reference.url && reference.role !== 'reference_video' ? <img src={reference.url} alt={reference.title} loading="lazy" /> : <ImageIcon size={24} />}
-      <span><strong>{reference.role === 'first_frame' ? '首帧' : reference.role === 'last_frame' ? '尾帧' : reference.role === 'reference_video' ? '参考视频' : '参考图'} · {index + 1}</strong><span>{reference.title}</span><small>{reference.filename || reference.id}</small>{!reference.url && <small>本地参考文件暂不可用</small>}</span>
-    </button></li>)}</ol> : <p>本次没有记录参考素材。</p>}</section>
+    <dl className="iua-video-fields">{fields.map(field => <div key={field.label}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>
   </>;
 }
 

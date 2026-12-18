@@ -1,6 +1,6 @@
 import { DEFAULT_IMAGE_MODEL } from '../shared/image-generation-options';
 import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from 'react';
-import { Activity as ActivityIcon, Archive, ArchiveRestore, BookOpen, Check, ChevronRight, FolderOpen, Images, Info, Layers, LoaderCircle, Package, PanelLeftClose, PanelLeftOpen, Pin, Plus, Settings, SquareTerminal, X } from 'lucide-react';
+import { Activity as ActivityIcon, Archive, ArchiveRestore, BookOpen, Check, ChevronRight, FolderOpen, Images, Info, Layers, LoaderCircle, Package, PanelLeft, PanelLeftClose, PanelLeftOpen, Pin, Plus, Settings, SquareTerminal, X } from 'lucide-react';
 import { defaultProjectId, defaultWorkspace, emptyProject, type Project, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { api, INVITE_REQUIRED_EVENT } from './api';
 import { promptMediaKind } from '../shared/prompt-media';
@@ -34,6 +34,7 @@ import LandingPlayground from './LandingPlayground';
 import LandingPageEditor from './LandingPageEditor';
 import LandingAnnouncement from './LandingAnnouncement';
 import ScrollBrand from "./ScrollBrand";
+import { ShaderBorder } from './ShaderBackdrop';
 import LandingSections from './LandingSections';
 import LandingToc from './LandingToc';
 import LandingBackground from './LandingBackground';
@@ -168,7 +169,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [searchPaletteOpen, setSearchPaletteOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => { try { return localStorage.getItem('sop-sidebar-collapsed') === 'true'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('sop-sidebar-collapsed', String(sidebarCollapsed)); } catch {} }, [sidebarCollapsed]);
   const [sidebarPinned, setSidebarPinned] = useState(() => { try { return localStorage.getItem('sop-sidebar-pinned') !== 'false'; } catch { return true; } });
@@ -248,7 +249,7 @@ export default function App() {
   const [showLangfuseDev, setShowLangfuseDev] = useState(false);
   const [taskAssetSummary, setTaskAssetSummary] = useState<{ projectId: string; count: number } | null>(null);
   const [taskAssetsProjectId, setTaskAssetsProjectId] = useState<string | null>(null);
-  const [launchpadDark, setLaunchpadDark] = useState(false);
+  const [launchpadSurface, setLaunchpadSurface] = useState<'light' | 'dark' | null>(null);
   const closeTaskAssets = useCallback(() => setTaskAssetsProjectId(null), []);
   const receiveTaskAssetCount = useCallback((id: string, count: number | null) => {
     setTaskAssetSummary(current => count !== null ? { projectId: id, count } : current?.projectId === id ? null : current);
@@ -554,7 +555,7 @@ export default function App() {
     const shortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !showLanding && !componentLibrary) {
         event.preventDefault();
-        setSearchPaletteOpen(value => !value);
+        if (!event.repeat) setSearchQuery(value => value === null ? '' : null);
       }
     };
     window.addEventListener('keydown', shortcut);
@@ -1013,6 +1014,15 @@ export default function App() {
   if ((publicAuthRequired && !auth.initialized) || !inviteGate.initialized) return <div className="boot-screen"><LoaderCircle className="spin" /><p>{L.boot.restoring}</p></div>;
   const inviteBlocked = inviteGate.enabled && !inviteGate.verified;
   const landingVisible = !componentLibrary && (showLanding || inviteBlocked || (publicAuthRequired && !auth.session));
+  const sparkGallery = (
+    <SparkGalleryModal
+      open={sparkModal.open}
+      initialItemId={sparkModal.itemId}
+      onClose={closeSparkModal}
+      onEnterLab={() => { closeSparkModal(); enterWorkspace(); }}
+      onExecutePrompt={(prompt, files) => { closeSparkModal(); startAgentEntry(prompt, files, { autoSubmit: true }); }}
+    />
+  );
   if (landingVisible && landingMode === 'agent') return <>
     <Suspense fallback={<div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#fff', color: '#252722' }}><LoaderCircle className="spin" size={22} aria-label="正在打开 Agent 创作首页" /></div>}>
       <AgentLandingPage onStart={startAgentEntry} onAccount={openAuth} accountName={auth.user ? authDisplayName(auth.user) : undefined} busy={!!busy || pendingAgentPrompt !== null} error={error || bootError} />
@@ -1024,7 +1034,11 @@ export default function App() {
   if (landingVisible) return <div className="landing-page landing-dark landing-prompt-page landing-vgpu-page">
     <LandingAnnouncement onEnter={() => openSparkModal()} />
     <header className="landing-nav">
-      <button className="landing-brand" onClick={() => setShowLanding(true)} aria-label={L.nav.home}><img className="landing-brand-logo" src={LANDING_BRAND_MARK} alt="" width={30} height={30} /><ScrollBrand /></button>
+      <button className="landing-brand" onClick={() => setShowLanding(true)} aria-label={L.nav.home}>
+        <ShaderBorder variant="masthead" />
+        <img className="landing-brand-logo" src={LANDING_BRAND_MARK} alt="" width={30} height={30} />
+        <ScrollBrand />
+      </button>
       <nav className="landing-links" aria-label={L.nav.aria}>
         <a href="#tools">Products</a>
         <a href="/research">Research</a>
@@ -1043,13 +1057,7 @@ export default function App() {
     <footer className="gf-footer"><nav><a href="#create">{L.footer.top}</a><button onClick={() => openSparkModal()}>{L.footer.enter}</button></nav></footer>
     <LandingPlayground />
     <LandingPageEditor accountKey={auth.user?.id || ''} />
-    <SparkGalleryModal
-      open={sparkModal.open}
-      initialItemId={sparkModal.itemId}
-      onClose={closeSparkModal}
-      onEnterLab={() => { closeSparkModal(); enterWorkspace(); }}
-      onExecutePrompt={(prompt, files) => { closeSparkModal(); startAgentEntry(prompt, files, { autoSubmit: true }); }}
-    />
+    {sparkGallery}
     {profileDialog}
     {authDialog}
     {inviteDialog}
@@ -1082,7 +1090,12 @@ export default function App() {
   const agentWorkflow = agentConversationVisible;
   const sharedAgentBackground = agentWorkflow && agentTheme.hasWorkspaceBackground;
   const chatBackground = sharedAgentBackground && agentTheme.usesBackground('chat');
-  const isLaunchpadDark = agentConversationVisible && launchpadDark;
+  const launchpadVisible = agentConversationVisible && launchpadSurface !== null;
+  const isLaunchpadDark = launchpadVisible && launchpadSurface === 'dark';
+  const sidebarToggle = <button type="button" className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}>
+    {launchpadVisible ? <PanelLeft size={18} aria-hidden="true" /> : <SidebarToggleIcon expanded={!sidebarIsCollapsed} />}
+  </button>;
+  const workspaceAccountMenu = <AccountMenu variant={launchpadVisible ? 'launchpad' : 'workspace'} theme={studioWhiteShell && !isLaunchpadDark ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} animateTriggerAvatar busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={() => openConfiguration('models')} onSignOut={() => { void signOut(); }} />;
   return <div className={`app-shell ${componentLibrary ? 'component-library-page' : ''} ${agentWorkflow && (!studioWhiteShell || isLaunchpadDark) ? 'workflow-dark' : ''} ${isLaunchpadDark ? 'is-launchpad-dark' : ''} ${sidebarIsCollapsed ? 'sidebar-collapsed' : ''} ${sidebarAutoHide ? 'sidebar-auto-hide' : ''} ${sidebarAutoHide && sidebarEdgeReveal ? 'sidebar-edge-reveal' : ''}`} data-agent-theme={shellTheme} data-launchpad-dark={isLaunchpadDark ? 'on' : 'off'} data-agent-background={sharedAgentBackground ? 'on' : 'off'} style={sharedAgentBackground ? agentTheme.backgroundStyle : undefined}>
     {!componentLibrary && project && workspaceVisible && <>
     {(sharedAgentBackground || backgroundControlsOpen) && <div className="agent-global-background"><LandingBackground storageKey="sail-workspace-bg-v1" uiStorageKey="sail-workspace-bg-ui-v1" onBaseColorChange={agentTheme.setBackgroundBase} controlsOpen={backgroundControlsOpen} onControlsClose={closeBackgroundControls} backgroundEnabled={sharedAgentBackground} /></div>}
@@ -1097,7 +1110,11 @@ export default function App() {
         setLandingMode('home');
         setShowLanding(true);
         window.scrollTo(0, 0);
-      }}><span className="sidebar-brand-mark"><OriginalSailMark /></span><strong className="sidebar-brand-name">AI Creative Lab</strong></a><div className="sidebar-brand-actions">{sidebarAutoHideEligible && (sidebarPinned ? <button type="button" className="icon-btn sidebar-pin-btn is-pinned" aria-pressed={true} aria-label="取消固定侧边栏" title="取消固定（工作台展开时自动隐藏）" onClick={unpinSidebar}><Pin size={14} strokeWidth={1.9} aria-hidden="true" /></button> : <button type="button" className="sidebar-pin-btn" aria-pressed={false} aria-label="固定侧边栏" title="固定侧边栏（工作台展开时不自动隐藏）" onClick={pinSidebar}><Pin size={13} strokeWidth={1.85} aria-hidden="true" /><span>固定</span></button>)}{!sidebarAutoHide && <button type="button" className="icon-btn sidebar-toggle sidebar-collapse-toggle" aria-label={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} title={sidebarIsCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-expanded={!sidebarIsCollapsed} aria-controls="workspace-sidebar" onClick={() => { setSidebarOpen(false); setSidebarCollapsed(!sidebarIsCollapsed); }}><SidebarToggleIcon expanded={!sidebarIsCollapsed} /></button>}</div></div>
+      }}>
+        {!sidebarIsCollapsed && <ShaderBorder variant="workspace" />}
+        <span className="sidebar-brand-mark"><OriginalSailMark /></span>
+        <strong className="sidebar-brand-name">AI Creative Lab</strong>
+      </a><div className="sidebar-brand-actions">{sidebarAutoHideEligible && (sidebarPinned ? <button type="button" className="icon-btn sidebar-pin-btn is-pinned" aria-pressed={true} aria-label="取消固定侧边栏" title="取消固定（工作台展开时自动隐藏）" onClick={unpinSidebar}><Pin size={14} strokeWidth={1.9} aria-hidden="true" /></button> : <button type="button" className="sidebar-pin-btn" aria-pressed={false} aria-label="固定侧边栏" title="固定侧边栏（工作台展开时不自动隐藏）" onClick={pinSidebar}><Pin size={13} strokeWidth={1.85} aria-hidden="true" /><span>固定</span></button>)}{!sidebarAutoHide && !launchpadVisible && sidebarToggle}</div></div>
       <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => openNewCreative()}><Plus size={15} strokeWidth={1.75} aria-hidden="true" /><span>新建会话</span></button>
       <nav className="sidebar-primary-nav" aria-label="主导航">
         <button type="button" className={`nav-item sidebar-media-button ${showMediaLibrary ? 'active' : ''}`} aria-label="所有媒体" title="所有媒体" aria-pressed={showMediaLibrary} disabled={!!busy} onClick={() => { setShowGenerationTasks(false); setShowLangfuseDev(false); setShowMediaLibrary(true); setSidebarOpen(false); }}><Images size={15} strokeWidth={1.5} aria-hidden="true" /><span>所有媒体</span></button>
@@ -1106,7 +1123,7 @@ export default function App() {
         <button type="button" className={`nav-item sidebar-langfuse-button ${showLangfuseDev ? 'active' : ''}`} aria-label="Langfuse 开发者监控" title="Langfuse 开发者监控" aria-pressed={showLangfuseDev} onClick={openLangfuseDev}><SquareTerminal size={15} strokeWidth={1.5} aria-hidden="true" /><span>Langfuse 后台</span></button>
         <a href="/research" className="nav-item sidebar-research-button" title="Research" aria-label="Research"><BookOpen size={15} strokeWidth={1.5} aria-hidden="true" /><span>Research</span></a>
       </nav>
-      <ProjectNavigation collapsed={sidebarIsCollapsed} onExpand={() => { setSidebarCollapsed(false); }} onSearch={() => setSearchPaletteOpen(true)} groups={projectGroups} creatives={historyProjects} currentId={showGenerationTasks || showLangfuseDev ? '' : project.id} currentParentId={project.parentProjectId} busy={!!busy} running={running} showArchived={showArchived} onShowArchived={setShowArchived}
+      <ProjectNavigation collapsed={sidebarIsCollapsed} onExpand={() => { setSidebarCollapsed(false); }} onSearch={query => setSearchQuery(query ?? '')} groups={projectGroups} creatives={historyProjects} currentId={showGenerationTasks || showLangfuseDev ? '' : project.id} currentParentId={project.parentProjectId} busy={!!busy} running={running} showArchived={showArchived} onShowArchived={setShowArchived}
         agentActivities={agentActivity.activities} unreadIds={agentActivity.unreadIds}
         onNewProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onRenameProject={editParentProject}
         onDeleteProject={group => { setError(''); setWorkspaceProjectToDelete(group); }} onNewCreative={openNewCreative} onSelect={switchProject} onArchive={setProjectArchived} />
@@ -1115,12 +1132,14 @@ export default function App() {
       )}
       <div className="sidebar-footer-row">
         <button type="button" className={`sidebar-settings-btn${settingsTab !== null ? ' active' : ''}`} title="设置" aria-label="设置" onClick={() => openConfiguration('general')}><Settings size={15} strokeWidth={1.6} aria-hidden="true" /><span>设置</span></button>
-        <div className="sidebar-account-row">
-          <AccountMenu variant="workspace" theme={studioWhiteShell && !isLaunchpadDark ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} animateTriggerAvatar busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={() => openConfiguration('models')} onSignOut={() => { void signOut(); }} />
-        </div>
+        {!launchpadVisible && <div className="sidebar-account-row">{workspaceAccountMenu}</div>}
       </div>
     </aside>
-    {searchPaletteOpen && <WorkspaceSearchPalette creatives={historyProjects} groups={projectGroups} busy={!!busy} onChoose={id => { setShowArchived(false); void switchProject(id); }} onCreateCreative={openNewCreative} onCreateProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }} onClose={() => setSearchPaletteOpen(false)} />}
+    {searchQuery !== null && <WorkspaceSearchPalette creatives={historyProjects} groups={projectGroups}
+      initialQuery={searchQuery} theme={shellTheme} initialArchived={showArchived} currentId={project.id} busy={!!busy}
+      onChoose={item => { setShowArchived(Boolean(item.archivedAt)); void switchProject(item.id); }}
+      onCreateCreative={openNewCreative} onCreateProject={() => { setError(''); setOrganizationDialog({ kind: 'project-new', parentId: '', title: '' }); }}
+      onClose={() => setSearchQuery(null)} />}
     </>}
     <div className="main-shell">
       {!componentLibrary && <button className="icon-btn sidebar-toggle mobile-menu mobile-menu-fab" aria-label={sidebarOpen ? '关闭导航' : '打开导航'} title={sidebarOpen ? '关闭导航' : '打开导航'} aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(!sidebarOpen)}><SidebarToggleIcon expanded={sidebarOpen} /></button>}
@@ -1144,7 +1163,7 @@ export default function App() {
         {project.archivedAt && <div className="banner sample"><Archive size={16} /><span>此创意已归档，素材和制作结果仍保存在本机。</span><button disabled={!!busy || running} onClick={() => setProjectArchived(project.id, false)}>恢复到所属工作空间 <ArchiveRestore size={14} /></button></div>}
         {error && <div className="banner error" role="alert"><Info size={16} /><span>{error}</span><button aria-label="关闭错误提示" onClick={() => setError('')}><X size={16} /></button></div>}
         <div className="unified-workspace">
-          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={editorKey} saveDraft={isDraft(project) ? saveDraft : undefined} onDraftChange={isDraft(project) ? putSessionCache : undefined} focusRequest={focusRequest} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={isDraft(project) || updates?.connected} historyError={isDraft(project) && status.configured === false ? '创作 Agent 当前仅开放内部体验。' : updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onBloubChange={updateAccountBloub} onOpenLangfuseDev={openLangfuseDev} onOpenAssetLibrary={() => openAssetLibrary()} onFirstMessageSent={autoTitleProject} onLaunchpadChange={setLaunchpadDark} onRightWorkbenchChange={setRightWorkbenchVisible} /></Suspense></div>
+          <div className="agent-canvas-shell"><Suspense fallback={<div className="agent-chat" aria-label="加载创作 Agent" />}><IntelligentUIAgentWorkspace key={editorKey} saveDraft={isDraft(project) ? saveDraft : undefined} onDraftChange={isDraft(project) ? putSessionCache : undefined} focusRequest={focusRequest} theme={agentTheme} workspaceBackgroundAvailable={sharedAgentBackground} project={project} disabled={disabled} steerDisabled={!!busy} onProjectUpdate={adoptAgentUpdate} onActivity={agentActivity.receiveActivity} liveAgent={updates?.agent} cachedAgent={sessionCacheRef.current.get(project.id)?.agent} canvasStatus={status} connected={isDraft(project) || updates?.connected} historyError={isDraft(project) && status.configured === false ? '创作 Agent 当前仅开放内部体验。' : updates?.historyError} taskAssetsOpen={taskAssetsProjectId === project.id} onOpenTaskAssets={() => setTaskAssetsProjectId(project.id)} onCloseTaskAssets={closeTaskAssets} onTaskAssetCountChange={receiveTaskAssetCount} entryDraft={agentEntryDraft} onEntryDraftConsumed={consumeAgentEntryDraft} bloubConfig={accountBloub} onBloubChange={updateAccountBloub} onOpenLangfuseDev={openLangfuseDev} onOpenAssetLibrary={() => openAssetLibrary()} onFirstMessageSent={autoTitleProject} onLaunchpadChange={setLaunchpadSurface} launchpadTools={{ sidebarToggle, account: workspaceAccountMenu, onOpenTasks: openGenerationTasks, onOpenGallery: openSparkModal }} onRightWorkbenchChange={setRightWorkbenchVisible} /></Suspense></div>
         </div>
         </>}
       </main>}
@@ -1223,6 +1242,7 @@ export default function App() {
       }}
     />
     <AssetLibrary open={assetLibraryOpen} user={auth.user} project={workspaceVisible ? project : null} workspaceProject={parentProject} target="all" initialSelection={initialMedia} onClose={() => { setAssetLibraryOpen(false); }} onReference={referenceMedia} onSignIn={() => { setAssetLibraryOpen(false); openAuth(); }} />
+    {sparkModal.open && sparkGallery}
     {profileDialog}
     {authDialog}
   </div>;

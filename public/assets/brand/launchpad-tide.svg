@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1624" height="382" viewBox="0 0 1624 382" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="water" gradientUnits="userSpaceOnUse" x1="673" y1="-212" x2="1003" y2="614">
+      <stop stop-color="#183653"/>
+      <stop offset=".10" stop-color="#4e8baa"/>
+      <stop offset=".16" stop-color="#6d9db1"/>
+      <stop offset=".21" stop-color="#234b6c"/>
+      <stop offset=".30" stop-color="#032f4b"/>
+      <stop offset=".41" stop-color="#0d5273"/>
+      <stop offset=".52" stop-color="#356880"/>
+      <stop offset=".62" stop-color="#123c56"/>
+      <stop offset=".71" stop-color="#102e47"/>
+      <stop offset=".84" stop-color="#407d9f"/>
+      <stop offset="1" stop-color="#0f3657"/>
+    </linearGradient>
+    <linearGradient id="foam" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#97dfff" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#e0eef6" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#d2ebff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="shade">
+      <stop stop-color="#011b30" stop-opacity=".56"/>
+      <stop offset="1" stop-color="#00243f" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-20%" y="-35%" width="140%" height="170%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <filter id="haze" x="-25%" y="-40%" width="150%" height="180%">
+      <feGaussianBlur stdDeviation="46"/>
+    </filter>
+    <filter id="dust" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".46" numOctaves="3" stitchTiles="stitch" seed="17"/>
+      <feColorMatrix type="saturate" values=".36"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>
+    </filter>
+    <pattern id="grain" width="256" height="256" patternUnits="userSpaceOnUse">
+      <rect width="256" height="256" filter="url(#dust)"/>
+    </pattern>
+  </defs>
+  <path fill="url(#water)" d="M0 0h1624v382H0z"/>
+  <g filter="url(#haze)">
+    <path fill="#669ad1" d="M-120-140H440Q220 8-120 253Z"/>
+    <path fill="#041936" d="M-120 252Q218 167 540-46L112-118-120 68Z" opacity=".72"/>
+    <path fill="#31a7bf" opacity=".67" d="M-210 486Q523 41 1370-108Q803 51 460 386Z"/>
+    <path fill="#2d6399" d="M305 510Q721 312 1097 292L752 551Z"/>
+    <path fill="#0a1d32" d="M801 465Q1393 211 1759 22L1740 550H986Z"/>
+  </g>
+  <g filter="url(#soft)">
+    <path fill="url(#foam)" d="M-97 258Q261 53 610-138L591-57Q255 33-97 329Z"/>
+    <path fill="#031d32" opacity=".75" d="M-145 516Q160 145 726-47Q185 227 79 456Z"/>
+    <path fill="url(#foam)" d="M321 378Q760 61 1440-118L1249-7Q758 75 321 378Z"/>
+    <path fill="#0d3046" opacity=".82" d="M657 276Q1011 34 1711-107L1684-46Q1143 43 657 276Z"/>
+    <path fill="url(#foam)" opacity=".8" d="M1118 498Q1288 272 1801 78Q1415 267 1309 487Z"/>
+  </g>
+  <ellipse cx="815" cy="202" rx="640" ry="316" fill="url(#shade)"/>
+  <path fill="url(#grain)" opacity=".23" style="mix-blend-mode:overlay" d="M0 0h1624v382H0z"/>
+  <path fill="url(#grain)" opacity=".12" d="M0 0h1624v382H0z"/>
+</svg>

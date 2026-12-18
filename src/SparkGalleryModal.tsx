@@ -70,8 +70,17 @@ function splitTemplateTokens(template: string): Array<{ type: 'text'; value: str
   return parts;
 }
 
+function formatVideoTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 async function fetchSparkItemAsFile(item: SparkItem): Promise<File> {
-  const response = await fetch(item.src, { cache: 'force-cache' });
+  const targetSrc = item.type === 'video' ? (item.fullSrc || item.src) : item.src;
+  const response = await fetch(targetSrc);
   if (!response.ok) throw new Error('参考素材加载失败，请稍后重试。');
   const blob = await response.blob();
   const ext = item.type === 'video' ? 'mp4' : 'webp';
@@ -89,11 +98,12 @@ export default function SparkGalleryModal({
 }: SparkGalleryModalProps) {
   const [activeTab, setActiveTab] = useState<SparkTabId>('Featured');
   const [activeIdx, setActiveIdx] = useState(0);
-  const [muted, setMuted] = useState(true);
-  const [paused, setPaused] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [pulseIcon, setPulseIcon] = useState<'play' | 'pause' | null>(null);
   const [zoomedItem, setZoomedItem] = useState<SparkItem | null>(null);
+  const [lightboxMuted, setLightboxMuted] = useState(false);
+  const [lightboxPaused, setLightboxPaused] = useState(false);
+  const [lightboxBuffering, setLightboxBuffering] = useState(false);
+  const [lightboxCurrentTime, setLightboxCurrentTime] = useState(0);
+  const [lightboxDuration, setLightboxDuration] = useState(0);
 
   // Interactive Composer & Reference State
   const [promptInput, setPromptInput] = useState('');
@@ -111,7 +121,11 @@ export default function SparkGalleryModal({
   const [ambientShowA, setAmbientShowA] = useState(true);
   const ambientToggleRef = useRef(true);
   const videoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
-  const pulseTimerRef = useRef<number | null>(null);
+  const lightboxVideoRef = useRef<HTMLVideoElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const wheelAccumRef = useRef(0);
+  const wheelLastEventAtRef = useRef(0);
+  const wheelLastStepAtRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -128,19 +142,18 @@ export default function SparkGalleryModal({
     });
   }, []);
 
-  useEffect(() => () => {
-    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
-  }, []);
-
   // Sync initial item when opening from a specific video or card
   useEffect(() => {
     if (!open) return;
     prewarmSparkAssets();
     setZoomedItem(null);
-    setMuted(true);
-    setPaused(false);
-    setProgress(0);
+    setLightboxMuted(false);
+    setLightboxPaused(false);
+    setLightboxBuffering(false);
+    setLightboxCurrentTime(0);
+    setLightboxDuration(0);
     setCardAttached(true);
+    setRemixOpen(true);
     setDockError('');
     setSubmitting(false);
     setRemixLevel('L1');
@@ -210,55 +223,105 @@ export default function SparkGalleryModal({
     }
   }, [open, activeItem]);
 
-  // Sync active video autoplay (muted by default) and pause inactive ones
+  // Sync active preview video autoplay (always muted) and pause while lightbox is open
   useEffect(() => {
     if (!open) return;
-    setPaused(false);
-    setProgress(0);
     videoRefs.current.forEach((video, id) => {
-      if (activeItem?.type === 'video' && id === activeItem.id) {
-        video.muted = muted;
+      if (!zoomedItem && activeItem?.type === 'video' && id === activeItem.id) {
+        video.muted = true;
         void video.play().catch(() => {});
       } else {
         video.pause();
       }
     });
-  }, [open, activeItem?.id, activeItem?.type]);
+  }, [open, zoomedItem, activeItem?.id, activeItem?.type]);
 
+  // Keep lightbox full video mute state in sync
   useEffect(() => {
-    if (!open || !activeItem || activeItem.type !== 'video') return;
-    const vid = videoRefs.current.get(activeItem.id);
-    if (vid) vid.muted = muted;
-  }, [muted, open, activeItem]);
+    const vid = lightboxVideoRef.current;
+    if (vid) vid.muted = lightboxMuted;
+  }, [lightboxMuted, zoomedItem?.id]);
 
-  const triggerPulse = useCallback((kind: 'play' | 'pause') => {
-    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
-    setPulseIcon(kind);
-    pulseTimerRef.current = window.setTimeout(() => {
-      pulseTimerRef.current = null;
-      setPulseIcon(null);
-    }, 460);
+  const openLightbox = useCallback((item: SparkItem) => {
+    setLightboxMuted(false);
+    setLightboxPaused(false);
+    setLightboxBuffering(item.type === 'video');
+    setLightboxCurrentTime(0);
+    setLightboxDuration(0);
+    setZoomedItem(item);
   }, []);
 
-  const toggleActiveVideoPlay = useCallback(() => {
-    if (!activeItem || activeItem.type !== 'video') return;
-    const vid = videoRefs.current.get(activeItem.id);
+  const toggleLightboxVideoPlay = useCallback(() => {
+    const vid = lightboxVideoRef.current;
     if (!vid) return;
     if (vid.paused) {
       void vid.play().catch(() => {});
-      setPaused(false);
-      triggerPulse('play');
     } else {
       vid.pause();
-      setPaused(true);
-      triggerPulse('pause');
     }
-  }, [activeItem, triggerPulse]);
+  }, []);
 
   const step = useCallback((delta: number) => {
     setZoomedItem(null);
     setActiveIdx(prev => (prev + delta + items.length) % items.length);
   }, [items.length]);
+
+  // Mouse wheel & trackpad swipe to switch cards (simple, reliable across macOS/Windows mouse wheels & trackpads)
+  useEffect(() => {
+    if (!open) return;
+    wheelAccumRef.current = 0;
+    wheelLastEventAtRef.current = 0;
+    wheelLastStepAtRef.current = 0;
+
+    const onWheel = (e: WheelEvent) => {
+      if (zoomedItem || items.length <= 1 || e.ctrlKey) return;
+      const targetEl = e.target instanceof Element
+        ? e.target
+        : e.target instanceof Node
+          ? e.target.parentElement
+          : null;
+      if (targetEl?.closest('.sg-lightbox')) return;
+
+      // Only yield to native scrolling when hovering an actually overflowing prompt textarea
+      const scrollableInput = targetEl?.closest('.sg-input') as HTMLTextAreaElement | null;
+      if (scrollableInput && scrollableInput.scrollHeight > scrollableInput.clientHeight + 2) {
+        const atTop = scrollableInput.scrollTop <= 0 && e.deltaY < 0;
+        const atBottom = scrollableInput.scrollTop + scrollableInput.clientHeight >= scrollableInput.scrollHeight - 2 && e.deltaY > 0;
+        if (!atTop && !atBottom) return;
+      }
+
+      const scale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 320 : 1;
+      const dx = e.deltaX * scale;
+      const dy = e.deltaY * scale;
+      const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      const absDelta = Math.abs(delta);
+      if (absDelta < 0.2) return;
+
+      e.preventDefault();
+      const now = performance.now();
+      const gap = now - wheelLastEventAtRef.current;
+      wheelLastEventAtRef.current = now;
+
+      if (now - wheelLastStepAtRef.current < 220) {
+        wheelAccumRef.current = 0;
+        return;
+      }
+
+      if (gap > 350 || (wheelAccumRef.current !== 0 && Math.sign(delta) !== Math.sign(wheelAccumRef.current))) {
+        wheelAccumRef.current = 0;
+      }
+
+      wheelAccumRef.current += delta;
+      if (absDelta >= 4 || Math.abs(wheelAccumRef.current) >= 10) {
+        const dir = wheelAccumRef.current > 0 ? 1 : -1;
+        wheelAccumRef.current = 0;
+        wheelLastStepAtRef.current = now;
+        step(dir);
+      }
+    };
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    return () => window.removeEventListener('wheel', onWheel, { capture: true });
+  }, [open, zoomedItem, items.length, step]);
 
   // Keyboard shortcuts (safely suppressed when typing in prompt input)
   useEffect(() => {
@@ -280,14 +343,14 @@ export default function SparkGalleryModal({
       } else if (!zoomedItem && e.key === 'ArrowRight') {
         e.preventDefault();
         step(1);
-      } else if (!zoomedItem && e.key === ' ' && activeItem?.type === 'video') {
+      } else if (zoomedItem?.type === 'video' && e.key === ' ') {
         e.preventDefault();
-        toggleActiveVideoPlay();
+        toggleLightboxVideoPlay();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, zoomedItem, onClose, step, activeItem?.type, toggleActiveVideoPlay]);
+  }, [open, zoomedItem, onClose, step, toggleLightboxVideoPlay]);
 
   if (!open || !activeItem) return null;
 
@@ -366,7 +429,13 @@ export default function SparkGalleryModal({
 
   const handleConfirmExecute = async () => {
     if (submitting) return;
-    const finalPrompt = promptInput.trim() || composedTierPrompt || activeItem.promptText;
+    const trimmedPrompt = promptInput.trim();
+    if (!cardAttached && !trimmedPrompt) {
+      setDockError('已移除参考素材，请先输入创作 Prompt，或重新挂载参考素材。');
+      textareaRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const finalPrompt = trimmedPrompt || composedTierPrompt || activeItem.promptText;
     setSubmitting(true);
     setDockError('');
     try {
@@ -398,20 +467,23 @@ export default function SparkGalleryModal({
 
   const isCenterWide = activeItem.aspect === 'video16x9' || activeItem.aspect === 'landscape';
 
-  const handleScrub = (e: MouseEvent<HTMLDivElement>, videoId: string) => {
+  const handleLightboxScrub = (e: MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    const vid = videoRefs.current.get(videoId);
+    const vid = lightboxVideoRef.current;
     if (!vid || !Number.isFinite(vid.duration) || vid.duration <= 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    vid.currentTime = ratio * vid.duration;
-    setProgress(ratio * 100);
+    const nextTime = ratio * vid.duration;
+    vid.currentTime = nextTime;
+    setLightboxCurrentTime(nextTime);
   };
 
   const recipeTokens = splitTemplateTokens(activeTier.template);
+  const showRemixPanel = cardAttached && remixOpen;
 
   return createPortal(
     <div
+      ref={backdropRef}
       className="sg-backdrop"
       role="dialog"
       aria-modal="true"
@@ -460,7 +532,7 @@ export default function SparkGalleryModal({
             return (
               <article
                 key={item.id}
-                className={`sg-card${isActive && isVideo && paused ? ' is-paused' : ''}`}
+                className="sg-card"
                 data-pos={String(pos)}
                 data-aspect={item.aspect}
                 data-type={item.type}
@@ -469,8 +541,7 @@ export default function SparkGalleryModal({
                     setActiveIdx(idx);
                     return;
                   }
-                  if (isVideo) toggleActiveVideoPlay();
-                  else setZoomedItem(item);
+                  openLightbox(item);
                 }}
               >
                 {isVideo ? (
@@ -483,42 +554,17 @@ export default function SparkGalleryModal({
                       className="sg-media"
                       src={Math.abs(pos) <= 1 ? item.src : undefined}
                       poster={item.poster}
-                      muted={muted}
+                      muted
                       loop
                       playsInline
                       preload={isActive ? 'auto' : 'metadata'}
-                      onTimeUpdate={e => {
-                        if (!isActive) return;
-                        const v = e.currentTarget;
-                        if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100);
-                      }}
                     />
-                    <button
-                      type="button"
-                      className="sg-video-pill"
-                      aria-label={muted ? '开启声音' : '静音'}
-                      title={muted ? '点击取消静音' : '点击静音'}
-                      onClick={e => {
-                        e.stopPropagation();
-                        setMuted(m => !m);
-                      }}
-                    >
-                      <span className={`sg-video-dot${isActive && paused ? ' is-paused' : ''}`} />
-                      {muted ? <VolumeX size={12} aria-hidden="true" /> : <Volume2 size={12} aria-hidden="true" />}
+                    <span className="sg-video-pill" aria-hidden="true">
+                      <span className="sg-video-dot" />
+                      <Play size={10} fill="currentColor" />
                       <span>{item.duration}</span>
-                    </button>
-                    {isActive && (
-                      <>
-                        <div className={`sg-play-ghost${paused || pulseIcon ? ' is-visible' : ''}`} aria-hidden="true">
-                          {paused || pulseIcon === 'pause' ? <Play size={20} fill="currentColor" /> : <Pause size={20} fill="currentColor" />}
-                        </div>
-                        <div className="sg-scrubber" onClick={e => handleScrub(e, item.id)} role="slider" aria-label="播放进度" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
-                          <div className="sg-scrubber-track">
-                            <div className="sg-scrubber-fill" style={{ width: `${progress}%` }} />
-                          </div>
-                        </div>
-                      </>
-                    )}
+                      {isActive && <span className="sg-video-pill-hint">完整版</span>}
+                    </span>
                   </>
                 ) : (
                   <img
@@ -564,11 +610,8 @@ export default function SparkGalleryModal({
               <button
                 type="button"
                 className="sg-ref-thumb-btn"
-                title={`已挂载参考：${activeItem.title}（点击放大预览）`}
-                onClick={() => {
-                  if (activeItem.type === 'image') setZoomedItem(activeItem);
-                  else toggleActiveVideoPlay();
-                }}
+                title={`已挂载参考：${activeItem.title}（${activeItem.type === 'video' ? '点击播放完整版' : '点击放大预览'}）`}
+                onClick={() => openLightbox(activeItem)}
               >
                 <img
                   className="sg-ref-thumb-img"
@@ -582,7 +625,10 @@ export default function SparkGalleryModal({
                 className="sg-ref-remove"
                 aria-label="移除当前卡片参考"
                 title="移除参考"
-                onClick={() => setCardAttached(false)}
+                onClick={() => {
+                  setCardAttached(false);
+                  setRemixOpen(false);
+                }}
               >
                 <X size={11} />
               </button>
@@ -654,9 +700,11 @@ export default function SparkGalleryModal({
             rows={1}
             value={promptInput}
             placeholder={
-              activeItem.type === 'video'
-                ? `基于「${activeItem.title}」描述你想生成的视频或剪辑改写，或点下方 Remix 槽位填入…`
-                : `基于「${activeItem.title}」输入你的创作 Prompt，或点下方 Remix 槽位快速组合…`
+              !cardAttached
+                ? '输入你的创作 Prompt，或上传本地参考素材…'
+                : activeItem.type === 'video'
+                  ? `基于「${activeItem.title}」描述你想生成的视频或剪辑改写，或点下方 Remix 槽位填入…`
+                  : `基于「${activeItem.title}」输入你的创作 Prompt，或点下方 Remix 槽位快速组合…`
             }
             aria-label="输入创作 Prompt"
             onChange={e => setPromptInput(e.target.value)}
@@ -670,7 +718,7 @@ export default function SparkGalleryModal({
         </div>
 
         {/* Tiered Remix Suggestions & Interactive Slots */}
-        {remixOpen && (
+        {showRemixPanel && (
           <div className="sg-remix-bar" aria-label="分级 Remix 写法提示">
             <div className="sg-remix-head">
               <div className="sg-tier-tabs" role="tablist" aria-label="Remix 等级">
@@ -735,10 +783,17 @@ export default function SparkGalleryModal({
             </span>
             <button
               type="button"
-              className={`sg-dock-tool${remixOpen ? ' is-active' : ''}`}
-              aria-expanded={remixOpen}
-              onClick={() => setRemixOpen(v => !v)}
-              title="展开或收起当前素材的分级 Remix 槽位提示"
+              className={`sg-dock-tool${showRemixPanel ? ' is-active' : ''}`}
+              aria-expanded={showRemixPanel}
+              onClick={() => {
+                if (!cardAttached) {
+                  setCardAttached(true);
+                  setRemixOpen(true);
+                } else {
+                  setRemixOpen(v => !v);
+                }
+              }}
+              title={cardAttached ? '展开或收起当前素材的分级 Remix 槽位提示' : '重新挂载当前参考素材并展开 Remix 灵感'}
             >
               <Sparkles size={14} aria-hidden="true" />
               <span>Remix 灵感</span>
@@ -767,12 +822,96 @@ export default function SparkGalleryModal({
           >
             <X size={17} />
           </button>
-          <img
-            className="sg-lightbox-img"
-            src={zoomedItem.src}
-            alt={zoomedItem.title}
-            onClick={e => { e.stopPropagation(); setZoomedItem(null); }}
-          />
+          {zoomedItem.type === 'video' ? (
+            <div className="sg-lightbox-video-wrap" onClick={e => e.stopPropagation()}>
+              <video
+                key={zoomedItem.id}
+                ref={lightboxVideoRef}
+                className="sg-lightbox-video"
+                src={zoomedItem.fullSrc || zoomedItem.src}
+                poster={zoomedItem.poster}
+                autoPlay
+                playsInline
+                muted={lightboxMuted}
+                onLoadStart={() => setLightboxBuffering(true)}
+                onLoadedMetadata={e => {
+                  const v = e.currentTarget;
+                  v.currentTime = 0;
+                  v.muted = lightboxMuted;
+                  setLightboxCurrentTime(0);
+                  setLightboxDuration(Number.isFinite(v.duration) ? v.duration : 0);
+                  void v.play().catch(() => {
+                    setLightboxPaused(true);
+                  });
+                }}
+                onCanPlay={() => setLightboxBuffering(false)}
+                onWaiting={() => setLightboxBuffering(true)}
+                onPlaying={() => {
+                  setLightboxBuffering(false);
+                  setLightboxPaused(false);
+                }}
+                onPlay={() => setLightboxPaused(false)}
+                onPause={() => setLightboxPaused(true)}
+                onEnded={() => setLightboxPaused(true)}
+                onError={() => setLightboxBuffering(false)}
+                onTimeUpdate={e => {
+                  setLightboxCurrentTime(e.currentTarget.currentTime);
+                }}
+                onClick={toggleLightboxVideoPlay}
+              />
+              {lightboxBuffering && (
+                <div className="sg-lightbox-buffering" aria-label="视频加载中">
+                  <LoaderCircle size={28} className="sg-spin" />
+                </div>
+              )}
+              <div className="sg-lightbox-controls">
+                <button
+                  type="button"
+                  className="sg-lightbox-ctrl-btn"
+                  onClick={toggleLightboxVideoPlay}
+                  aria-label={lightboxPaused ? '播放' : '暂停'}
+                  title={lightboxPaused ? '播放 (Space)' : '暂停 (Space)'}
+                >
+                  {lightboxPaused ? <Play size={15} fill="currentColor" /> : <Pause size={15} fill="currentColor" />}
+                </button>
+                <div
+                  className="sg-lightbox-scrubber"
+                  onClick={handleLightboxScrub}
+                  role="slider"
+                  aria-label="完整视频播放进度"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(lightboxDuration)}
+                  aria-valuenow={Math.round(lightboxCurrentTime)}
+                >
+                  <div className="sg-lightbox-scrubber-track">
+                    <div
+                      className="sg-lightbox-scrubber-fill"
+                      style={{ width: `${lightboxDuration > 0 ? Math.min(100, (lightboxCurrentTime / lightboxDuration) * 100) : 0}%` }}
+                    />
+                  </div>
+                </div>
+                <span className="sg-lightbox-time">
+                  {formatVideoTime(lightboxCurrentTime)} / {lightboxDuration > 0 ? formatVideoTime(lightboxDuration) : (zoomedItem.duration || '0:00')}
+                </span>
+                <button
+                  type="button"
+                  className="sg-lightbox-ctrl-btn"
+                  onClick={() => setLightboxMuted(m => !m)}
+                  aria-label={lightboxMuted ? '取消静音' : '静音'}
+                  title={lightboxMuted ? '取消静音' : '静音'}
+                >
+                  {lightboxMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <img
+              className="sg-lightbox-img"
+              src={zoomedItem.src}
+              alt={zoomedItem.title}
+              onClick={e => { e.stopPropagation(); setZoomedItem(null); }}
+            />
+          )}
           <div className="sg-lightbox-caption" onClick={e => e.stopPropagation()}>
             <span className="sg-avatar" style={{ background: zoomedItem.avatarBg, width: 20, height: 20, fontSize: 10 }}>{zoomedItem.avatarInitial}</span>
             <span>{zoomedItem.creator}</span>

@@ -1,6 +1,15 @@
 @import "./typography.css";
 @import "./markdown.css";
 
+/* Use the same local typeface in the workspace and its body-level menus.
+   Per-region font preferences still take precedence on themed surfaces. */
+.app-shell[data-agent-theme],
+.iua-v2-model-portal,
+.iua-v2-turbo-portal {
+  --sail-font-default-ui: "Sail Workspace Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --sail-font-ui: var(--sail-font-default-ui);
+}
+
 .app-shell,
 .app-shell .intelligent-agent {
   font-family: var(--sail-font-ui);
@@ -61,7 +70,6 @@
 }
 
 .app-shell .iua-message-assistant :is(button, .iua-message-note),
-.app-shell .iua-message-user,
 .app-shell .iua-composer,
 .app-shell .iua-model-picker > button {
   font-family: var(--sail-font-ui);
@@ -69,16 +77,8 @@
   line-height: 20px;
 }
 
-/* Prominent serif display hierarchy sized for the compact 220px header. */
-.app-shell .sidebar-brand-row .brand strong {
-  font-family: var(--sail-font-prose);
-  font-size: 15.5px;
-  font-weight: 500;
-  font-kerning: normal;
-  font-optical-sizing: none;
-  line-height: 20px;
-  letter-spacing: 0.01em;
-  word-spacing: 0.02em;
-  font-variation-settings: "opsz" 16;
-  white-space: nowrap;
+.app-shell .iua-message-user {
+  font-family: var(--sail-font-ui);
+  font-size: 14px;
+  line-height: 22px;
 }

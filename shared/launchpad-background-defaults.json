@@ -1,5 +1,5 @@
 {
-  "enabled": true,
+  "enabled": false,
   "type": "light",
   "ambient": {
     "preset": "flow",
