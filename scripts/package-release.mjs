@@ -27,6 +27,7 @@ const SHIPPED = [
   'shared',
   'src',
   'scripts',
+  'skills',
   'assets',
   'package.json',
   'package-lock.json',
