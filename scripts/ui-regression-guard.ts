@@ -123,6 +123,7 @@ function extractCssRuleBlock(css: string, selector: string): string {
   });
 
   const graph: ExperimentGraph = {
+    version: 1,
     title: '多轮提案路线测试',
     revision: 10,
     updatedAt: '2026-12-17T00:00:00.000Z',
@@ -131,7 +132,8 @@ function extractCssRuleBlock(css: string, selector: string): string {
       {
         id: 'prop-1',
         createdAt: '2026-12-17T00:00:00.000Z',
-        brief: { goal: '第一轮', originalPrompt: '生成动漫图' },
+        brief: { goal: '第一轮', originalPrompt: '生成动漫图', assumptions: [], constraints: [] },
+        policy: { enabled: true, level: 1, decision: 'choose', maxRoutes: 4 },
         families: [],
         routes: [],
         selectedRouteIds: ['r1', 'r2', 'r3', 'r4'],
@@ -139,20 +141,21 @@ function extractCssRuleBlock(css: string, selector: string): string {
       {
         id: 'prop-2',
         createdAt: '2026-12-17T00:05:00.000Z',
-        brief: { goal: '第二轮', originalPrompt: '精修延展' },
+        brief: { goal: '第二轮', originalPrompt: '精修延展', assumptions: [], constraints: [] },
+        policy: { enabled: true, level: 1, decision: 'choose', maxRoutes: 4 },
         families: [],
         routes: [],
         selectedRouteIds: ['r5', 'r6', 'r7'],
       },
     ],
     plans: [
-      { id: 'plan-1', title: '路线 1', goal: '', proposalId: 'prop-1', routeId: 'r1', createdAt: '2026-12-17T00:00:00.000Z' },
-      { id: 'plan-2', title: '路线 2', goal: '', proposalId: 'prop-1', routeId: 'r2', createdAt: '2026-12-17T00:00:00.000Z' },
-      { id: 'plan-3', title: '路线 3', goal: '', proposalId: 'prop-1', routeId: 'r3', createdAt: '2026-12-17T00:00:00.000Z' },
-      { id: 'plan-4', title: '路线 4', goal: '', proposalId: 'prop-1', routeId: 'r4', createdAt: '2026-12-17T00:00:00.000Z' },
-      { id: 'plan-5', title: '路线 5', goal: '', proposalId: 'prop-2', routeId: 'r5', createdAt: '2026-12-17T00:05:00.000Z' },
-      { id: 'plan-6', title: '路线 6', goal: '', proposalId: 'prop-2', routeId: 'r6', createdAt: '2026-12-17T00:05:00.000Z' },
-      { id: 'plan-7', title: '路线 7', goal: '', proposalId: 'prop-2', routeId: 'r7', createdAt: '2026-12-17T00:05:00.000Z' },
+      { id: 'plan-1', title: '路线 1', goal: '', proposalId: 'prop-1', routeId: 'r1', goalId: 'prop-1' },
+      { id: 'plan-2', title: '路线 2', goal: '', proposalId: 'prop-1', routeId: 'r2', goalId: 'prop-1' },
+      { id: 'plan-3', title: '路线 3', goal: '', proposalId: 'prop-1', routeId: 'r3', goalId: 'prop-1' },
+      { id: 'plan-4', title: '路线 4', goal: '', proposalId: 'prop-1', routeId: 'r4', goalId: 'prop-1' },
+      { id: 'plan-5', title: '路线 5', goal: '', proposalId: 'prop-2', routeId: 'r5', goalId: 'prop-2' },
+      { id: 'plan-6', title: '路线 6', goal: '', proposalId: 'prop-2', routeId: 'r6', goalId: 'prop-2' },
+      { id: 'plan-7', title: '路线 7', goal: '', proposalId: 'prop-2', routeId: 'r7', goalId: 'prop-2' },
     ],
     nodes: [
       makeStep('s1', '步骤 1', 'plan-1', 0),
