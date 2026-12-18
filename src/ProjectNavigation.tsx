@@ -1,9 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, Folder, FolderOpen, LoaderCircle, MessageSquare, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, Folder, FolderOpen, FolderPlus, LoaderCircle, MessageSquare, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
 import { defaultProjectId, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { agentActivityTime, type AgentActivities, type AgentActivity } from '../shared/agent-activity';
 import { searchItems, searchTerms, SearchText, useSearchNavigation } from './workspace-search';
+import { useLang } from './i18n';
+import { translateUi } from './app-i18n';
 
 const RECENT_LIMIT = 8;
 const pinsKey = (projectId: string) => `sop-creative-pins:${projectId}`;
@@ -37,6 +39,14 @@ function WorkspaceFolderIcon({ open, current }: { open?: boolean; current: boole
   return <Icon size={15} strokeWidth={1.5} aria-hidden="true" />;
 }
 
+function workspaceInitials(title: string) {
+  const name = title.trim();
+  const prefix = name.match(/^(?:\p{Script=Han}{1,2}|\d{1,2})/u);
+  if (prefix) return prefix[0];
+  const words = name.match(/[\p{L}\p{N}]+/gu);
+  return words?.slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
+}
+
 function CreativeActivityStatus({ creative, activity, showTimestamp = true }: { creative: ProjectSummary; activity?: AgentActivity; showTimestamp?: boolean }) {
   if (activity?.status === 'running') return <span className="creative-agent-status" role="img" aria-label="Agent 正在执行" title="Agent 正在执行"><LoaderCircle size={13} className="spin creative-agent-spinner" aria-hidden="true" /></span>;
   if (activity?.status === 'failed') return <span className="creative-agent-status is-failed" role="img" aria-label="Agent 执行失败" title="执行失败，打开会话查看详情"><CircleAlert size={13} aria-hidden="true" /></span>;
@@ -47,10 +57,10 @@ function CreativeActivityStatus({ creative, activity, showTimestamp = true }: { 
 }
 
 function SidebarTooltipButton({
-  label, ariaLabel, shortcut, placement = 'top', className, disabled, onClick, children,
+  label, ariaLabel, shortcut, placement = 'top', className, disabled, current, onClick, children,
 }: {
   label: string; ariaLabel?: string; shortcut?: string[]; placement?: 'top' | 'right';
-  className: string; disabled?: boolean; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void; children: ReactNode;
+  className: string; disabled?: boolean; current?: boolean; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void; children: ReactNode;
 }) {
   const tooltipId = useId();
   const [coords, setCoords] = useState<CSSProperties | null>(null);
@@ -75,7 +85,7 @@ function SidebarTooltipButton({
     return () => { window.removeEventListener('scroll', hide, true); window.removeEventListener('resize', hide); };
   }, [coords]);
   return <>
-    <button type="button" className={className} aria-label={ariaLabel || label}
+    <button type="button" className={className} aria-label={ariaLabel || label} aria-current={current || undefined}
       aria-describedby={coords ? tooltipId : undefined} disabled={disabled}
       onMouseEnter={event => showTooltip(event.currentTarget)} onMouseLeave={() => setCoords(null)}
       onFocus={event => showTooltip(event.currentTarget)} onBlur={() => setCoords(null)}
@@ -376,6 +386,7 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
   onSearch: (query?: string) => void;
   agentActivities?: AgentActivities; unreadIds?: Set<string>;
 }) {
+  const { lang } = useLang();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [viewAll, setViewAll] = useState<Record<string, boolean>>({});
   const [pinnedByProject, setPinnedByProject] = useState<Record<string, string[]>>({});
@@ -419,13 +430,16 @@ export default function ProjectNavigation({ groups, creatives, currentId, curren
 
   if (collapsed) return <section className="sidebar-projects sidebar-workspaces sidebar-projects-compact" aria-label="工作空间与会话">
     <SidebarTooltipButton className="sidebar-rail-button" placement="right" label="搜索工作空间与会话" shortcut={[modifier, 'K']} onClick={() => onSearch()}><Search size={16} strokeWidth={1.5} aria-hidden="true" /></SidebarTooltipButton>
-    <SidebarTooltipButton className="sidebar-rail-button" placement="right" label="新建工作空间" disabled={busy} onClick={onNewProject}><Plus size={16} strokeWidth={1.65} aria-hidden="true" /></SidebarTooltipButton>
+    <SidebarTooltipButton className="sidebar-rail-button" placement="right" label="新建工作空间" disabled={busy} onClick={onNewProject}><FolderPlus size={16} strokeWidth={1.5} aria-hidden="true" /></SidebarTooltipButton>
     <div className="sidebar-project-rail">{groups.filter(group => !showArchived || creatives.some(creative => creative.parentProjectId === group.id && creative.archivedAt)).map(group => {
       const current = group.id === currentParentId;
-      return <button type="button" key={group.id} className="sidebar-rail-button" title={group.title} aria-label={`打开工作空间：${group.title}`} aria-current={current ? 'true' : undefined} onClick={() => {
+      const initials = workspaceInitials(lang === 'en' ? translateUi(group.title) ?? group.title : group.title);
+      return <SidebarTooltipButton key={group.id} className="sidebar-rail-button" placement="right" label={group.title} ariaLabel={`打开工作空间：${group.title}`} current={current} onClick={() => {
         setExpanded(previous => ({ ...previous, [group.id]: true }));
         onExpand?.();
-      }}><WorkspaceFolderIcon current={current} /></button>;
+      }}>
+        {initials ? <span className="sidebar-workspace-initials" aria-hidden="true" data-no-i18n>{initials}</span> : <WorkspaceFolderIcon current={current} />}
+      </SidebarTooltipButton>;
     })}</div>
     <button type="button" className="sidebar-rail-button" aria-label={showArchived ? '返回全部会话' : `已归档会话：${archivedCount}`} title={showArchived ? '返回全部会话' : `已归档会话（${archivedCount}）`} aria-pressed={showArchived} onClick={() => { onShowArchived(!showArchived); onExpand?.(); }}>{showArchived ? <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> : <Archive size={16} strokeWidth={1.5} aria-hidden="true" />}</button>
   </section>;

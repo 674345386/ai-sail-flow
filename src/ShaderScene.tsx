@@ -20,11 +20,6 @@ const borders = {
     softness: .71, bloom: .15, pulse: .2, smoke: .62, smokeSize: .86, spotSize: .45, spots: 3,
     colors: ['#a6daff', '#bcb7ff', '#f6c2b0'],
   },
-  prompt: {
-    speed: .84, frame: 4660, halo: 22, radius: 24, stroke: 1, intensity: .19,
-    softness: .6, bloom: .08, pulse: .21, smoke: .4, smokeSize: .9, spotSize: .47, spots: 2,
-    colors: ['#527eda', '#8875d6', '#299bb6'],
-  },
   workspace: {
     speed: .66, frame: 12100, halo: 7, radius: 7, stroke: .72, intensity: .17,
     softness: .68, bloom: .075, pulse: .17, smoke: .39, smokeSize: .98, spotSize: .43, spots: 2,
@@ -59,7 +54,7 @@ export function BorderScene({ variant }: { variant: BorderVariant }) {
       fit="cover" scale={1} colorBack="#00000000"
       marginLeft={mx} marginRight={mx} marginTop={my} marginBottom={my}
       thickness={4 * stroke / (shortEdge + 2 * halo)} roundness={2 * radius / shortEdge}
-      minPixelRatio={1.5} maxPixelCount={variant === 'prompt' ? 420000 : 60000}
+      minPixelRatio={1.5} maxPixelCount={60000}
     />}
   </div>;
 }

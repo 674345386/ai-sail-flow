@@ -18,6 +18,30 @@
   --iua-v2-radius: 24px;
 }
 
+/* AWS Lightsail gradient glow, behind the opaque composer frame (z-index: 1). */
+.iua-workspace.is-launchpad .iua-v2-composer-shell::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--iua-v2-radius);
+  background: linear-gradient(123deg, #d14600, #c300e0 50%, #6842ff);
+  filter: blur(15px);
+  opacity: .2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .iua-workspace.is-launchpad .iua-v2-composer-shell::before {
+    animation: iua-prompt-glow 7s ease-in-out infinite;
+  }
+}
+
+@keyframes iua-prompt-glow {
+  0%, 100% { opacity: .18; }
+  50% { opacity: .22; }
+}
+
 /* Floating Seasonal Snow & Controls above Composer (overlay so Main & Side Chat composers share exact bottom baseline) */
 .iua-v2-snow-stage {
   position: absolute;

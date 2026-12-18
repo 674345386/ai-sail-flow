@@ -61,7 +61,7 @@
 .app-shell > .sidebar.sidebar .sidebar-brand-row .brand {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: 1 1 0;
   min-width: 0;
   min-height: 30px;
@@ -79,33 +79,37 @@
   opacity: 0.88;
 }
 
-.app-shell > .sidebar.sidebar .sidebar-brand-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 20px;
-  height: 18px;
-  background: transparent;
-  border: 0;
-  color: var(--sb-ink);
+.app-shell > .sidebar.sidebar .sidebar-brand-row .brand:focus-visible {
+  outline: 2px solid var(--iui-focus, var(--accent));
+  outline-offset: 2px;
 }
 
-.app-shell > .sidebar.sidebar .sidebar-brand-mark svg {
+/* The sail supplies the AI in the wordmark. Match its cap height to Creative Lab. */
+.app-shell > .sidebar.sidebar .sidebar-brand-mark {
+  display: block;
+  flex: none;
   width: 20px;
   height: 13px;
 }
 
-.app-shell > .sidebar.sidebar .sidebar-brand-name {
+.app-shell > .sidebar.sidebar .sidebar-brand-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-brand-row .sidebar-brand-name {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--sail-font-ui);
-  font-size: clamp(14px, 1vw, 16px);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 20px;
 }
 
 .app-shell > .sidebar.sidebar .sidebar-collapse-toggle {
@@ -192,6 +196,10 @@
   flex: none;
   gap: 4px;
   margin: 0;
+}
+
+.app-shell > .sidebar.sidebar .sidebar-primary-nav > .nav-item {
+  color: var(--sb-ink-nav);
 }
 
 .app-shell:not(.sidebar-collapsed) > .sidebar.sidebar .sidebar-primary-nav > .nav-item {
@@ -473,6 +481,12 @@
   white-space: nowrap;
   pointer-events: none;
   animation: sidebar-tooltip-in 90ms ease-out;
+}
+
+.sidebar-action-tooltip > span:first-child {
+  max-width: min(320px, 70vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sidebar-action-tooltip-shortcut {
@@ -912,7 +926,7 @@
 @media (min-width: 781px) {
   .app-shell.sidebar-collapsed > .sidebar.sidebar {
     width: 56px;
-    padding: 10px var(--workspace-rail-inset) 12px;
+    padding: 8px 8px 12px;
   }
 
   .app-shell.sidebar-collapsed > .main-shell {
@@ -927,6 +941,7 @@
   }
 
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-row .brand {
+    flex: none;
     justify-content: center;
     width: 34px;
     height: 34px;
@@ -936,17 +951,17 @@
   }
 
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-row .brand:hover {
-    background: var(--sb-hover);
-    opacity: 1;
+    opacity: 0.68;
   }
 
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-actions:empty,
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-name {
     display: none;
   }
 
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-brand-mark {
-    width: 24px;
-    height: 20px;
+    width: 27px;
+    height: 17px;
   }
 
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-collapse-toggle {
@@ -968,6 +983,12 @@
 
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-new-session > span {
     display: none;
+  }
+
+  .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-new-session > svg {
+    width: 18px;
+    height: 18px;
+    opacity: 1;
   }
 
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-primary-nav {
@@ -1019,7 +1040,13 @@
     gap: 3px;
     width: 100%;
     justify-items: center;
-    margin-top: 2px;
+    margin-top: 4px;
+  }
+
+  .sidebar-project-rail .sidebar-workspace-initials {
+    font: 600 12px/1 var(--sail-font-ui);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.025em;
   }
 
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-rail-button {
@@ -1034,7 +1061,7 @@
   .app-shell.sidebar-collapsed > .sidebar.sidebar .sidebar-rail-button > svg {
     width: 16px;
     height: 16px;
-    opacity: 0.72;
+    opacity: 0.9;
     transition: opacity 120ms ease;
   }
 

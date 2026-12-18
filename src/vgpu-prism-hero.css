@@ -45,13 +45,33 @@
     mask-image: linear-gradient(to right, transparent 45%, #000 55% 92%, transparent);
   }
 }
+.landing-page.landing-vgpu-page > .landing-nav {
+  grid-template-columns: max-content 1fr auto;
+  column-gap: clamp(16px, 2vw, 28px);
+}
+.landing-vgpu-page .landing-nav .landing-links { display: flex; }
+.landing-vgpu-page .landing-research {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px;
+  font-size: 14px; text-decoration: none; opacity: .8; transition: opacity .18s ease;
+}
+.landing-vgpu-page .landing-research:is(:hover, :focus-visible) { opacity: 1; }
+@media (max-width: 680px) {
+  .landing-vgpu-page .landing-nav .landing-brand-logo,
+  .landing-vgpu-page .landing-nav .lang-switch-button > span,
+  .landing-vgpu-page .landing-research svg { display: none; }
+  .landing-vgpu-page .landing-nav .landing-brand .scroll-brand { --sb-word-scale: .6; }
+  .landing-vgpu-page .landing-nav .landing-social { gap: 4px; }
+  .landing-vgpu-page .landing-research { font-size: 12px; }
+}
+@media (max-width: 540px) {
+  .landing-vgpu-page .landing-nav .landing-social .landing-account { max-width: 92px; }
+}
+@media (max-width: 380px) {
+  .landing-page.landing-vgpu-page > .landing-nav { padding-inline: 12px; column-gap: 12px; }
+  .landing-vgpu-page .landing-nav .landing-brand .scroll-brand { --sb-word-scale: .5; }
+  .landing-vgpu-page .landing-nav .landing-social .landing-account { max-width: 72px; padding-inline: 5px; }
+}
 @media (width > 1100px) {
-  .landing-page.landing-vgpu-page > .landing-nav {
-    grid-template-columns: max-content 1fr auto;
-    column-gap: 28px;
-  }
-  .landing-vgpu-page .landing-nav .landing-links { gap: 24px; }
-  .landing-vgpu-page .landing-links a { font-size: 14px; }
   /* Keep the links stationary while the wordmark folds into the sail. */
   .landing-vgpu-page .landing-brand .landing-brand-logo { width: 24px; height: 24px; margin-right: 0; }
   .landing-vgpu-page .landing-brand .scroll-brand { transform: translateX(calc(-34px * min(1, var(--sb-p) * 2.6))); }

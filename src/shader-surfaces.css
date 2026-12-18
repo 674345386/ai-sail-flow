@@ -59,14 +59,13 @@
   -webkit-mask-composite: xor;
   mask-composite: exclude;
 }
-.sail-pulse:is(.sail-pulse-prompt, .sail-pulse-workspace):empty::before {
+.sail-pulse.sail-pulse-workspace:empty::before {
   background-image: linear-gradient(110deg, #527eda, #8875d644 26%, #299bb6 46%, #8875d644 62%, #527eda 84%, #299bb655);
 }
 @media (prefers-reduced-motion: no-preference) {
   .sail-pulse:empty { filter: drop-shadow(0 -2px 3px rgb(112 141 240 / 42%)); }
   .sail-pulse:empty::before { animation: sail-edge 3.2s ease-in-out infinite alternate; }
   .sail-pulse-start:empty::before { animation-duration: 2s; }
-  .sail-pulse-prompt:empty::before { animation-duration: 2.8s; }
   .sail-pulse-workspace:empty::before { animation-duration: 3.6s; }
 }
 @keyframes sail-edge { to { background-position: 100% 50%; } }
@@ -106,13 +105,5 @@
   padding-inline: 8px;
   overflow: visible;
 }
-.sidebar-brand-row .sail-pulse-workspace { z-index: -1; opacity: .57; }
-.sidebar-brand-row .brand:is(:hover, :focus-visible) .sail-pulse-workspace { opacity: .82; }
-
-.iua-v2-composer-frame .sail-pulse-prompt {
-  inset: -1px;
-  opacity: .62;
-}
-.iua-v2-composer-frame:is(:hover, :focus-within) .sail-pulse-prompt { opacity: .79; }
-/* The white frame stays opaque. Its form sits above the edge and its menus stay unclipped. */
-.intelligent-agent .sail-pulse-prompt + .iua-composer.iua-composer-v2 { background: transparent; }
+.sidebar-brand-row .sail-pulse-workspace { z-index: -1; opacity: .36; }
+.sidebar-brand-row .brand:is(:hover, :focus-visible) .sail-pulse-workspace { opacity: .64; }

@@ -5,7 +5,7 @@ import { getMediaConnection, useDecorativeMedia } from './useDecorativeMedia';
 const ShaderScene = lazy(() => import('./ShaderScene'));
 const BorderScene = lazy(() => import('./ShaderScene').then(module => ({ default: module.BorderScene })));
 export type ShaderVariant = 'hero' | 'heading' | 'automatic' | 'manual' | 'canvas';
-export type BorderVariant = 'start' | 'masthead' | 'prompt' | 'workspace';
+export type BorderVariant = 'start' | 'masthead' | 'workspace';
 let webGLAvailable: boolean | undefined;
 
 function supportsWebGL() {

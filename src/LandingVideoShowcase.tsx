@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Pause, Play, VolumeX, X } from 'lucide-react';
+import { Expand, Pause, Play, VolumeX, X } from 'lucide-react';
 import { useDict } from './i18n';
+import { SPARK_ITEMS } from './spark-gallery-data';
+import { useReducedMotion } from './useReducedMotion';
 import './landing-video-showcase.css';
 
 const examples = [
@@ -12,12 +14,13 @@ const examples = [
 ] as const;
 type Example = typeof examples[number];
 const sequence = [...examples, ...examples];
+const images = SPARK_ITEMS.filter(item => item.type === 'image');
 const asset = (id: Example['id'], suffix: string) => `/assets/landing/video-examples/${id}${suffix}`;
 
 const copy = {
   'zh-CN': {
-    title: '创作示例', hint: '点击查看完整作品', pause: '暂停轮播', resume: '继续轮播',
-    watch: '播放完整视频', close: '关闭播放器', muted: '静音预览', unsupported: '浏览器无法播放此视频。',
+    title: '创作示例', hint: '点击作品，在 Spark 中查看与改编', pause: '暂停轮播', resume: '继续轮播',
+    videos: '视频作品', images: '图片作品', open: '在 Spark 中打开', close: '关闭播放器', muted: '静音预览', unsupported: '浏览器无法播放此视频。',
     examples: {
       'commercial-en-v4': { title: '未来科技宣传片', detail: '电影感剪辑 · 品牌叙事' },
       'scenic-aerial-bloom': { title: '航拍风光', detail: '雪山、沙丘与海岸 · 从黑白到彩色' },
@@ -27,8 +30,8 @@ const copy = {
     },
   },
   en: {
-    title: 'Creative examples', hint: 'Click to watch the full video', pause: 'Pause carousel', resume: 'Resume carousel',
-    watch: 'Play full video', close: 'Close player', muted: 'Muted preview', unsupported: 'Your browser cannot play this video.',
+    title: 'Creative examples', hint: 'Open any work in Spark to explore or remix it', pause: 'Pause carousel', resume: 'Resume carousel',
+    videos: 'Videos', images: 'Images', open: 'Open in Spark', close: 'Close player', muted: 'Muted preview', unsupported: 'Your browser cannot play this video.',
     examples: {
       'commercial-en-v4': { title: 'Future technology commercial', detail: 'Cinematic editing · Brand storytelling' },
       'scenic-aerial-bloom': { title: 'Aerial landscapes', detail: 'Mountains, dunes & coasts · From monochrome to color' },
@@ -39,28 +42,26 @@ const copy = {
   },
 };
 
-export default function LandingVideoShowcase({ onSelectVideo }: { onSelectVideo?: (id: string) => void } = {}) {
+export default function LandingMediaShowcase({ onOpenSpark, sparkOpen }: {
+  onOpenSpark: (id: string) => void;
+  sparkOpen: boolean;
+}) {
   const t = useDict(copy);
   const titleId = 'examples';
   const section = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
   const [inView, setInView] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reducedMotion = useReducedMotion();
   const [hidden, setHidden] = useState(() => document.hidden);
-  const [active, setActive] = useState<Example | null>(null);
-  const stopped = paused || !inView || hidden || reducedMotion || !!active;
+  const stopped = paused || !inView || hidden || reducedMotion || sparkOpen;
 
   useEffect(() => {
-    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const updatePreference = () => setReducedMotion(preference.matches);
     const updateVisibility = () => setHidden(document.hidden);
-    preference.addEventListener('change', updatePreference);
     document.addEventListener('visibilitychange', updateVisibility);
     const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: 0.1 });
     if (section.current) observer.observe(section.current);
     return () => {
-      preference.removeEventListener('change', updatePreference);
       document.removeEventListener('visibilitychange', updateVisibility);
       observer.disconnect();
     };
@@ -90,19 +91,19 @@ export default function LandingVideoShowcase({ onSelectVideo }: { onSelectVideo?
   return <section ref={section} className="lvs-showcase" aria-labelledby={titleId}>
     <header className="lvs-heading">
       <div><h2 id={titleId}>{t.title}</h2><span>{t.hint}</span></div>
-      <button type="button" className="lvs-pause" aria-pressed={paused} onClick={() => setPaused(value => !value)}>
+      {!reducedMotion && <button type="button" className="lvs-pause" aria-pressed={paused} onClick={() => setPaused(value => !value)}>
         {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}<span>{paused ? t.resume : t.pause}</span>
-      </button>
+      </button>}
     </header>
-    <div ref={viewport} className="lvs-viewport">
+    <div ref={viewport} className="lvs-viewport" role="group" aria-label={t.videos}>
       <div className="lvs-track" data-paused={stopped}>
         {[0, 1].map(group => <div className="lvs-group" key={group} aria-hidden={group === 1 || undefined}>
           {sequence.map((example, index) => {
             const duplicate = group === 1 || index >= examples.length;
             const label = t.examples[example.id];
             return <button type="button" className="lvs-card" key={`${example.id}-${index}`} tabIndex={duplicate ? -1 : 0}
-              aria-hidden={duplicate || undefined} aria-label={`${t.watch}：${label.title}`} aria-haspopup="dialog"
-              onClick={() => { if (onSelectVideo) onSelectVideo(example.id); else setActive(example); }}>
+              aria-hidden={duplicate || undefined} aria-label={`${t.open} · ${label.title}`} aria-haspopup="dialog"
+              onClick={() => onOpenSpark(example.id)}>
               <video data-preview={asset(example.id, '-preview.mp4')} poster={asset(example.id, '.jpg')} muted loop playsInline preload="none" tabIndex={-1} aria-hidden="true" disablePictureInPicture />
               <span className="lvs-muted" title={t.muted}><VolumeX size={14} aria-hidden="true" /></span>
               <span className="lvs-duration">{example.duration}</span>
@@ -112,7 +113,18 @@ export default function LandingVideoShowcase({ onSelectVideo }: { onSelectVideo?
         </div>)}
       </div>
     </div>
-    {active && <ExampleVideoPlayer id={active.id} onClose={() => setActive(null)} />}
+    <div className="lvs-viewport lvs-images" role="group" aria-label={t.images}>
+      <div className="lvs-track" data-paused={stopped}>
+        {[false, true].map(duplicate => <div className="lvs-group" key={String(duplicate)} aria-hidden={duplicate || undefined}>
+          {images.map(item => <button type="button" key={item.id} className="lvs-card" data-aspect={item.aspect}
+            tabIndex={duplicate ? -1 : 0} aria-label={`${t.open} · ${item.title}`} aria-haspopup="dialog"
+            onClick={() => onOpenSpark(item.id)}>
+            <img src={item.src} alt="" style={{ objectPosition: item.focal }} fetchPriority="low" decoding="async" />
+            <span className="lvs-caption"><strong>{item.title}</strong><Expand size={16} aria-hidden="true" /></span>
+          </button>)}
+        </div>)}
+      </div>
+    </div>
   </section>;
 }
 

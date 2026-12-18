@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, LoaderCircle } from 'lucide-react';
 import { useDict } from './i18n';
 import { landingPromptModels } from './landing-prompt-models';
-import LandingVideoShowcase from './LandingVideoShowcase';
 import VgpuPrismBackground from './VgpuPrismBackground';
 import { ShaderBorder } from './ShaderBackdrop';
 import { prewarmSparkAssets } from './spark-gallery-data';
@@ -125,7 +124,7 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
     return () => observer.disconnect();
   }, []);
 
-  return <><section className="lp-hero lp-prism-hero" id="create" ref={section} aria-labelledby="lp-title" data-hero-theme="true">
+  return <section className="lp-hero lp-prism-hero" id="create" ref={section} aria-labelledby="lp-title" data-hero-theme="true">
     <VgpuPrismBackground />
     <div className="lp-body">
       <div className="lp-marquee" role="region" aria-label={t.models} tabIndex={0}>
@@ -225,5 +224,5 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
       {error && <p id="lp-error" className="lp-error" role="alert">{error}</p>}
     </div>
     <a className="lp-scroll-cue" href="#overview"><span>{t.overview}</span><ArrowDown size={15} /></a>
-  </section><LandingVideoShowcase onSelectVideo={id => onOpenSpark(id)} /></>;
+  </section>;
 }

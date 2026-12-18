@@ -1,6 +1,6 @@
 import { DEFAULT_IMAGE_MODEL } from '../shared/image-generation-options';
 import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from 'react';
-import { Activity as ActivityIcon, Archive, ArchiveRestore, BookOpen, Check, ChevronRight, FolderOpen, Images, Info, Layers, LoaderCircle, Package, PanelLeft, PanelLeftClose, PanelLeftOpen, Pin, Plus, Settings, SquareTerminal, X } from 'lucide-react';
+import { Activity as ActivityIcon, Archive, ArchiveRestore, ArrowUpRight, BookOpen, Check, ChevronRight, FolderOpen, Images, Info, Layers, LoaderCircle, Package, PanelLeft, PanelLeftClose, PanelLeftOpen, Pin, Plus, Settings, SquareTerminal, X } from 'lucide-react';
 import { defaultProjectId, defaultWorkspace, emptyProject, type Project, type ProjectSummary, type WorkspaceProject } from '../shared/domain';
 import { api, INVITE_REQUIRED_EVENT } from './api';
 import { promptMediaKind } from '../shared/prompt-media';
@@ -29,6 +29,7 @@ import { useSidebarActivityStream, useWorkspaceUpdates } from './useWorkspaceUpd
 import WorkspaceSearchPalette from './WorkspaceSearchPalette';
 import LandingHero from './LandingHero';
 import LandingPromptHero from './LandingPromptHero';
+import LandingMediaShowcase from './LandingVideoShowcase';
 import SparkGalleryModal from './SparkGalleryModal';
 import LandingPlayground from './LandingPlayground';
 import LandingPageEditor from './LandingPageEditor';
@@ -1040,10 +1041,7 @@ export default function App() {
         <ScrollBrand />
       </button>
       <nav className="landing-links" aria-label={L.nav.aria}>
-        <a href="#tools">Products</a>
-        <a href="/research">Research</a>
-        <a href="/lab">Lab</a>
-        <a href="/research/article">Resources</a>
+        <a className="landing-research" href="https://sgi-lab.com/" target="_blank" rel="noopener noreferrer">Research<ArrowUpRight size={14} aria-hidden="true" /></a>
       </nav>
       <div className="landing-social">
         <LanguageSwitch />
@@ -1051,6 +1049,7 @@ export default function App() {
       </div>
     </header>
     <LandingPromptHero onEnter={enterWorkspace} onOpenSpark={openSparkModal} busy={!!busy || pendingAgentPrompt !== null} error={error || bootError} />
+    <LandingMediaShowcase onOpenSpark={openSparkModal} sparkOpen={sparkModal.open} />
     <LandingHero headingLevel={2} authRequired={publicAuthRequired} onEnter={() => openSparkModal()} onStart={() => openSparkModal()} busy={!!busy || pendingAgentPrompt !== null} />
     <LandingSections onEnter={() => openSparkModal()} />
     <LandingToc />
@@ -1113,7 +1112,7 @@ export default function App() {
       }}>
         {!sidebarIsCollapsed && <ShaderBorder variant="workspace" />}
         <span className="sidebar-brand-mark"><OriginalSailMark /></span>
-        <strong className="sidebar-brand-name">AI Creative Lab</strong>
+        <strong className="sidebar-brand-name">Creative Lab</strong>
       </a><div className="sidebar-brand-actions">{sidebarAutoHideEligible && (sidebarPinned ? <button type="button" className="icon-btn sidebar-pin-btn is-pinned" aria-pressed={true} aria-label="取消固定侧边栏" title="取消固定（工作台展开时自动隐藏）" onClick={unpinSidebar}><Pin size={14} strokeWidth={1.9} aria-hidden="true" /></button> : <button type="button" className="sidebar-pin-btn" aria-pressed={false} aria-label="固定侧边栏" title="固定侧边栏（工作台展开时不自动隐藏）" onClick={pinSidebar}><Pin size={13} strokeWidth={1.85} aria-hidden="true" /><span>固定</span></button>)}{!sidebarAutoHide && !launchpadVisible && sidebarToggle}</div></div>
       <button type="button" className="sidebar-new-session" aria-label="新建会话" title="一键新建空白会话" disabled={!!busy} onClick={() => openNewCreative()}><Plus size={15} strokeWidth={1.75} aria-hidden="true" /><span>新建会话</span></button>
       <nav className="sidebar-primary-nav" aria-label="主导航">

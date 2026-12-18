@@ -3,7 +3,6 @@ import { Renderer, type ActionEvent } from '@openuidev/react-lang';
 import { Activity, ArrowRight, ChevronDown, Code2, CornerUpRight, FlaskConical, FolderOpen, GitBranch, History, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, MessagesSquare, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, Sparkles, Square, X } from 'lucide-react';
 import type { SideChatSession, SideChatTarget } from '../shared/side-chat';
 import AgentSideChatPane from './AgentSideChatPane';
-import { ShaderBorder } from './ShaderBackdrop';
 import { BloubAvatar } from './bloub/BloubAvatar';
 import { ComposerBloub } from './bloub/ComposerBloub';
 import { BloubCustomizer } from './bloub/BloubCustomizer';
@@ -1563,7 +1562,6 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               </div>
             )}
             <div className={`iua-v2-composer-frame${seasonalSnow ? ' has-snow' : ''}`}>
-              {isLaunchpad && <ShaderBorder variant="prompt" />}
               <form ref={composerFormRef} className="iua-composer iua-composer-v2 intelligent-ui-surface" {...(isLaunchpad ? {} : composerRegion)} onSubmit={event => { event.preventDefault(); void submitDraft(); }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = mediaDisabled ? 'none' : 'copy'; } }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); media.upload(Array.from(event.dataTransfer.files)); } }} onPaste={event => { const files = clipboardMediaFiles(event.clipboardData); if (files.length) { if (!event.clipboardData.getData('text/plain')) event.preventDefault(); media.upload(files); } }}>
                 {seasonalSnow && (
                   <div className="iua-v2-frost-layer" aria-hidden="true">
