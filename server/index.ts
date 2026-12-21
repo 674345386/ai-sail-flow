@@ -184,9 +184,9 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '3mb' }));
 const landingDataDir = path.resolve(process.env.SOP_DATA_DIR || path.join(root, 'data'));
 const landingPageStore = createLandingPageStore(landingDataDir);
-const readLandingModels = createLandingModels(landingDataDir, path.join(root, 'server/providers/gemini-models.json'));
-app.get('/api/landing-models', (_req, res) => {
-  const snapshot = readLandingModels();
+const readLandingModels = createLandingModels(landingDataDir);
+app.get('/api/landing-models', async (_req, res) => {
+  const snapshot = await readLandingModels();
   return snapshot ? res.json(snapshot) : res.sendStatus(503);
 });
 registerLandingPageReadRoutes(app, landingPageStore);

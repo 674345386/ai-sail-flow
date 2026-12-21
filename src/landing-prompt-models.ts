@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
-import { landingModels, type LandingModelSnapshot } from '../shared/landing-models';
-
-const fallback = landingModels();
+import type { LandingModelSnapshot } from '../shared/landing-models';
 
 export function useLandingModels() {
   const [snapshot, setSnapshot] = useState<LandingModelSnapshot>();
@@ -27,5 +25,5 @@ export function useLandingModels() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
-  return { models: snapshot?.models ?? fallback, updatedAt: snapshot?.updatedAt };
+  return { models: snapshot?.models ?? [], updatedAt: snapshot?.updatedAt };
 }
