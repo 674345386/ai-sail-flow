@@ -29,6 +29,7 @@ import { agentTurnActionSchema, assertExperimentRouteExecution, ExperimentPlanni
 import { prepareExperimentProposal } from './experiment-planner';
 import { importExperimentSkillInput, bindExperimentInput, readGitHubSkill, attachExperimentSkill, bindExperimentSource, experimentSources, syncExperimentSources } from './experiment-workbench';
 import { skillSelectionSchema } from '../shared/skill-assets';
+import { createLandingModels } from './landing-models';
 import { createLandingPageStore, registerLandingPageReadRoutes, registerLandingPageWriteRoutes, registerLandingPlaygroundRoutes } from './landing-editor';
 import { registerLocalDefaultsRoutes } from './local-defaults';
 import { backgroundDefaultsSchema } from '../shared/landing-playground';
@@ -181,7 +182,13 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '3mb' }));
-const landingPageStore = createLandingPageStore(path.resolve(process.env.SOP_DATA_DIR || path.join(root, 'data')));
+const landingDataDir = path.resolve(process.env.SOP_DATA_DIR || path.join(root, 'data'));
+const landingPageStore = createLandingPageStore(landingDataDir);
+const readLandingModels = createLandingModels(landingDataDir, path.join(root, 'server/providers/gemini-models.json'));
+app.get('/api/landing-models', (_req, res) => {
+  const snapshot = readLandingModels();
+  return snapshot ? res.json(snapshot) : res.sendStatus(503);
+});
 registerLandingPageReadRoutes(app, landingPageStore);
 const canSaveLocalDefaults = (req: Request) => !publicAuthEnabled && loopbackAddress(req.socket.remoteAddress);
 registerLandingPlaygroundRoutes(app, path.join(root, 'shared/landing-playground-defaults.json'), canSaveLocalDefaults);

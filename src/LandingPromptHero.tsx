@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, LoaderCircle } from 'lucide-react';
 import { useDict } from './i18n';
-import { landingPromptModels } from './landing-prompt-models';
+import { useLandingModels } from './landing-prompt-models';
 import VgpuPrismBackground from './VgpuPrismBackground';
 import { ShaderBorder } from './ShaderBackdrop';
 import { prewarmSparkAssets } from './spark-gallery-data';
@@ -12,7 +12,10 @@ const messages = {
   'zh-CN': {
     title: '创作灵感，成为灵感',
     subtitle: '探索发现，让灵感先做一次实验',
-    models: 'AI 创作模型',
+    models: '模型动态',
+    evolving: '自迭代组件',
+    revised: '上次迭代',
+    aboutModels: '同步厂商公开的模型名称，实际可用模型以工作台为准',
     start: '开始创作',
     preparing: '正在进入…',
     overview: '认识 AI Creative Lab',
@@ -23,7 +26,10 @@ const messages = {
   en: {
     title: 'Create inspiration.\nBecome inspiration.',
     subtitle: 'Explore. Discover. Put inspiration to the test.',
-    models: 'AI creative models',
+    models: 'Model updates',
+    evolving: 'Self-evolving component',
+    revised: 'Updated',
+    aboutModels: 'Public model names. See the workspace for available models.',
     start: 'Start',
     preparing: 'Opening…',
     overview: 'Meet AI Creative Lab',
@@ -40,6 +46,10 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
   error?: string;
 }) {
   const t = useDict(messages);
+  const { models: landingPromptModels, updatedAt } = useLandingModels();
+  const revised = updatedAt && new Intl.DateTimeFormat('sv-SE', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).format(new Date(updatedAt));
   const section = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [mindmapOpen, setMindmapOpen] = useState(false);
@@ -127,6 +137,12 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
   return <section className="lp-hero lp-prism-hero" id="create" ref={section} aria-labelledby="lp-title" data-hero-theme="true">
     <VgpuPrismBackground />
     <div className="lp-body">
+      <a className="lp-model-revision" href="https://sgi-lab.com/blog/articles/self-evolving-component/"
+        target="_blank" rel="noopener noreferrer" title={t.aboutModels}>
+        <span>{t.evolving}</span>
+        <span className="lp-model-scope">{t.models}</span>
+        {revised && <time dateTime={updatedAt}>{t.revised} {revised}</time>}
+      </a>
       <div className="lp-marquee" role="region" aria-label={t.models} tabIndex={0}>
         <div className="lp-model-track">{[false, true].map(duplicate => <div key={String(duplicate)} className="lp-model-group" role={duplicate ? undefined : 'list'} aria-hidden={duplicate || undefined}>
           {landingPromptModels.map(item => <span className="lp-model" role={duplicate ? undefined : 'listitem'} key={item.id}><img className={item.icon === 'openai' ? 'lp-mono-logo' : undefined} src={`/assets/landing/prompt-models/${item.icon}.svg`} width={23} height={23} alt="" /><span>{item.label}</span></span>)}

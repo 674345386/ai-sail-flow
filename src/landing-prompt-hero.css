@@ -151,3 +151,20 @@
 }
 .lp-start-btn:disabled > [data-uic-layer] { visibility: hidden; }
 @media (max-width: 580px) { .lp-start-btn { min-height: 44px; padding: 0 14px 0 16px; gap: 10px; font-size: 14px; } }
+
+/* Keep the revision outside the moving, masked strip. */
+.lp-prism-hero .lp-model-revision {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  margin: 0 0 7px;
+  color: var(--lp-muted, #bcbcbc);
+  font: 450 11px/1.5 var(--landing-font-family);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+.lp-model-revision span:first-child { display: inline-flex; align-items: center; gap: 7px; font-weight: 550; color: var(--lp-ink, #eee); }
+.lp-model-revision span:first-child::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: linear-gradient(125deg, #5adcdc, #e9c878 55%, #f493af); }
+.lp-model-revision :is(time, .lp-model-scope)::before { content: "·"; margin-right: 10px; }
+.lp-model-revision:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: 3px; }

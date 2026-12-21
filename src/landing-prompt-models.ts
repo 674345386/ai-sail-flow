@@ -1,49 +1,31 @@
-// Curated models for the landing-page marquee.
-// Display references; generation controls use the models configured in this app.
-export const landingPromptModels = [
-  {
-    "id": "gpt-image-2.6-sunburst",
-    "label": "GPT Image 2.6 Sunburst",
-    "icon": "openai"
-  },
-  {
-    "id": "gpt-image-2.6-flare",
-    "label": "GPT Image 2.6 Flare",
-    "icon": "openai"
-  },
-  {
-    "id": "veo-3.1-generate-preview",
-    "label": "Veo 3.1",
-    "icon": "gemini"
-  },
-  {
-    "id": "gemini-4-argon",
-    "label": "Gemini-4-Argon",
-    "icon": "gemini"
-  },
-  {
-    "id": "gpt-6.2",
-    "label": "GPT-6.2",
-    "icon": "openai"
-  },
-  {
-    "id": "gpt-6-astra",
-    "label": "GPT-6 Astra",
-    "icon": "openai"
-  },
-  {
-    "id": "gemini-omni-flash-1.2",
-    "label": "Gemini Omni Flash 1.2",
-    "icon": "gemini"
-  },
-  {
-    "id": "minimax-h3",
-    "label": "MiniMax H3",
-    "icon": "minimax"
-  },
-  {
-    "id": "claude-code-opus-5.5",
-    "label": "Claude Code Opus5.5",
-    "icon": "claude"
-  }
-] as const;
+import { useEffect, useState } from 'react';
+import { landingModels, type LandingModelSnapshot } from '../shared/landing-models';
+
+const fallback = landingModels();
+
+export function useLandingModels() {
+  const [snapshot, setSnapshot] = useState<LandingModelSnapshot>();
+  useEffect(() => {
+    const request = new AbortController();
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch('/api/landing-models', { signal: request.signal });
+        if (!response.ok) return;
+        const next: LandingModelSnapshot = await response.json();
+        if (next.models?.length && Number.isFinite(Date.parse(next.updatedAt))) {
+          setSnapshot(prior => prior?.updatedAt === next.updatedAt ? prior : next);
+        }
+      } catch { /* Stay on the last displayed snapshot while offline. */ }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 5 * 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      request.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+  return { models: snapshot?.models ?? fallback, updatedAt: snapshot?.updatedAt };
+}
