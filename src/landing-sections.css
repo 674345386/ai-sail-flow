@@ -34,7 +34,7 @@
 .ls-btn { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 22px; border-radius: 999px; border: 1px solid transparent; font: inherit; font-size: 15px; font-weight: 500; letter-spacing: -.005em; text-decoration: none; cursor: pointer; transition: background .25s var(--ls-ease), color .25s var(--ls-ease), border-color .25s var(--ls-ease), transform .25s var(--ls-ease); }
 .ls-btn:hover { transform: translateY(-1px); }
 .ls-btn svg { transition: transform .25s var(--ls-ease); }
-.ls-btn:hover svg { transform: translateX(3px); }
+.ls-cta .ls-btn:hover svg { transform: translateY(-3px); }
 .ls-btn-solid { background: var(--ls-ink); color: #fff; }
 .ls-btn-solid:hover { background: #2a2c2e; }
 .ls-btn-ghost { background: transparent; color: var(--ls-ink); border-color: var(--ls-line); }

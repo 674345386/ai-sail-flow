@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowUp, ArrowUpRight } from 'lucide-react';
 import './landing-sections.css';
 import { useDict, useLang } from './i18n';
 import { LANDING } from './landing-i18n';
@@ -306,16 +306,21 @@ function CreatorSection({ onEnter }: { onEnter: () => void }) {
 }
 
 /* ---------- 6 · CTA band ---------- */
-function CtaBand({ onEnter }: { onEnter: () => void }) {
+function CtaBand() {
   const ref = useReveal<HTMLElement>();
   const t = useDict(LANDING).cta;
+  const reduced = usePrefersReducedMotion();
+  const returnToStart = () => {
+    document.querySelector<HTMLButtonElement>('[data-ui-target="landing-start-creating"]')?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  };
   return <section ref={ref} className="ls-cta" id="start" aria-labelledby="ls-cta-title">
     <LoopVideo name="cta-ambient" label="" className="ls-cta-video" />
     <div className="ls-cta-scrim" />
     <div className="ls-wrap ls-cta-inner" data-reveal>
       <h2 id="ls-cta-title">{t.title[0]}<br className="ls-br-desktop" />{t.title[1]}</h2>
       <div className="ls-actions">
-        <button className="ls-btn ls-btn-light" onClick={onEnter}>{t.primary} <ArrowRight size={16} /></button>
+        <button type="button" className="ls-btn ls-btn-light" onClick={returnToStart}>{t.primary} <ArrowUp size={16} aria-hidden="true" /></button>
       </div>
     </div>
   </section>;
@@ -328,6 +333,6 @@ export default function LandingSections({ onEnter }: { onEnter: () => void }) {
     <StepStorySection />
     <CompareSection />
     <CreatorSection onEnter={onEnter} />
-    <CtaBand onEnter={onEnter} />
+    <CtaBand />
   </>;
 }
