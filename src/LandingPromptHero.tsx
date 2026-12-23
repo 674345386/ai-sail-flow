@@ -123,8 +123,8 @@ export default function LandingPromptHero({ onEnter, onOpenSpark, busy, error }:
     const announcement = hero?.parentElement?.querySelector<HTMLElement>('.landing-announcement');
     if (!hero || !nav) return;
     const syncChrome = () => {
-      const navHeight = Math.round(nav.getBoundingClientRect().height);
-      const announcementHeight = announcement ? Math.round(announcement.getBoundingClientRect().height) : 0;
+      const navHeight = nav.offsetHeight;
+      const announcementHeight = announcement?.offsetHeight ?? 0;
       hero.style.setProperty('--lp-chrome-height', `${navHeight + announcementHeight}px`);
     };
     syncChrome();

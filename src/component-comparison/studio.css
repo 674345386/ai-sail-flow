@@ -1,7 +1,7 @@
 .app-shell.component-library-page > .main-shell {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: var(--page-height);
   margin-left: 0;
 }
 
@@ -16,7 +16,7 @@
 }
 
 .studio-shell {
-  min-height: 100vh;
+  min-height: var(--page-height);
   background: #f7f8f6;
   color: #141816;
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

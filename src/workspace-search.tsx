@@ -1,3 +1,4 @@
+import { pageRect } from './pageZoom';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ProjectSummary, WorkspaceProject } from '../shared/domain';
 
@@ -70,8 +71,8 @@ export function useSearchNavigation(count: number, choose: (index: number) => vo
     const row = list?.children[active];
     if (!list || !row) return;
     // Scroll only the results, never the sidebar or the underlying canvas.
-    const bounds = list.getBoundingClientRect();
-    const rect = row.getBoundingClientRect();
+    const bounds = pageRect(list);
+    const rect = pageRect(row);
     if (rect.top < bounds.top) list.scrollTop += rect.top - bounds.top;
     else if (rect.bottom > bounds.bottom) list.scrollTop += rect.bottom - bounds.bottom;
   }, [active]);

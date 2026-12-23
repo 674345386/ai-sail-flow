@@ -1,3 +1,4 @@
+import { pageRect, pageViewport } from './pageZoom';
 import { useEffect, useRef, useState, type CSSProperties, type ImgHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { AudioLines, Film, LoaderCircle, Play, X } from 'lucide-react';
@@ -182,21 +183,22 @@ export function AgentPromptMedia({ assets, pending, disabled, onRemove }: {
   }, [activePreview]);
 
   const showPreview = (id: string, anchor: HTMLElement) => {
-    const rect = anchor.getBoundingClientRect();
+    const rect = pageRect(anchor);
+    const viewport = pageViewport();
     const margin = 12;
     const gap = 8;
     const above = rect.top - margin - gap;
-    const below = window.innerHeight - rect.bottom - margin - gap;
+    const below = viewport.height - rect.bottom - margin - gap;
     const openAbove = above >= 260 || above >= below;
-    const maxWidth = Math.min(320, document.documentElement.clientWidth - margin * 2);
+    const maxWidth = Math.min(320, viewport.width - margin * 2);
     const maxHeight = Math.min(260, openAbove ? above : below);
     if (maxHeight <= 0 || maxWidth <= 0) return;
     const theme = getComputedStyle(anchor);
     setPreview({
       id,
       position: {
-        left: Math.max(margin, Math.min(rect.left, document.documentElement.clientWidth - maxWidth - margin)),
-        ...(openAbove ? { bottom: window.innerHeight - rect.top, paddingBottom: gap } : { top: rect.bottom, paddingTop: gap }),
+        left: Math.max(margin, Math.min(rect.left, viewport.width - maxWidth - margin)),
+        ...(openAbove ? { bottom: viewport.height - rect.top, paddingBottom: gap } : { top: rect.bottom, paddingTop: gap }),
       },
       imageStyle: {
         maxWidth, maxHeight,

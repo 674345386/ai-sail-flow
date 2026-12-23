@@ -1,3 +1,4 @@
+import { pageRect, pageViewport } from '../pageZoom';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronRight, Info, Workflow } from 'lucide-react';
@@ -169,18 +170,19 @@ export function AgentModelMenu({
   useLayoutEffect(() => {
     if (!open || !anchorEl) return;
     const updatePosition = () => {
-      const rect = anchorEl.getBoundingClientRect();
+      const rect = pageRect(anchorEl);
+      const viewport = pageViewport();
       const menuWidth = popoverRef.current?.offsetWidth || 312;
       const submenuWidth = 268;
       const tier3Width = 184;
-      const left = Math.max(12, Math.min(rect.left - 8, window.innerWidth - menuWidth - 12));
+      const left = Math.max(12, Math.min(rect.left - 8, viewport.width - menuWidth - 12));
       const menuHeight = popoverRef.current?.offsetHeight ?? 0;
-      const above = window.innerHeight - rect.top + 8;
-      const below = window.innerHeight - rect.bottom - 8 - menuHeight;
-      const bottom = Math.max(12, Math.min(window.innerHeight - menuHeight - 12,
+      const above = viewport.height - rect.top + 8;
+      const below = viewport.height - rect.bottom - 8 - menuHeight;
+      const bottom = Math.max(12, Math.min(viewport.height - menuHeight - 12,
         rect.top < menuHeight + 20 && below >= 12 ? below : above));
-      const flipLeft = left + menuWidth + submenuWidth + 16 > window.innerWidth;
-      const flipTier3Left = flipLeft || left + menuWidth + submenuWidth + tier3Width + 24 > window.innerWidth;
+      const flipLeft = left + menuWidth + submenuWidth + 16 > viewport.width;
+      const flipTier3Left = flipLeft || left + menuWidth + submenuWidth + tier3Width + 24 > viewport.width;
       setCoords({ left, bottom, flipLeft, flipTier3Left });
     };
     updatePosition();
@@ -228,8 +230,8 @@ export function AgentModelMenu({
       setHoveredOrchSubId(null);
     }
     if (el && popoverRef.current) {
-      const rowRect = el.getBoundingClientRect();
-      const popRect = popoverRef.current.getBoundingClientRect();
+      const rowRect = pageRect(el);
+      const popRect = pageRect(popoverRef.current);
       setSubmenuTop(Math.max(16, rowRect.top - popRect.top - 6));
     }
   };
@@ -237,8 +239,8 @@ export function AgentModelMenu({
   const handleOrchSubHover = (subId: string, el: HTMLButtonElement | null) => {
     setHoveredOrchSubId(subId);
     if (el && submenuRef.current) {
-      const rowRect = el.getBoundingClientRect();
-      const subRect = submenuRef.current.getBoundingClientRect();
+      const rowRect = pageRect(el);
+      const subRect = pageRect(submenuRef.current);
       setTier3Top(Math.max(0, rowRect.top - subRect.top - 6));
     }
   };

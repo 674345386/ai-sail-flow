@@ -55,7 +55,7 @@ const zh = {
     columns: [
       { label: 'AIGC图片和视频', alt: '两位好友并肩走过街头，快门闪过，红西装与白裙换成蓝夹克与驼色风衣', title: '从灵感生成画面，让图像与视频一站成型。', body: '在同一个工作台完成参考拆解、图片生成与视频创作。融合前沿多模态模型与分镜工作流，把创意快速转化为高质量的视觉成片，让每个想法都能直接落地。', actions: ['开始创作', '了解更多'], note: 'AI 换装短片 · 五秒，两套造型' },
       { label: 'AI Coding', alt: 'Stipple Lab 点阵实验工作台，展示实时画布和可调图像参数', title: '从一个想法出发，用 AI 高效构建与迭代产品。', body: '将自然语言转化为可运行的原型、交互界面与自动化工具。借助 Agent 协作完成代码编写、调试与优化，缩短从构想到上线交付的每一步。', actions: ['立即体验', '查看指南'], note: '' },
-      { label: 'Discovery Lab实验', alt: '红色与蓝色光线穿过透明棱镜的创意实验图像', title: '探索前沿 AI 能力，在实验中发现新的可能。', body: '持续验证最新模型、多模态交互与 Agent 编排方案。将开放式探索转化为可复用的原型与实战经验，为下一代创意与工程工具提前探路。', actions: ['进入实验室', '探索实验项目'], note: '' },
+      { label: 'Discovery Lab实验', alt: '红色与蓝色光线穿过透明棱镜的创意实验图像', title: '探索前沿 AI 能力，在实验中发现新的可能。', body: '持续验证最新模型、多模态交互与 Agent 编排方案。将开放式探索转化为可复用的原型与实战经验，为下一代创意与工程工具提前探路。', actions: ['进入 Taste Engine', '探索实验项目'], note: '' },
     ],
   },
   statement: {
@@ -177,7 +177,7 @@ const en: LandingMessages = {
     columns: [
       { label: 'AIGC Image & Video', alt: 'Two friends walk down the street. A flash swaps their red blazer and white dress for a blue jacket and a camel coat.', title: 'Turn ideas into studio-grade images and video in one flow.', body: 'Break down references, generate visuals, and produce video in a single workspace. Pair frontier generative models with a structured shot workflow to move cleanly from concept to final cut.', actions: ['Start creating', 'Learn more'], note: 'AI fashion film · Two looks in five seconds' },
       { label: 'AI Coding', alt: 'Stipple Lab dot-art workspace with a live canvas and adjustable image parameters', title: 'Go from an idea to working software with ease.', body: 'Turn natural language into interactive prototypes, web apps, and automated workflows. Collaborate with coding agents to write, debug, and ship faster at every stage of development.', actions: ['Try it now', 'Read the guide'], note: '' },
-      { label: 'Discovery Lab', alt: 'Creative experiment image of red and blue light passing through a transparent prism', title: 'Explore frontier AI capabilities through hands-on experiments.', body: 'Test emerging models, multimodal workflows, and new agent patterns in the open. Turn early prototypes into reusable building blocks that shape what comes next.', actions: ['Explore the lab', 'See experiments'], note: '' },
+      { label: 'Discovery Lab', alt: 'Creative experiment image of red and blue light passing through a transparent prism', title: 'Explore frontier AI capabilities through hands-on experiments.', body: 'Test emerging models, multimodal workflows, and new agent patterns in the open. Turn early prototypes into reusable building blocks that shape what comes next.', actions: ['Open Taste Engine', 'See experiments'], note: '' },
     ],
   },
   statement: {

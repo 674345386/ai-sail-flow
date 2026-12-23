@@ -96,7 +96,7 @@
   align-items: center;
   justify-content: flex-start;
   --launchpad-gutter: clamp(14px, 3vw, 24px);
-  --launchpad-top: clamp(126px, 100dvh - 642px, max(203px, 23dvh));
+  --launchpad-top: clamp(126px, var(--page-height) - 642px, max(203px, var(--page-height) * .23));
   padding: var(--launchpad-top) var(--launchpad-gutter) 32px;
   background: var(--launchpad-base, #070708) !important;
   color: rgba(255, 255, 255, 0.94);

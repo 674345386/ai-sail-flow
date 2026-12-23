@@ -1,5 +1,6 @@
 "use client";
 
+import { pageRect, pageViewport } from '../../pageZoom';
 import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import katex from "katex";
 import { Check, ChevronLeft, ChevronRight, Copy } from "lucide-react";
@@ -75,9 +76,10 @@ export const Popover = defineComponent({
     const panel = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
       if (!open || !button.current) return;
-      const r = button.current.getBoundingClientRect();
-      const up = r.bottom + 220 > window.innerHeight && r.top > 240;
-      setAt({ left: Math.min(Math.max(12, r.left), window.innerWidth - 292), top: up ? r.top - 8 : r.bottom + 8, up });
+      const r = pageRect(button.current);
+      const viewport = pageViewport();
+      const up = r.bottom + 220 > viewport.height && r.top > 240;
+      setAt({ left: Math.min(Math.max(12, r.left), viewport.width - 292), top: up ? r.top - 8 : r.bottom + 8, up });
     }, [open]);
     useEffect(() => {
       if (!open) return;

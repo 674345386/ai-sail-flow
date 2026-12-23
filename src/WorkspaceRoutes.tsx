@@ -18,19 +18,19 @@ export default function WorkspaceRoutes() {
 
   if (isRuntimeFlags(pathname)) {
     return (
-      <Suspense fallback={<div style={{ minHeight: '100dvh', padding: 40, background: '#0b0d11', color: '#e6e8ec' }}>正在打开动态配置开关…</div>}>
+      <Suspense fallback={<div style={{ minHeight: 'var(--page-height)', padding: 40, background: '#0b0d11', color: '#e6e8ec' }}>正在打开动态配置开关…</div>}>
         <RuntimeFlagsPage />
       </Suspense>
     );
   }
-  if (/^\/lab\/?$/i.test(pathname)) return <Suspense fallback={<div style={{ minHeight: '100dvh', padding: 40, background: '#101114', color: '#eee' }}>正在打开实验台…</div>}><ExperimentLabPage /></Suspense>;
+  if (/^\/lab\/?$/i.test(pathname)) return <Suspense fallback={<div style={{ minHeight: 'var(--page-height)', padding: 40, background: '#101114', color: '#eee' }}>正在打开实验台…</div>}><ExperimentLabPage /></Suspense>;
   if (!isResearch(pathname)) return <App />;
   const navigate = (path: string) => {
     if (window.location.pathname !== path) window.history.pushState(null, '', path);
     setPathname(path);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
-  return <Suspense fallback={<div style={{ minHeight: '100dvh', padding: '48px', background: '#fff', color: '#292827', fontFamily: 'var(--sail-font-ui)' }}>正在打开 Research…</div>}>
+  return <Suspense fallback={<div style={{ minHeight: 'var(--page-height)', padding: '48px', background: '#fff', color: '#292827', fontFamily: 'var(--sail-font-ui)' }}>正在打开 Research…</div>}>
     <ResearchPage pathname={pathname} onNavigate={navigate} />
   </Suspense>;
 }

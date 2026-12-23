@@ -1,3 +1,4 @@
+import { pageRect, pageZoom } from './pageZoom';
 import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
 import { Activity, ArrowRight, ChevronDown, Code2, CornerUpRight, FlaskConical, FolderOpen, GitBranch, History, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, MessagesSquare, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, Sparkles, Square, X } from 'lucide-react';
@@ -599,8 +600,8 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const strip = tabStrip.current;
     const active = strip?.querySelector<HTMLElement>('.active');
     if (!strip || !active) return;
-    const viewport = strip.getBoundingClientRect();
-    const tab = active.getBoundingClientRect();
+    const viewport = pageRect(strip);
+    const tab = pageRect(active);
     if (tab.left < viewport.left) strip.scrollLeft += tab.left - viewport.left - 8;
     else if (tab.right > viewport.right) strip.scrollLeft += tab.right - viewport.right + 8;
   }, [rightView, openArtifactTabs, taskAssetsOpen]);
@@ -1269,7 +1270,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const dir = workspaceLayout === 'chat-right' ? -1 : 1;
     setSideChatResizing(true);
     const onMove = (moveEvent: PointerEvent) => {
-      latestWidth = Math.max(320, Math.min(760, Math.round(startWidth + (moveEvent.clientX - startX) * dir)));
+      latestWidth = Math.max(320, Math.min(760, Math.round(startWidth + (moveEvent.clientX - startX) / pageZoom() * dir)));
       setSideChatWidth(latestWidth);
     };
     const onUp = () => {

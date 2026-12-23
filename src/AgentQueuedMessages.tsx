@@ -1,3 +1,4 @@
+import { pageRect, pageViewport } from './pageZoom';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CornerUpRight, ListEnd, ListX, MoreHorizontal, PencilLine, Play, Trash2 } from 'lucide-react';
 import type { AgentQueuedMessage } from '../shared/intelligent-ui';
@@ -60,10 +61,11 @@ export default function AgentQueuedMessages({ messages, paused, disabled, canSte
           <button type="button" disabled={disabled} title="更多消息操作" aria-label="更多消息操作" aria-haspopup="menu" aria-expanded={menu?.id === message.id} onClick={event => {
             if (menu?.id === message.id) { setMenu(null); return; }
             menuToggle.current = event.currentTarget;
-            const rect = event.currentTarget.getBoundingClientRect();
-            const bounds = root.current!.getBoundingClientRect();
-            const conversation = root.current!.closest('.iua-conversation')?.getBoundingClientRect();
-            const top = rect.bottom + 110 > (conversation?.bottom ?? window.innerHeight) ? rect.top - 104 : rect.bottom + 6;
+            const rect = pageRect(event.currentTarget);
+            const bounds = pageRect(root.current!);
+            const container = root.current!.closest('.iua-conversation');
+            const conversation = container && pageRect(container);
+            const top = rect.bottom + 110 > (conversation?.bottom ?? pageViewport().height) ? rect.top - 104 : rect.bottom + 6;
             setMenu({ id: message.id, top: Math.max((conversation?.top ?? 0) + 8, top) - bounds.top, left: Math.max(0, Math.min(rect.right - bounds.left - 224, bounds.width - 224)) });
           }}><MoreHorizontal size={18} aria-hidden="true" /></button>
         </div>

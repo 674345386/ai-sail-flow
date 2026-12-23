@@ -1,3 +1,4 @@
+import { pageZoom } from './pageZoom';
 import { useCallback, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 /**
@@ -22,8 +23,9 @@ export function SpotlightCard({
     const el = cardRef.current;
     if (!el || event.pointerType === 'touch') return;
     const rect = el.getBoundingClientRect();
-    el.style.setProperty('--rb-spot-x', `${(event.clientX - rect.left).toFixed(1)}px`);
-    el.style.setProperty('--rb-spot-y', `${(event.clientY - rect.top).toFixed(1)}px`);
+    const zoom = pageZoom();
+    el.style.setProperty('--rb-spot-x', `${((event.clientX - rect.left) / zoom).toFixed(1)}px`);
+    el.style.setProperty('--rb-spot-y', `${((event.clientY - rect.top) / zoom).toFixed(1)}px`);
   }, []);
 
   const handlePointerLeave = useCallback(() => {

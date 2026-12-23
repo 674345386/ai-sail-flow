@@ -1,3 +1,4 @@
+import { pageZoom } from './pageZoom';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { ArrowUp, LoaderCircle, Plus, Square, Upload, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -166,18 +167,18 @@ export default function AgentWorkspace({ project, disabled, onUploadVideo, onUpl
       onPointerDown={event => {
         if (event.button !== 0) return;
         event.preventDefault();
-        drag.current = { x: event.clientX, width: chatPanel.current?.getBoundingClientRect().width || 390 };
+        drag.current = { x: event.clientX, width: chatPanel.current?.offsetWidth || 390 };
         event.currentTarget.setPointerCapture(event.pointerId);
         setResizing(true);
       }}
-      onPointerMove={event => { if (drag.current) resizeChat(drag.current.width + event.clientX - drag.current.x); }}
+      onPointerMove={event => { if (drag.current) resizeChat(drag.current.width + (event.clientX - drag.current.x) / pageZoom()); }}
       onPointerUp={event => { drag.current = null; setResizing(false); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
       onPointerCancel={() => { drag.current = null; setResizing(false); }}
       onLostPointerCapture={() => { drag.current = null; setResizing(false); }}
       onKeyDown={event => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
-        resizeChat((chatPanel.current?.getBoundingClientRect().width || 390) + (event.key === 'ArrowRight' ? 24 : -24));
+        resizeChat((chatPanel.current?.offsetWidth || 390) + (event.key === 'ArrowRight' ? 24 : -24));
       }} />
     <div className="agent-chat-scroll" role="log" aria-label="Agent 对话">
       {mediaByMessage.get(UNASSIGNED_MEDIA)?.map(renderMedia)}

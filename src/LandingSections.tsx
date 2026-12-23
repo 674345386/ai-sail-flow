@@ -188,12 +188,12 @@ function CompareSection() {
 }
 
 /* ---------- 4 · Tools: two centred headlines, each over a 3-column grid ---------- */
-type ToolAction = 'enter' | 'made' | 'models' | 'creator' | 'pricing';
+type ToolAction = 'enter' | 'made' | 'models' | 'creator' | 'pricing' | 'taste' | 'lab';
 type ToolColumn = { image: string; src?: string; video?: string; position?: string; actions: ToolAction[] };
 const toolColumns: ToolColumn[] = [
   { image: 'tool-create', video: 'tool-create-lookbook-5s', actions: ['enter', 'models'] },
   { image: 'stippling-lab-preview', src: '/assets/landing/stipple-lab-preview.jpg', actions: ['enter', 'models'] },
-  { image: 'image-concept-crystal', src: '/assets/landing/image-concept-crystal.jpg', actions: ['enter', 'made'] },
+  { image: 'image-concept-crystal', src: '/assets/landing/image-concept-crystal.jpg', actions: ['taste', 'lab'] },
 ];
 
 /* Model provider marks: Simple Icons (CC0) for OpenAI / Claude / Gemini, Lobe Icons (MIT) for Grok. */
@@ -223,7 +223,12 @@ function ModelMarks() {
 function FeatureSection({ onEnter }: { onEnter: () => void }) {
   const ref = useReveal<HTMLElement>();
   const t = useDict(LANDING).tools;
-  const run = (to: ToolAction) => to === 'enter' ? onEnter() : document.getElementById(to)?.scrollIntoView({ behavior: 'smooth' });
+  const run = (to: ToolAction) => {
+    if (to === 'enter') return onEnter();
+    if (to === 'taste') { window.location.assign('/taste/'); return; }
+    if (to === 'lab') { window.location.assign('/lab'); return; }
+    document.getElementById(to)?.scrollIntoView({ behavior: 'smooth' });
+  };
   const blockId = 'ls-tools-a';
   return <section ref={ref} className="ls-section ls-tools" id="tools" aria-label={t.aria}>
     <div className="ls-wrap">

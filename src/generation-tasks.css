@@ -1,7 +1,7 @@
-.generation-workspace-main { min-width: 0; min-height: calc(100dvh - 60px); padding: 0 !important; }
+.generation-workspace-main { min-width: 0; min-height: calc(var(--page-height) - 60px); padding: 0 !important; }
 .generation-tasks {
   --gt-running: #245ea6;
-  min-height: calc(100dvh - 60px);
+  min-height: calc(var(--page-height) - 60px);
   padding: 36px clamp(20px, 3vw, 48px) 28px;
   background: var(--iui-canvas, #171717);
   color: var(--iui-ink, #ededed);

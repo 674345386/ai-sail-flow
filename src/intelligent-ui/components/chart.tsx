@@ -1,5 +1,6 @@
 "use client";
 
+import { pageZoom } from '../../pageZoom';
 import { defineComponent } from "@openuidev/react-lang";
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { z } from "zod/v4";
@@ -95,7 +96,7 @@ function Cartesian({ spec, width }: { spec: Spec; width: number }) {
   const shown = (i: number) => i % every === 0;
   const onMove = (event: PointerEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    const i = Math.floor((event.clientX - box.left - pad.left) / band);
+    const i = Math.floor(((event.clientX - box.left) / pageZoom() - pad.left) / band);
     setHover(i >= 0 && i < rows.length ? i : null);
   };
   const tip = hover === null ? null : rows[hover];

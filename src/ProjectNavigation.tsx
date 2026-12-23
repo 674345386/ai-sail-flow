@@ -1,3 +1,4 @@
+import { pageRect, pageViewport } from './pageZoom';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Archive, ArchiveRestore, ArrowLeft, CircleAlert, CirclePause, Ellipsis, Folder, FolderOpen, FolderPlus, LoaderCircle, MessageSquare, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
@@ -65,16 +66,17 @@ function SidebarTooltipButton({
   const tooltipId = useId();
   const [coords, setCoords] = useState<CSSProperties | null>(null);
   const showTooltip = (button: HTMLButtonElement) => {
-    const rect = button.getBoundingClientRect();
+    const rect = pageRect(button);
+    const viewport = pageViewport();
     if (placement === 'right') {
       setCoords({ top: Math.round(rect.top + rect.height / 2), left: Math.round(rect.right + 10), transform: 'translateY(-50%)' });
       return;
     }
     const placeAbove = rect.top >= 44;
     const centerX = Math.round(rect.left + rect.width / 2);
-    const clampedLeft = Math.max(56, Math.min(centerX, window.innerWidth - 56));
+    const clampedLeft = Math.max(56, Math.min(centerX, viewport.width - 56));
     setCoords(placeAbove
-      ? { bottom: Math.round(window.innerHeight - rect.top + 8), left: clampedLeft, transform: 'translateX(-50%)' }
+      ? { bottom: Math.round(viewport.height - rect.top + 8), left: clampedLeft, transform: 'translateX(-50%)' }
       : { top: Math.round(rect.bottom + 8), left: clampedLeft, transform: 'translateX(-50%)' });
   };
   useEffect(() => {
@@ -234,10 +236,11 @@ function MorePopover({
     // Measure and focus before first paint, including when the trigger is near the bottom.
     panel.showPopover();
     const place = () => {
-      const rect = anchor.getBoundingClientRect();
+      const rect = pageRect(anchor);
+      const viewport = pageViewport();
       const edge = 12;
-      const left = Math.min(rect.right + 10, window.innerWidth - panel.offsetWidth - edge);
-      const top = Math.min(rect.top, window.innerHeight - panel.offsetHeight - edge);
+      const left = Math.min(rect.right + 10, viewport.width - panel.offsetWidth - edge);
+      const top = Math.min(rect.top, viewport.height - panel.offsetHeight - edge);
       panel.style.left = Math.max(edge, left) + 'px';
       panel.style.top = Math.max(edge, top) + 'px';
     };
@@ -349,16 +352,17 @@ function WorkspaceProjectActions({ group, busy, onRename, onDelete }: {
     const menu = menuRef.current;
     const row = event.currentTarget.parentElement;
     if (!menu || !row) return;
-    const rect = row.getBoundingClientRect();
+    const rect = pageRect(row);
+    const viewport = pageViewport();
     const edge = 8;
-    const width = Math.min(176, window.innerWidth - edge * 2);
-    const maxLeft = window.innerWidth - width - edge;
+    const width = Math.min(176, viewport.width - edge * 2);
+    const maxLeft = viewport.width - width - edge;
     const fitsRight = rect.right + 6 <= maxLeft;
     const left = fitsRight ? rect.right + 6 : Math.min(maxLeft, rect.right - width);
     const top = fitsRight ? rect.top : rect.bottom + 4;
     menu.style.width = `${width}px`;
     menu.style.left = `${Math.max(edge, left)}px`;
-    menu.style.top = `${Math.max(edge, Math.min(top, window.innerHeight - 84))}px`;
+    menu.style.top = `${Math.max(edge, Math.min(top, viewport.height - 84))}px`;
   };
 
   const choose = (action: (group: WorkspaceProject) => void) => {

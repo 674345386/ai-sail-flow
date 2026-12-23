@@ -1,3 +1,4 @@
+import { pageZoom } from './pageZoom';
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, LoaderCircle, Maximize2, MoreHorizontal, Plus, RefreshCw, Save, Search, Sparkles, Star, Upload, X, XCircle } from 'lucide-react';
 import { activeExperimentMethod, experimentMethodInput, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
@@ -287,7 +288,11 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
   const movePanel = (event: ReactPointerEvent<HTMLElement>) => {
     const start = drag.current, bounds = panel.current?.getBoundingClientRect(), parent = panel.current?.parentElement?.getBoundingClientRect();
     if (!start || start.id !== event.pointerId || !bounds || !parent) return;
-    setOffset({ left: Math.max(8, Math.min(parent.width - bounds.width - 8, start.left + event.clientX - start.x)), top: Math.max(8, Math.min(parent.height - bounds.height - 8, start.top + event.clientY - start.y)) });
+    const zoom = pageZoom();
+    setOffset({
+      left: Math.max(8, Math.min((parent.width - bounds.width) / zoom - 8, (start.left + event.clientX - start.x) / zoom)),
+      top: Math.max(8, Math.min((parent.height - bounds.height) / zoom - 8, (start.top + event.clientY - start.y) / zoom)),
+    });
   };
   const finishMove = (event: ReactPointerEvent<HTMLElement>) => {
     if (drag.current?.id === event.pointerId) { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }

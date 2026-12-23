@@ -5,7 +5,7 @@
 .workspace-view-switch button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 5px 12px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #737373; font-size: .75rem; }
 .workspace-view-switch button.active { background: #fff; color: #101012; border-color: #dedede; box-shadow: 0 1px 3px #00000008; }
 .workspace-view-switch button:hover { color: #101012; }
-main.canvas-workspace-main { max-width: none; height: calc(100dvh - 56px); min-height: 0; padding: 14px 16px 10px; }
+main.canvas-workspace-main { max-width: none; height: calc(var(--page-height) - 56px); min-height: 0; padding: 14px 16px 10px; }
 main.canvas-workspace-main > .workspace-controls { flex-shrink: 0; margin-bottom: 10px; padding-bottom: 10px; }
 main.canvas-workspace-main > .banner, main.canvas-workspace-main > .speech-timing-confirmation { flex-shrink: 0; }
 .canvas-loading { display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 400px; color: var(--muted); font-size: .85rem; }

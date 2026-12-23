@@ -1,3 +1,4 @@
+import { pageRect, pageViewport, pageZoom } from './pageZoom';
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Eclipse, Layers2, Megaphone, Sun, X } from 'lucide-react';
 import LightBackground from './LightBackground';
@@ -127,8 +128,8 @@ export default function LandingBackground({ showControls = true, storageKey = KE
 
   const startPanelDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
-    const rect = panelRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!panelRef.current) return;
+    const rect = pageRect(panelRef.current);
     panelDrag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, offset: panelOffset,
       baseLeft: rect.left - panelOffset.x, baseTop: rect.top - panelOffset.y, width: rect.width, height: rect.height, moved: false, next: panelOffset };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -136,12 +137,13 @@ export default function LandingBackground({ showControls = true, storageKey = KE
   const movePanelDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = panelDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - drag.startX, dy = event.clientY - drag.startY;
+    const zoom = pageZoom();
+    const dx = (event.clientX - drag.startX) / zoom, dy = (event.clientY - drag.startY) / zoom;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
     const minX = 8 - drag.baseLeft, minY = 8 - drag.baseTop;
-    const maxX = Math.max(minX, window.innerWidth - drag.width - 8 - drag.baseLeft);
-    const maxY = Math.max(minY, window.innerHeight - drag.height - 8 - drag.baseTop);
+    const maxX = Math.max(minX, window.innerWidth / zoom - drag.width - 8 - drag.baseLeft);
+    const maxY = Math.max(minY, window.innerHeight / zoom - drag.height - 8 - drag.baseTop);
     drag.next = { x: Math.max(minX, Math.min(maxX, drag.offset.x + dx)), y: Math.max(minY, Math.min(maxY, drag.offset.y + dy)) };
     setPanelOffset(drag.next);
   };
@@ -159,7 +161,7 @@ export default function LandingBackground({ showControls = true, storageKey = KE
   // Keep the panel just below the sticky nav (which sits lower while the announcement banner is in view).
   useEffect(() => {
     let raf = 0;
-    const place = () => { raf = 0; const nav = document.querySelector('.landing-nav'); const bottom = nav ? nav.getBoundingClientRect().bottom : 76;
+    const place = () => { raf = 0; const nav = document.querySelector('.landing-nav'); const bottom = nav ? pageRect(nav).bottom : 76;
       panelRef.current?.style.setProperty('--lbg-top', `${Math.max(0, Math.round(bottom)) + 16}px`); };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(place); };
     const page = document.querySelector('.landing-page');
@@ -212,7 +214,8 @@ export default function LandingBackground({ showControls = true, storageKey = KE
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
     let t = 0, last = performance.now(), raf = 0, stopped = false;
     const render = () => {
-      const c = cfgRef.current, w = .2 * Math.PI, vw = window.innerWidth, W = vw * 1.4, H = window.innerHeight * 1.4;
+      const { width: vw, height: vh } = pageViewport();
+      const c = cfgRef.current, w = .2 * Math.PI, W = vw * 1.4, H = vh * 1.4;
       blobRefs.current.forEach((el, i) => {
         if (!el) return; const s = seed(i), d = c.size * s.sk / 100 * vw;
         const x = s.x * W - d / 2 + Math.sin(t * w * s.fx + s.px) * .09 * W * c.amp;

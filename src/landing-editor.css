@@ -11,7 +11,7 @@
 .lpe-launch { position: fixed; z-index: 150; bottom: 20px; right: 20px; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 11px 17px; border: 0; border-radius: 10px; background: #e6f2eb; color: #243c31; box-shadow: 0 8px 26px #091c2740; font-weight: 500 !important; }
 .lpe-launch:hover { background: #fff; }
 .lpe-draft-dot { width: 6px; height: 6px; border-radius: 50%; background: #b17a30; }
-.landing-page.lpe-editing { width: calc(100% - 318px); padding-top: 64px; min-height: 100svh; cursor: default; }
+.landing-page.lpe-editing { width: calc(100% - 318px); padding-top: 64px; min-height: var(--page-small-height); cursor: default; }
 .landing-page.lpe-editing > :is(.lbg-panel, .landing-toc) { display: none; }
 .landing-page.lpe-previewing > :is(.lbg-panel, .landing-toc) { display: none; }
 .landing-page.lpe-editing > .landing-nav { top: 64px; }

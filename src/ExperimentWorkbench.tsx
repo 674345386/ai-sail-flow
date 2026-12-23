@@ -1,3 +1,4 @@
+import { pageZoom } from './pageZoom';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Background, BackgroundVariant, Handle, MiniMap, Position, ReactFlow, applyNodeChanges, type Edge, type Node, type NodeProps, type NodeChange, type OnMove, type ReactFlowInstance } from '@xyflow/react';
 import { AlertTriangle, ArrowDownToLine, ArrowRight, Bookmark, BookOpen, Boxes, Check, CheckCheck, ChevronDown, ChevronRight, Clapperboard, Code2, Copy, Crosshair, Ellipsis, ExternalLink, Eye, FileText, Film, GitBranch, GitFork as Github, Image, LayoutGrid, Link2, LoaderCircle, Map as MapIcon, Maximize2, MessagesSquare, Minus, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Unlink, Upload, Workflow, X, XCircle } from 'lucide-react';
@@ -163,6 +164,13 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   const [methodDirty, setMethodDirty] = useState(false);
   const [editRevision, setEditRevision] = useState(0);
   const [sourceId, setSourceId] = useState('');
+  // React Flow reads unscaled client coordinates. Apply the page scale through its own camera.
+  const [graphScale, setGraphScale] = useState(pageZoom);
+  useEffect(() => {
+    const syncScale = () => setGraphScale(pageZoom());
+    window.addEventListener('resize', syncScale);
+    return () => window.removeEventListener('resize', syncScale);
+  }, []);
   const [canvasZoom, setCanvasZoom] = useState(1);
   const [minimapOpen, setMinimapOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(true), [inspectorOpen, setInspectorOpen] = useState(false);
@@ -302,7 +310,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   }, [turnMode, activeOutlineId, turnDrawerOpen, view]);
   const syncOutlineFromViewport = useCallback((viewport: { x: number; y: number; zoom: number }) => {
     if (!outlineItems.length) return;
-    const height = viewportElement.current?.clientHeight || 600;
+    const height = viewportElement.current?.getBoundingClientRect().height || 600;
     const focusY = (height * 0.38 - viewport.y) / Math.max(viewport.zoom, 0.1);
     let matched = outlineItems.find(item => focusY >= item.minY - 60 && focusY <= item.maxY + 60);
     if (!matched) {
@@ -334,16 +342,18 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     fittingTimer.current = window.setTimeout(() => { fittingOutline.current = false; }, duration + 80);
     if (turn) {
       // React Flow measures the pane excluding the sidebar and any open inspector.
-      void instance.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: turnPadding(filteredTurnCanvas.turns.length > 1), maxZoom: 1, duration });
+      void instance.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: turnPadding(filteredTurnCanvas.turns.length > 1), maxZoom: pageZoom(), duration });
       return;
     }
     const node = instance.getNode(id);
     if (container && node) {
       const width = node.measured?.width || Number(node.style?.width) || 266;
       const height = node.measured?.height || 260;
-      const zoom = Math.max(.65, Math.min(1, instance.getViewport().zoom));
-      const x = container.clientWidth * .5 - (node.position.x + width / 2) * zoom;
-      const y = Math.max(56, container.clientHeight * .42 - height * zoom / 2) - node.position.y * zoom;
+      const scale = pageZoom();
+      const zoom = Math.max(.65 * scale, Math.min(scale, instance.getViewport().zoom));
+      const bounds = container.getBoundingClientRect();
+      const x = bounds.width * .5 - (node.position.x + width / 2) * zoom;
+      const y = Math.max(56 * scale, bounds.height * .42 - height * zoom / 2) - node.position.y * zoom;
       void instance.setViewport({ x, y, zoom }, { duration });
     }
   }, [turnMode, filteredTurnCanvas]);
@@ -351,7 +361,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     if (event || !fittingOutline.current) syncOutlineFromViewport(viewport);
   };
   const handleCanvasMoveEnd: OnMove = (event, viewport) => {
-    setCanvasZoom(viewport.zoom);
+    setCanvasZoom(viewport.zoom / pageZoom());
     handleCanvasMove(event, viewport);
     window.clearTimeout(fittingTimer.current);
     fittingOutline.current = false;
@@ -475,10 +485,10 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
         const turn = filteredTurnCanvas.turns.find(item => item.id === activeTurnId)
           || (turnStepFilterId ? filteredTurnCanvas.turns.at(-1) : filteredTurnCanvas.turns[0]);
         if (!turn) return;
-        void flow.current.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: turnPadding(filteredTurnCanvas.turns.length > 1), maxZoom: 1, duration: 0 });
+        void flow.current.fitView({ nodes: turn.nodeIds.map(id => ({ id })), padding: turnPadding(filteredTurnCanvas.turns.length > 1), maxZoom: pageZoom(), duration: 0 });
         setActiveTurnId(turn.id);
       } else {
-        void flow.current.fitView({ padding: turnMode ? turnPadding(filteredTurnCanvas.turns.length > 1) : .18, duration: 0, maxZoom: 1 });
+        void flow.current.fitView({ padding: turnMode ? turnPadding(filteredTurnCanvas.turns.length > 1) : .18, duration: 0, maxZoom: pageZoom() });
       }
       overviewRequested.current = false;
       initialTurnFit.current = turnMode;
@@ -495,7 +505,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     const timer = setTimeout(() => {
       const owned = turnCanvas.turns.filter(turn => turn.stepId === overviewFocus).at(-1);
       const ids = turnMode ? turnCanvas.items.filter(item => item.role === 'output' && (item.canonicalId === overviewFocus || item.turnId === owned?.id)).map(item => ({ id: item.id })) : [{ id: overviewFocus }];
-      void flow.current?.fitView({ nodes: ids, padding: .45, minZoom: .65, maxZoom: 1, duration: 0 }); setOverviewFocus(undefined);
+      void flow.current?.fitView({ nodes: ids, padding: .45, minZoom: .65 * pageZoom(), maxZoom: pageZoom(), duration: 0 }); setOverviewFocus(undefined);
     }, 150);
     return () => clearTimeout(timer);
   }, [overviewFocus, canvasMode, turnFilter]);
@@ -533,7 +543,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
       if (matchedAny.canonicalId || matchedAny.stepId) setSelectedId(matchedAny.canonicalId || matchedAny.stepId);
       const focusIds = targetTurn ? targetTurn.nodeIds.map(id => ({ id })) : [{ id: matchedAny.id }];
       window.setTimeout(() => {
-        void flow.current?.fitView({ nodes: focusIds, padding: turnPadding(turnCanvas.turns.length > 1), maxZoom: 1, duration: 240 });
+        void flow.current?.fitView({ nodes: focusIds, padding: turnPadding(turnCanvas.turns.length > 1), maxZoom: pageZoom(), duration: 240 });
       }, 140);
       setNotice(`已定位到画布：${targetTurn ? `Turn ${targetTurn.index} · ${targetTurn.title}` : matchedAny.item.title}`);
     } else if (matchedGraphNode) {
@@ -679,11 +689,11 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   }, resize: (id, width, aspectRatio, position) => { if (!busy) void mutate({ op: 'resize', id, width: Math.max(160, Math.min(720, width)), aspectRatio: Math.max(.1, Math.min(10, aspectRatio)), position }); } };
   const branchPlan = async () => { if (!plan) return; const updated = await mutate({ op: 'branch-plan', planId: plan.id }); if (updated) { setPlanId(updated.plans!.at(-1)!.id); setSelectedId(undefined); setDrawer('plan'); setNotice('已创建尚未执行的备选方案，原方案与已有结果保留。'); } };
   const addPlan = async () => { const updated = await mutate({ op: 'plan', title: '新的制作方案', goal: '' }); if (updated) { setPlanId(updated.plans!.at(-1)!.id); setSelectedId(undefined); setDrawer('plan'); } };
-  const fit = () => void flow.current?.fitView({ padding: turnMode ? turnPadding(filteredTurnCanvas.turns.length > 1) : .18, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240, maxZoom: 1 });
+  const fit = () => void flow.current?.fitView({ padding: turnMode ? turnPadding(filteredTurnCanvas.turns.length > 1) : .18, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240, maxZoom: pageZoom() });
   const focusFlowNode = useCallback((flowNodeId: string) => {
     if (!flow.current) return;
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
-    void flow.current.fitView({ nodes: [{ id: flowNodeId }], padding: 0.42, minZoom: 0.65, maxZoom: 1.05, duration });
+    void flow.current.fitView({ nodes: [{ id: flowNodeId }], padding: 0.42, minZoom: 0.65 * pageZoom(), maxZoom: 1.05 * pageZoom(), duration });
   }, []);
   const createNodeAt = async (kind: 'image' | 'video' | 'video-frames' | 'step', flowPos: { x: number; y: number }) => {
     const id = crypto.randomUUID();
@@ -1057,7 +1067,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
                 type="button"
                 className={`lab-bracket-legend-round${zone.isCurrentRound ? ' is-current' : ' is-prev'}`}
                 title={`定位到${zone.title}（${zone.progressText}）`}
-                onClick={() => void flow.current?.fitView({ nodes: zone.nodeIds.map(id => ({ id })), padding: 0.22, duration: 240, maxZoom: 1 })}
+                onClick={() => void flow.current?.fitView({ nodes: zone.nodeIds.map(id => ({ id })), padding: 0.22, duration: 240, maxZoom: pageZoom() })}
               >
                 <span className="lab-bracket-legend-dot" style={{ background: zone.isCurrentRound ? '#2563EB' : '#64748B' }} />
                 <span>{zone.title}</span>
@@ -1213,7 +1223,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
                 if (turnCanvas.turns.find(turn => turn.id === target.turnId)?.runId) { setNotice('这一轮已有执行记录。点击输出节点的 +，创建备选做法后再连接素材。'); return; }
                 void connectFrom(source.canonicalId || source.item.sourceId || source.item.id, target.stepId).catch(failure => setError(failure instanceof Error ? failure.message : '连接失败。'));
               }}
-              nodesDraggable={!busy && !bracketMode} nodesConnectable={!busy && !bracketMode} panOnDrag onMoveStart={() => setContextMenu(null)} onMove={handleCanvasMove} onMoveEnd={handleCanvasMoveEnd} colorMode={theme === 'dark' ? 'dark' : 'light'} connectionLineStyle={{ stroke: 'var(--lab-accent)', strokeWidth: 1.8 }} edgesReconnectable={false} deleteKeyCode={null} minZoom={0.2} maxZoom={1.5} fitView={!turnMode} defaultViewport={{ x: 60, y: 40, zoom: .85 }} fitViewOptions={{ padding: 0.18, maxZoom: 1 }} proOptions={{ hideAttribution: true }}
+              nodesDraggable={!busy && !bracketMode} nodesConnectable={!busy && !bracketMode} panOnDrag onMoveStart={() => setContextMenu(null)} onMove={handleCanvasMove} onMoveEnd={handleCanvasMoveEnd} colorMode={theme === 'dark' ? 'dark' : 'light'} connectionLineStyle={{ stroke: 'var(--lab-accent)', strokeWidth: 1.8 }} edgesReconnectable={false} deleteKeyCode={null} minZoom={0.2 * graphScale} maxZoom={1.5 * graphScale} fitView={!turnMode} defaultViewport={{ x: 60 * graphScale, y: 40 * graphScale, zoom: .85 * graphScale }} fitViewOptions={{ padding: 0.18, maxZoom: pageZoom() }} proOptions={{ hideAttribution: true }}
             >
               <Background variant={BackgroundVariant.Dots} gap={theme === 'studio-white' ? 20 : 22} size={theme === 'studio-white' ? 1 : .7} color="var(--lab-dot)" bgColor="var(--lab-bg)" />
               {minimapOpen && <MiniMap<CanvasFlowNode> pannable zoomable nodeColor="var(--lab-minimap-node)" bgColor="var(--lab-paper)" maskColor="var(--lab-minimap-mask)" />}
@@ -1222,7 +1232,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
           const zoomOverlay = (
             <div className="lab-canvas-zoom" role="group" aria-label="缩放与导航">
               <button type="button" onClick={() => void flow.current?.zoomOut()} title="缩小" aria-label="缩小"><Minus size={15} /></button>
-              <button type="button" className="lab-canvas-zoom-value" onClick={() => void flow.current?.zoomTo(1)} title="恢复 100% 缩放">{Math.round(canvasZoom * 100)}%</button>
+              <button type="button" className="lab-canvas-zoom-value" onClick={() => void flow.current?.zoomTo(pageZoom())} title="恢复 100% 缩放">{Math.round(canvasZoom * 100)}%</button>
               <button type="button" onClick={() => void flow.current?.zoomIn()} title="放大" aria-label="放大"><Plus size={15} /></button>
               <button type="button" onClick={fit} title="适应画布" aria-label="适应画布"><Maximize2 size={15} /></button>
               <button type="button" aria-pressed={minimapOpen} onClick={() => setMinimapOpen(value => !value)} title="切换小地图" aria-label="切换小地图"><MapIcon size={15} /></button>
@@ -1414,7 +1424,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
               });
             }
             menuItems.push({ kind: 'item', id: 'fit-view', label: '适应画布', icon: <Maximize2 size={14} />, onSelect: fit });
-            menuItems.push({ kind: 'item', id: 'zoom-100', label: '重置缩放到 100%', icon: <Crosshair size={14} />, onSelect: () => void flow.current?.zoomTo(1) });
+            menuItems.push({ kind: 'item', id: 'zoom-100', label: '重置缩放到 100%', icon: <Crosshair size={14} />, onSelect: () => void flow.current?.zoomTo(pageZoom()) });
             menuItems.push({ kind: 'item', id: 'toggle-minimap', label: minimapOpen ? '隐藏小地图' : '显示小地图', icon: <MapIcon size={14} />, onSelect: () => setMinimapOpen(v => !v) });
             menuItems.push({ kind: 'item', id: 'export-json', label: '导出实验台 JSON', icon: <ArrowDownToLine size={14} />, onSelect: exportGraph });
           } else if (contextMenu.surface === 'edge') {
@@ -1557,8 +1567,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
 
           return (
             <ExperimentCanvasContextMenu
-              x={contextMenu.x}
-              y={contextMenu.y}
+              x={contextMenu.x / graphScale}
+              y={contextMenu.y / graphScale}
               title={menuTitle}
               subtitle={menuSubtitle}
               items={menuItems}

@@ -4,7 +4,7 @@
   --al-line: #e6e9df;
   --al-accent: #dcfa73;
   --al-soft: #f6f7f2;
-  min-height: 100dvh;
+  min-height: var(--page-height);
   background: #fff;
   color: var(--al-ink);
   font: 14px/1.6 var(--sail-font-ui, system-ui, sans-serif);

@@ -50,7 +50,7 @@
 .lvs-player { display: block; width: 100%; max-height: calc(100svh - 132px); margin: 0; background: #000; object-fit: contain; }
 
 /* Keep the examples in the lower part of the opening viewport. */
-.lp-hero.lp-with-examples { flex-direction: column; gap: clamp(24px, 3svh, 36px); height: auto; min-height: calc(100svh - var(--lp-chrome-height, var(--lp-nav-height))); max-height: none; padding: 32px 0 72px; }
+.lp-hero.lp-with-examples { flex-direction: column; gap: clamp(24px, 3svh, 36px); height: auto; min-height: calc(var(--page-small-height) - var(--lp-chrome-height, var(--lp-nav-height))); max-height: none; padding: 32px 0 72px; }
 .lp-with-examples > .lp-body { width: calc(100% - 64px); transform: none; }
 .lp-with-examples .lp-marquee { margin-bottom: 28px; }
 .lp-with-examples .lp-heading { margin-bottom: 26px; }

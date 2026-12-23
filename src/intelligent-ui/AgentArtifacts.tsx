@@ -1,3 +1,4 @@
+import { pageZoom } from '../pageZoom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, Code2, Crosshair, Download, ExternalLink, FileText, Film, Image as ImageIcon, LayoutDashboard, LoaderCircle, Pin, Table2, X } from 'lucide-react';
 import type { AgentImage, GeneratedVideo, Project } from '../../shared/domain';
@@ -293,8 +294,9 @@ function ArtifactContextMenu({ menu, canLocate, onOpen, onLocate, onClose }: {
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [onClose]);
-  const left = Math.min(menu.x, Math.max(8, window.innerWidth - 220));
-  const top = Math.min(menu.y, Math.max(8, window.innerHeight - 150));
+  const zoom = pageZoom();
+  const left = Math.min(menu.x / zoom, Math.max(8, window.innerWidth / zoom - 220));
+  const top = Math.min(menu.y / zoom, Math.max(8, window.innerHeight / zoom - 150));
   return <div ref={ref} className="iua-artifact-context-menu" role="menu" aria-label="产物操作" style={{ left, top }}>
     {onLocate && <button type="button" role="menuitem" disabled={!canLocate} title={canLocate ? '在创作实验台执行画布中定位并高亮对应节点' : '该素材未关联到当前执行画布节点'} onClick={() => { onLocate(menu.artifact); onClose(); }}><Crosshair size={14} aria-hidden="true" /><span>打开对应画布位置</span></button>}
     <button type="button" role="menuitem" onClick={() => { onOpen(menu.artifact, true); onClose(); }}><Pin size={14} aria-hidden="true" /><span>在新标签页固定打开</span></button>

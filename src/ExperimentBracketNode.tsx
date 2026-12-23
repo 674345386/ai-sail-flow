@@ -1,3 +1,4 @@
+import { pageRect, pageViewport } from './pageZoom';
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
@@ -189,15 +190,16 @@ export function ExperimentBracketNode({ data, selected }: NodeProps<ExperimentBr
   const computePopoverRect = useCallback((): PopoverRect | null => {
     const el = cardRef.current;
     if (!el) return null;
-    const rect = el.getBoundingClientRect();
+    const rect = pageRect(el);
+    const viewport = pageViewport();
     const width = hasMedia || data.running ? 324 : 296;
     const estimatedHeight = hasMedia ? 310 : data.running ? 250 : 168;
     const margin = 12;
     const centerX = rect.left + rect.width / 2;
-    const left = Math.max(margin, Math.min(window.innerWidth - width - margin, centerX - width / 2));
+    const left = Math.max(margin, Math.min(viewport.width - width - margin, centerX - width / 2));
     const spaceAbove = rect.top - margin;
-    const placement: 'top' | 'bottom' = spaceAbove >= estimatedHeight || spaceAbove > window.innerHeight - rect.bottom ? 'top' : 'bottom';
-    const top = placement === 'top' ? Math.max(margin, rect.top - 10) : Math.min(window.innerHeight - margin, rect.bottom + 10);
+    const placement: 'top' | 'bottom' = spaceAbove >= estimatedHeight || spaceAbove > viewport.height - rect.bottom ? 'top' : 'bottom';
+    const top = placement === 'top' ? Math.max(margin, rect.top - 10) : Math.min(viewport.height - margin, rect.bottom + 10);
     return { left, top, placement, width };
   }, [hasMedia, data.running]);
 

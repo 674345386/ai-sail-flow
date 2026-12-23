@@ -1,3 +1,4 @@
+import { pageZoom } from '../pageZoom';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 
 export type WorkspaceLayoutMode = 'chat-left' | 'chat-right' | 'chat-center';
@@ -90,14 +91,14 @@ export function useAgentWorkspaceSplit(layout: WorkspaceLayoutMode = 'chat-left'
       onPointerDown(event: PointerEvent<HTMLDivElement>) {
         if (event.button !== 0 || !event.isPrimary) return;
         event.preventDefault();
-        drag.current = { pointerId: event.pointerId, x: event.clientX, width: conversation.current?.getBoundingClientRect().width || bounds.width };
+        drag.current = { pointerId: event.pointerId, x: event.clientX, width: conversation.current?.offsetWidth || bounds.width };
         event.currentTarget.setPointerCapture(event.pointerId);
         setResizing(true);
       },
       onPointerMove(event: PointerEvent<HTMLDivElement>) {
         const current = drag.current;
         if (current?.pointerId === event.pointerId) {
-          resize(current.width + (event.clientX - current.x) * directionSign);
+          resize(current.width + (event.clientX - current.x) / pageZoom() * directionSign);
         }
       },
       onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish,

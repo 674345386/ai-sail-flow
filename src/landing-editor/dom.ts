@@ -1,3 +1,4 @@
+import { pageRect } from '../pageZoom';
 import { emptyLandingDocument, landingStyleToCss, type LandingDocument, type LandingLanguage } from '../../shared/landing-editor';
 
 export type EditableElement = HTMLElement | SVGSVGElement;
@@ -165,7 +166,7 @@ export function createLandingEditorDom(root: HTMLElement, onScan: () => void) {
       const node = id ? nodes.get(id) : undefined;
       if (!node) return null;
       const element = node.element;
-      const computed = getComputedStyle(element), rect = element.getBoundingClientRect();
+      const computed = getComputedStyle(element), rect = pageRect(element);
       return { ...node, rect, computed, texts: textNodes(element).map(text => text.data),
         src: element.getAttribute('src') || element.getAttribute('data-preview') || '',
         poster: element.getAttribute('poster') || '', href: element.getAttribute('href') || '',

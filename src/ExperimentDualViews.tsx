@@ -1,3 +1,4 @@
+import { pageRect, pageViewport } from './pageZoom';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, ArrowRight, Check, ChevronDown, ChevronLeft, Eye, FileText, Film, GitBranch, Image, LayoutGrid, LoaderCircle, Maximize2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
@@ -960,9 +961,8 @@ export function RouteScopeDropdown({
   const updatePosition = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
+    const rect = pageRect(el);
+    const { width: viewportWidth, height: viewportHeight } = pageViewport();
     const minWidth = Math.min(Math.max(Math.round(rect.width), 268), Math.max(200, viewportWidth - 16));
     const left = Math.max(8, Math.min(Math.round(rect.left), viewportWidth - minWidth - 8));
     const spaceBelow = viewportHeight - rect.bottom - 14;

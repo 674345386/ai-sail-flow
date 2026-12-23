@@ -1,3 +1,4 @@
+import { pageRect, pageZoom } from './pageZoom';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, ChevronRight, Download, Eye, EyeOff, ImagePlus, Layers3, LoaderCircle, Monitor, MousePointer2, Move, Pencil, Redo2, RotateCcw, Save, Search, Smartphone, Type, Undo2, Upload, X } from 'lucide-react';
@@ -253,7 +254,8 @@ export default function LandingPageEditor({ accountKey = '' }: { accountKey?: st
     if (!editing) return;
     const move = (event: PointerEvent) => {
       const drag = gesture.current; if (!drag) return;
-      let dx = event.clientX - drag.clientX, dy = event.clientY - drag.clientY;
+      const zoom = pageZoom();
+      const dx = (event.clientX - drag.clientX) / zoom, dy = (event.clientY - drag.clientY) / zoom;
       if (Math.abs(dx) + Math.abs(dy) < 3) return;
       event.preventDefault();
       const grid = snap || event.shiftKey ? 8 : 1;
@@ -266,8 +268,9 @@ export default function LandingPageEditor({ accountKey = '' }: { accountKey?: st
         width = Math.min(10000, round(width)); height = Math.min(20000, round(height));
         const x = drag.x + (drag.kind.includes('w') ? drag.width - width : 0), y = drag.y + (drag.kind.includes('n') ? drag.height - height : 0);
         changeStyle(drag.id, { width, height, x, y }, `gesture-${drag.id}`);
-        const rect = runtime.current?.get(drag.id)?.element.getBoundingClientRect();
-        if (rect) {
+        const element = runtime.current?.get(drag.id)?.element;
+        if (element) {
+          const rect = pageRect(element);
           const correctionX = drag.left + (drag.kind.includes('w') ? drag.width - width : 0) - rect.left;
           const correctionY = drag.top + (drag.kind.includes('n') ? drag.height - height : 0) - rect.top;
           if (Math.abs(correctionX) > .5 || Math.abs(correctionY) > .5) changeStyle(drag.id, { x: Math.round(x + correctionX), y: Math.round(y + correctionY) }, `gesture-${drag.id}`);

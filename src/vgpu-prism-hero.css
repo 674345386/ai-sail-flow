@@ -7,7 +7,7 @@
 .landing-page.landing-dark.landing-prompt-page.landing-vgpu-page:not(.landing-light):not(.landing-atmosphere) > .landing-nav { background: transparent; color: #f5f5f5; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .landing-page.landing-vgpu-page > .lp-prism-hero {
   display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
-  height: calc(100svh - var(--lp-chrome-height, var(--lp-nav-height)));
+  height: calc(var(--page-small-height) - var(--lp-chrome-height, var(--lp-nav-height)));
   min-height: 680px; max-height: 1100px;
   padding: 56px var(--lp-gutter) 96px;
   overflow: hidden; isolation: isolate; color: var(--lp-ink, #f7f7f7);

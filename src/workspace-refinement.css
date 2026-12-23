@@ -111,7 +111,7 @@
   .app-shell .wizard-body { padding: 25px 20px; }
   .app-shell .wizard-footer { padding: 14px 20px 20px; }
 }
-.app-shell .main-shell > main.canvas-workspace-main { height: calc(100dvh - 60px); }
+.app-shell .main-shell > main.canvas-workspace-main { height: calc(var(--page-height) - 60px); }
 @media (min-width: 781px) {
   .app-shell.sidebar-collapsed > .sidebar { padding: 16px 8px 8px; }
 }
@@ -262,7 +262,7 @@
 .app-shell .topbar { height: 52px; min-height: 52px; }
 .app-shell:not(.component-library-page) .main-shell > main.canvas-workspace-main,
 .app-shell:not(.component-library-page) .main-shell > main.media-workspace-main,
-.app-shell:not(.component-library-page) .main-shell > main.generation-workspace-main { height: 100dvh; }
+.app-shell:not(.component-library-page) .main-shell > main.generation-workspace-main { height: var(--page-height); }
 .app-shell .mobile-menu-fab { display: none; }
 @media (max-width: 780px) {
   .app-shell .mobile-menu-fab { position: fixed; top: 10px; left: 10px; z-index: 40; display: inline-flex; width: 34px; height: 34px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--studio-paper, #fff); box-shadow: 0 2px 8px rgba(0,0,0,.1); }
