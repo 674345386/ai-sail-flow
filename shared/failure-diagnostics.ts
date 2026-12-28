@@ -22,6 +22,16 @@ export function diagnoseFailureReason(rawError?: string): FailureDiagnostic {
     };
   }
 
+  if (raw.includes('结果待核对')) {
+    return {
+      title: '请求结果待核对',
+      explanation: '图片服务可能已受理请求，目前还无法确认最终结果。',
+      suggestion: '请先核对原任务，避免重新提交产生重复费用。',
+      retryable: false,
+      raw,
+    };
+  }
+
   if (/已达(?:到)?单节点重试上限|已原地重试\s*2\s*次/i.test(raw)) {
     return {
       title: `已达原地重试上限（${MAX_IN_PLACE_RETRIES}/${MAX_IN_PLACE_RETRIES} 次）`,

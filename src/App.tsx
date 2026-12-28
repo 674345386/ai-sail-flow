@@ -204,7 +204,7 @@ export default function App() {
   }, [rightWorkbenchVisible, sidebarPinned, cancelSidebarEdgeHide]);
   const [bootError, setBootError] = useState('');
   const [auth, setAuth] = useState<SailAuthState>(initialAuthState);
-  const [inviteGate, setInviteGate] = useState<{ initialized: boolean; enabled: boolean; verified: boolean }>({
+  const [inviteGate, setInviteGate] = useState<{ initialized: boolean; enabled: boolean; verified: boolean; isAdmin?: boolean }>({
     initialized: false,
     enabled: false,
     verified: true,
@@ -357,11 +357,12 @@ export default function App() {
         const headers = new Headers();
         if (auth.session?.access_token) headers.set('Authorization', `Bearer ${auth.session.access_token}`);
         const response = await fetch('/api/invite/status', { headers, credentials: 'same-origin' });
-        const data = await response.json().catch(() => null) as { enabled?: boolean; verified?: boolean } | null;
+        const data = await response.json().catch(() => null) as { enabled?: boolean; verified?: boolean; isAdmin?: boolean } | null;
         if (!cancelled) {
           setInviteGate({
             initialized: true,
             enabled: Boolean(data?.enabled),
+            isAdmin: data?.isAdmin === true,
             verified: data?.enabled ? Boolean(data?.verified) : true,
           });
         }
@@ -930,7 +931,7 @@ export default function App() {
     : project ? { kind: 'creative', id: project.id } : null);
   const viewTitle = !viewRoute || viewRoute.kind === 'landing'
     ? `${appTitle} · ${landingMode === 'agent' ? 'Agent 创作空间' : 'AI 创作工作台'}`
-    : viewRoute.kind === 'components' ? `组件配置中心 · ${appTitle}`
+    : viewRoute.kind === 'components' ? `组件实验室 · ${appTitle}`
     : viewRoute.kind === 'jobs' ? `任务进度 · ${appTitle}`
     : viewRoute.kind === 'library' ? `所有媒体 · ${appTitle}`
     : `${project?.title.trim() || '未命名创意'} · 创作 Agent · ${appTitle}`;
@@ -1149,12 +1150,12 @@ export default function App() {
             {parentProject && <><span>{parentProject.title}</span><ChevronRight size={14} /></>}
             <a className="breadcrumb-project" href={workspaceHref} onClick={returnFromComponentLibrary}>{project.title}</a><ChevronRight size={14} />
           </>}
-          <span className="breadcrumb-current">组件配置中心</span>
+          <span className="breadcrumb-current">组件实验室</span>
         </div></div><div className="topbar-actions">
         <AccountMenu variant="workspace" theme={studioWhiteShell ? 'light' : 'dark'} user={auth.user} avatarUrl={accountAvatar} bloub={accountBloub} busy={auth.busy} shuffling={shufflingBloub} error={auth.error} signInLabel="登录" onOpenAuth={openAuth} onEditProfile={() => setProfileEditing(true)} onShuffleBloub={() => { void shuffleAccountBloub(); }} onOpenConfig={() => openConfiguration('models')} onSignOut={() => { void signOut(); }} />
       </div></header>}
-      {componentLibrary && <div className="component-library-scroll"><Suspense fallback={<div role="status">正在打开组件配置中心…</div>}>
-        <ComponentStudio workspaceHref={workspaceHref} />
+      {componentLibrary && <div className="component-library-scroll"><Suspense fallback={<div role="status">正在打开组件实验室…</div>}>
+        <ComponentStudio workspaceHref={workspaceHref} isAdmin={inviteGate.isAdmin === true} />
       </Suspense></div>}
       <Activity mode={componentLibrary ? 'hidden' : 'visible'}>
       {project && workspaceVisible && <main className={showLangfuseDev || showGenerationTasks ? 'generation-workspace-main' : showMediaLibrary ? 'media-workspace-main' : 'canvas-workspace-main'}>

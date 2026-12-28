@@ -1,5 +1,5 @@
-/* shadcn/ui visual system scoped to [data-ui-kit="shadcn"] so global selection
-   and per-component overrides never leak styles across kits. */
+/* shadcn/ui visual system scoped to [data-ui-kit="shadcn"] so previews and
+   messages in other schemes keep their own styles. */
 
 .iui-kit-slot {
   display: contents;

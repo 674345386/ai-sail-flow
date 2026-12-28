@@ -1,6 +1,8 @@
 import { pageRect, pageZoom } from './pageZoom';
-import { Component, Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Component, Fragment, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Renderer, type ActionEvent } from '@openuidev/react-lang';
+import type { ActionMessage as A2uiActionMessage } from '@a2ui/web_core/v1_0';
+import { a2uiActionText } from '../shared/a2ui';
 import { Activity, ArrowRight, ChevronDown, Code2, CornerUpRight, FlaskConical, FolderOpen, GitBranch, History, Layers, LayoutDashboard, ListFilter, ListPlus, ListX, LoaderCircle, MessagesSquare, Mic, PanelRightClose, PanelRightOpen, Pin, Play, Plus, Sparkles, Square, X } from 'lucide-react';
 import type { SideChatSession, SideChatTarget } from '../shared/side-chat';
 import AgentSideChatPane from './AgentSideChatPane';
@@ -28,15 +30,14 @@ import { libraryFile, mediaChanged } from './mediaLibrary';
 import { AgentMessageAttachments, AgentPromptMedia, promptMediaAccept, useAgentPromptMedia } from './AgentPromptMedia';
 import { clipboardMediaFiles } from '../shared/prompt-media';
 import { groupAgentDeliverables, UNASSIGNED_MEDIA, type MessageDeliverableGroup } from './agentMediaTimeline';
-import { library as defaultIntelligentLibrary, quoteOpenUIObjectKeys } from './intelligent-ui/library';
+import { quoteOpenUIObjectKeys } from './intelligent-ui/library';
 import { runLibraryAction } from './intelligent-ui/actions';
-import { buildMixedRuntimeLibrary } from './component-comparison/shadcn-kit';
-import { comparisonChangeEvent, comparisonStorageKey, type ComparisonSelection } from './component-comparison/preferences';
-import { comparisonSamples } from './component-comparison/samples';
+import { openUIRuntime } from './component-comparison/openui-runtime';
 import type { AgentThemeController } from './intelligent-ui/useAgentTheme';
 import { agentContrastColor } from './intelligent-ui/theme';
 import { AgentWorkSummary } from './intelligent-ui/AgentWorkSummary';
 import { AgentConversationText } from './intelligent-ui/AgentConversationText';
+import { AgentMessageIndex } from './intelligent-ui/AgentMessageIndex';
 import { AgentChatDeliverables } from './intelligent-ui/AgentChatDeliverables';
 import { AgentMentionPopover, type AgentMentionPopoverHandle } from './intelligent-ui/AgentMentionPopover';
 import { AgentModelMenu, formatEffortLabel, ModelTriggerLabel } from './intelligent-ui/AgentModelMenu';
@@ -59,6 +60,7 @@ import './intelligent-ui/components/theme.css';
 import './intelligent-ui/components/components.css';
 import './intelligent-ui/components/map/map.css';
 import './component-comparison/shadcn.css';
+import './component-comparison/assistant.css';
 import './intelligent-ui-agent.css';
 import './intelligent-ui/agent-launchpad.css';
 import './intelligent-ui/agent-composer-v2.css';
@@ -108,6 +110,8 @@ function formatTokenCount(tokens: number): string {
   return String(tokens);
 }
 
+const A2uiPanel = lazy(() => import('./intelligent-ui/A2uiPanel'));
+
 class PanelBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -146,59 +150,6 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     const timer = window.setTimeout(() => setShowReconnecting(true), 1500);
     return () => window.clearTimeout(timer);
   }, [connected]);
-  const [uiKitSelection, setUiKitSelection] = useState<ComparisonSelection>(() => {
-    try {
-      const raw = localStorage.getItem(comparisonStorageKey);
-      const parsed = raw ? JSON.parse(raw) as Partial<ComparisonSelection> : null;
-      if (parsed && parsed.version === 1 && parsed.selections && typeof parsed.selections === 'object') {
-        return { version: 1, defaultCatalog: parsed.defaultCatalog, selections: parsed.selections };
-      }
-    } catch { /* fallback to default */ }
-    return { version: 1, defaultCatalog: 'intelligent', selections: {} };
-  });
-  useEffect(() => {
-    const refresh = () => {
-      try {
-        const raw = localStorage.getItem(comparisonStorageKey);
-        const parsed = raw ? JSON.parse(raw) as Partial<ComparisonSelection> : null;
-        if (parsed && parsed.version === 1 && parsed.selections && typeof parsed.selections === 'object') {
-          setUiKitSelection({ version: 1, defaultCatalog: parsed.defaultCatalog, selections: parsed.selections });
-          return;
-        }
-      } catch { /* ignore */ }
-      setUiKitSelection({ version: 1, defaultCatalog: 'intelligent', selections: {} });
-    };
-    const onStorage = (event: StorageEvent) => { if (event.key === comparisonStorageKey) refresh(); };
-    refresh();
-    window.addEventListener('storage', onStorage);
-    window.addEventListener(comparisonChangeEvent, refresh);
-    return () => {
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener(comparisonChangeEvent, refresh);
-    };
-  }, []);
-  const activeUiKit = useMemo(() => {
-    const defaultCatalog = uiKitSelection.defaultCatalog || 'intelligent';
-    const overrideEntries = Object.entries(uiKitSelection.selections || {});
-    if (!overrideEntries.length && defaultCatalog !== 'shadcn') {
-      return { defaultCatalog, overrideCount: 0, library: defaultIntelligentLibrary };
-    }
-    const typeToComponents = new Map<string, readonly string[]>();
-    for (const sample of comparisonSamples(window.location.origin)) {
-      const names = sample.variants.intelligent?.components ?? [];
-      if (names.length) typeToComponents.set(sample.id, names);
-    }
-    const componentOverrides: Record<string, string> = {};
-    for (const [typeId, catalogId] of overrideEntries) {
-      const names = typeToComponents.get(typeId) ?? (typeId.startsWith('component:') ? [typeId.slice('component:'.length)] : []);
-      for (const name of names) componentOverrides[name] = catalogId;
-    }
-    return {
-      defaultCatalog,
-      overrideCount: overrideEntries.length,
-      library: buildMixedRuntimeLibrary(defaultCatalog, componentOverrides),
-    };
-  }, [uiKitSelection]);
   useEffect(() => {
     if (!liveAgent) return;
     setAgent(liveAgent);
@@ -298,7 +249,8 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const loadVideoDetails = useCallback((id: string, signal: AbortSignal) => api<GeneratedVideo>(`/api/projects/${project.id}/agent/videos/${id}/details`, { signal }), [project.id]);
   const running = sending || agent.status === 'running';
   const steering = agent.status === 'running';
-  const queueByDefault = steering && queueEnabled;
+  const directImages = steering && !!agent.turnId?.startsWith('images-');
+  const queueByDefault = steering && (queueEnabled || directImages);
   const queuedMessages = agent.queue || [];
   const currentModel = agent.model || DEFAULT_AGENT_MODEL;
   const currentEffort = agent.effort || DEFAULT_AGENT_EFFORT;
@@ -329,7 +281,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const media = useAgentPromptMedia({ project, saveDraft, messages: agent.messages, disabled: disabled || running || !historyLoaded, onProjectUpdate, onError: setError });
   const mediaDisabled = disabled || running || media.working || !historyLoaded;
   const queueDisabled = steerDisabled || sending || queueSaving || !historyLoaded || media.working || presentationSaving || modelSaving;
-  const sendDisabled = (steering ? steerDisabled : disabled) || sending || queueSaving || !historyLoaded || media.working || presentationSaving || modelSaving || (steering && !agent.turnId);
+  const sendDisabled = (steering ? steerDisabled : disabled) || sending || queueSaving || !historyLoaded || media.working || presentationSaving || modelSaving || (steering && (!agent.turnId || directImages));
   const messages = useMemo(() => pendingUser && !agent.messages.slice(pendingUser.afterCount).some(message => message.role === 'user' && (message.text === pendingUser.text || (!!pendingUser.action?.proposalId && message.action?.proposalId === pendingUser.action.proposalId)))
     ? [...agent.messages, pendingUser] : agent.messages, [agent.messages, pendingUser]);
   const [sessionMode, setSessionMode] = useState<SessionMode>(() => {
@@ -712,9 +664,16 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     if (!steering && media.attachments.length) { setError('队列仅支持文字，请先发送或移除附件。'); return; }
     if (await updateQueue('', 'POST', { prompt: text })) setDraft(current => current === text ? '' : current);
   };
-  const send = async (text: string, includeAttachments = true, referencePlanVideoId?: string) => {
-    const attachments = steering || !includeAttachments ? [] : media.attachments.slice();
-    const skillsToMount = steering ? [] : mountedSkills.slice();
+  const send = async (input: string | A2uiActionMessage, includeAttachments = true, referencePlanVideoId?: string) => {
+    const a2ui = typeof input === 'string' ? undefined : input;
+    if (a2ui && steering) return;
+    if (a2ui && JSON.stringify(a2ui).length > 6000) {
+      setError('表单内容过长，请精简后再提交。');
+      return;
+    }
+    const text = typeof input === 'string' ? input : a2uiActionText(input);
+    const attachments = steering || a2ui || !includeAttachments ? [] : media.attachments.slice();
+    const skillsToMount = steering || a2ui ? [] : mountedSkills.slice();
     const rawPrompt = text.trim() ? text : attachments.length ? '请查看附件中的参考素材。' : skillsToMount.length ? `请使用已挂载的 Skill「${skillsToMount.map(s => s.name).join('、')}」开始创作。` : '';
     if (!rawPrompt.trim() || sendDisabled || (referencePlanVideoId && steering) || media.busy.current || sendingRef.current || queueSavingRef.current || preferenceSavingRef.current) return;
     const skillPrefix = skillsToMount.length && text.trim() ? `[已挂载 Skill: ${skillsToMount.map(s => s.name).join('、')}] ` : '';
@@ -748,11 +707,13 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
         setMountedSkills([]);
       }
       const request = steering ? { prompt, expectedTurnId: agent.turnId } : {
-        prompt, imageIds: images.map(image => image.id), videoIds: videos.map(video => video.id), audioIds: audios.map(audio => audio.id), attachmentOrder, referencePlanVideoId,
+        ...(a2ui ? { a2ui } : { prompt }), imageIds: images.map(image => image.id), videoIds: videos.map(video => video.id), audioIds: audios.map(audio => audio.id), attachmentOrder, referencePlanVideoId,
       };
       const accepted = await api<AgentState>(`/api/projects/${session.id}/agent/${steering ? 'steer' : 'turns'}`, { method: 'POST', body: JSON.stringify(request) });
-      media.markSent(attachmentOrder);
-      setDraft(current => current === text ? '' : current);
+      if (!a2ui) {
+        media.markSent(attachmentOrder);
+        setDraft(current => current === text ? '' : current);
+      }
       if (wasEmpty) onFirstMessageSent?.(session.id, rawPrompt);
       if (connected) {
         setAgent(current => accepted.messages.length >= current.messages.length ? accepted : current);
@@ -786,18 +747,11 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
         body: JSON.stringify({ action, imageIds: [], videoIds: [], audioIds: [], attachmentOrder: [] }),
       });
       if (wasEmpty) onFirstMessageSent?.(project.id, displayText);
-      if (connected) {
-        setAgent(current => accepted.messages.length >= current.messages.length ? accepted : current);
-        setPendingUser(null);
-      } else {
-        try {
-          setAgent(await api<AgentState>(`/api/projects/${project.id}/agent`));
-          setPendingUser(null);
-        } catch {
-          setAgent(current => accepted.messages.length >= current.messages.length ? accepted : current);
-          setPendingUser(null);
-        }
-      }
+      const latest = connected ? accepted : await api<AgentState>(`/api/projects/${project.id}/agent`).catch(() => accepted);
+      // A direct image run can publish its first result over SSE before the 202 arrives.
+      setAgent(current => latest.messages.length >= current.messages.length
+        && (latest.experiment?.revision ?? 0) >= (current.experiment?.revision ?? 0) ? latest : current);
+      setPendingUser(null);
     } catch (failure) { setPendingUser(null); setError(failure instanceof Error ? failure.message : '发送失败，请重试。'); }
     finally { sendingRef.current = false; setSending(false); }
   };
@@ -827,18 +781,38 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       [name, ...PLATFORM_TOOL_PREFIXES.map(prefix => `${prefix}${name}`)].map(alias => [alias, (args: Record<string, unknown>) => api(`/api/projects/${project.id}/agent/intelligent-tool`, { method: 'POST', body: JSON.stringify({ name, args }) })]),
     ),
   ), [project.id]);
-  const latestUser = messages.filter(message => message.role === 'user').at(-1);
+  const userMessages = useMemo(() => messages.filter(message => message.role === 'user'), [messages]);
+  const latestUser = userMessages.at(-1);
   const programs = useMemo(() => agent.messages.flatMap(message => message.role === 'assistant'
-    ? parseAgentAnswer(message.text, message.presentation).panels.map((panel, index) => ({ ...panel, id: agentPanelId(message.id, index), messageId: message.id, createdAt: message.createdAt })) : []), [agent.messages]);
+    ? parseAgentAnswer(message.text, message.presentation, message.uiEngine).panels.map((panel, index) => ({ ...panel, id: agentPanelId(message.id, index), messageId: message.id, createdAt: message.createdAt })) : []), [agent.messages]);
   const currentPanels = programs.filter(program => !latestUser || program.createdAt >= latestUser.createdAt);
   const latestProgram = currentPanels.at(-1);
   const published = agent.intelligentPanel && (!latestUser || agent.intelligentPanel.createdAt >= latestUser.createdAt) ? agent.intelligentPanel : undefined;
   const latestPublishedPanel = published && (!latestProgram || published.createdAt > latestProgram.createdAt) ? published : undefined;
   const shownPanels: (AgentAnswerPanel & { id: string })[] = activeArtifact?.kind === 'ui' && activeArtifact.source
     ? [{ id: activeArtifact.id, format: activeArtifact.format || 'openui', source: activeArtifact.source, complete: activeArtifact.complete ?? true }]
-    : latestPublishedPanel ? [{ ...latestPublishedPanel, format: 'openui', complete: true }] : currentPanels;
+    : latestPublishedPanel ? [{ ...latestPublishedPanel, format: latestPublishedPanel.format ?? 'openui', complete: true }] : currentPanels;
+  const renderPanel = (panel: AgentAnswerPanel & { id: string }) => {
+    const streaming = agent.status === 'running' && currentPanels.some(current => current.id === panel.id);
+    const singleHtmlFill = shownPanels.length === 1 && panel.format === 'html';
+    const title = panel.format === 'html' ? htmlPageTitle(panel.source) : '组件界面';
+    return <section className="iua-generated-panel" data-format={panel.format} data-ui-kit={panel.format === 'assistant-ui' ? panel.format : undefined} data-fill={singleHtmlFill ? 'true' : undefined} key={panel.id} aria-label={title}>
+      <PanelBoundary>
+        {panel.format === 'a2ui' ? (
+          <Suspense fallback={<p className="iua-message-note" role="status">正在加载交互界面…</p>}>
+            <A2uiPanel source={panel.source} complete={panel.complete} streaming={streaming}
+              disabled={running || sendDisabled} onSubmit={message => { void send(message); }} />
+          </Suspense>
+        ) : panel.format === 'html' ? panel.complete
+          ? <SandboxedHtml html={panel.source} title={title} streaming={streaming} fill={singleHtmlFill} />
+          : <p className="iua-message-note" role="status">{streaming ? '正在生成 HTML 页面…' : 'HTML 页面尚未生成完整，请让 Agent 继续完成。'}</p>
+          : <Renderer response={quoteOpenUIObjectKeys(panel.source)} library={openUIRuntime(panel.format)} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
+      </PanelBoundary>
+    </section>;
+  };
   const latestPanelId = latestPublishedPanel
-    ? artifacts.find(artifact => artifact.kind === 'ui' && artifact.source === latestPublishedPanel.source)?.id
+    ? artifacts.find(artifact => artifact.kind === 'ui' && artifact.source === latestPublishedPanel.source
+      && (artifact.format ?? 'openui') === (latestPublishedPanel.format ?? 'openui'))?.id
     : latestProgram?.id;
   useEffect(() => {
     if (!historyLoaded) return;
@@ -1035,11 +1009,11 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
       });
       setAgent(current => ({ ...current, experiment: updated }));
       void sendAction(
-        { type: 'execute-routes', proposalId: proposal.id, routeIds: [route.id] },
+        { type: 'execute-routes', expectedRevision: updated.revision, proposalId: proposal.id, routeIds: [route.id] },
         { kind: 'execute-routes', title: `执行路线：${route.title}`, summary: route.title, proposalId: proposal.id, routeIds: [route.id] },
       );
-    } catch {
-      void send(`请用「${route.title}」方案再单独生成一版。`, false);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '选择路线失败，请刷新后重新确认。');
     }
   };
   const renderDeliverables = (group?: MessageDeliverableGroup, message?: AgentMessage) => {
@@ -1288,7 +1262,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     || (activeArtifact && activeArtifact.kind !== 'ui' ? activeArtifact : undefined)
     || nonUiArtifacts[0];
   const showLeftWing = workspaceLayout === 'chat-center' && !isSingleColumn;
-  return <section className="intelligent-agent" aria-label="Open Intelligent UI 创作工作区">
+  return <section className="intelligent-agent" aria-label="Intelligent UI 创作工作区">
     <div className={`iua-workspace${split.resizing || sideChatResizing ? ' is-resizing' : ''}${isLaunchpad ? ' is-launchpad' : ''}${isSingleColumn ? ' is-single-column' : ''}${sideChatVisible ? ' has-side-chat' : ''}`} data-workspace-layout={workspaceLayout} data-session-mode={sessionMode} data-chat-width={chatLayout.conversationWidth} data-launchpad-surface={isLaunchpad ? (launchpadIsLight ? 'light' : 'dark') : undefined} ref={split.workspace} style={split.style}>
       {showLeftWing && (
         <aside className="iua-left-wing intelligent-ui-surface" {...outputRegion} aria-label="左侧工作台">
@@ -1361,16 +1335,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
             )}
             {leftWingTab === 'results' && (
               <div className="iua-generated">
-                {shownPanels.length ? shownPanels.map(panel => {
-                  const streaming = agent.status === 'running' && currentPanels.some(current => current.id === panel.id);
-                  const singleHtmlFill = shownPanels.length === 1 && panel.format === 'html';
-                  return <section className="iua-generated-panel" data-format={panel.format} data-fill={singleHtmlFill ? 'true' : undefined} key={`left-${panel.id}`} aria-label={panel.format === 'html' ? htmlPageTitle(panel.source) : '组件界面'}><PanelBoundary>
-                    {panel.format === 'html' ? panel.complete
-                      ? <SandboxedHtml html={panel.source} title={htmlPageTitle(panel.source)} streaming={streaming} fill={singleHtmlFill} />
-                      : <p className="iua-message-note" role="status">{streaming ? '正在生成 HTML 页面…' : 'HTML 页面尚未生成完整，请让 Agent 继续完成。'}</p>
-                      : <Renderer response={quoteOpenUIObjectKeys(panel.source)} library={activeUiKit.library} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
-                  </PanelBoundary></section>;
-                }) : <p className="iua-empty">{running ? '正在准备回答，生成结果会显示在这里。' : '组件界面、HTML 页面和混合结果会显示在这里。'}</p>}
+                {shownPanels.length ? shownPanels.map(renderPanel) : <p className="iua-empty">{running ? '正在准备回答，生成结果会显示在这里。' : '组件界面、HTML 页面和混合结果会显示在这里。'}</p>}
               </div>
             )}
           </div>
@@ -1526,11 +1491,12 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
           })}
           {conversationError && <p className="iua-error" role="alert">{conversationError}</p>}
         </div>
+        {latestUser && <AgentMessageIndex messages={userMessages} scrollRef={scroll} />}
         {isLaunchpad && <div className="iua-launchpad-hero">
           <h1 ref={launchpadTitle} className="iua-launchpad-title">{sessionMode === 'chat' ? '今天想聊点什么？' : '今天想开启什么创作？'}</h1>
         </div>}
         <div className="iua-composer-area">
-          <AgentQueuedMessages messages={queuedMessages} paused={!!agent.queuePaused} disabled={queueDisabled} canSteer={steering && !!agent.turnId} queueEnabled={queueEnabled} onResume={() => updateQueue('/resume', 'POST')} onRemove={id => updateQueue(`/${encodeURIComponent(id)}`, 'DELETE')} onSteer={id => updateQueue(`/${encodeURIComponent(id)}/steer`, 'POST', { expectedTurnId: agent.turnId })} onEdit={(id, text) => updateQueue(`/${encodeURIComponent(id)}`, 'PATCH', { prompt: text })} onAdd={text => updateQueue('', 'POST', { prompt: text })} onToggleQueue={toggleQueuing} />
+          <AgentQueuedMessages messages={queuedMessages} paused={!!agent.queuePaused} disabled={queueDisabled} canSteer={steering && !!agent.turnId && !directImages} queueEnabled={queueEnabled} onResume={() => updateQueue('/resume', 'POST')} onRemove={id => updateQueue(`/${encodeURIComponent(id)}`, 'DELETE')} onSteer={id => updateQueue(`/${encodeURIComponent(id)}/steer`, 'POST', { expectedTurnId: agent.turnId })} onEdit={(id, text) => updateQueue(`/${encodeURIComponent(id)}`, 'PATCH', { prompt: text })} onAdd={text => updateQueue('', 'POST', { prompt: text })} onToggleQueue={toggleQueuing} />
           {historyLoaded && !historyError && (
             <ComposerBloub
               avatar={localBloub}
@@ -1623,8 +1589,8 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                       type="button"
                       className={`iua-v2-iui-toggle${intelligentUiEnabled ? ' is-on' : ''}`}
                       aria-pressed={intelligentUiEnabled}
-                      aria-label={intelligentUiEnabled ? '已开启 Intelligent UI（仅作用于非编码问答的 A2UI），点击关闭' : '已关闭 Intelligent UI（仅作用于非编码问答的 A2UI），点击开启'}
-                      title={intelligentUiEnabled ? 'Intelligent UI 已开启：仅控制非编码问答/分析任务的右侧 A2UI 卡片（不影响 Code Lab 编码与创作实验台）' : 'Intelligent UI 已关闭：非编码问答仅以纯文本 Markdown 回答（不影响 Code Lab 编码与创作实验台）'}
+                      aria-label={intelligentUiEnabled ? '已开启 Intelligent UI，点击关闭' : '已关闭 Intelligent UI，点击开启'}
+                      title={intelligentUiEnabled ? '问答和分析可以展示交互界面，关闭后仅显示文字。此开关不影响 Code Lab 和创作实验台。' : '问答和分析仅显示文字，开启后可以展示交互界面。此开关不影响 Code Lab 和创作实验台。'}
                       disabled={disabled || running || presentationSaving || !historyLoaded}
                       onClick={() => { void toggleIntelligentUi(); }}
                     >
@@ -1711,8 +1677,8 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
                     >
                       <Mic size={16} strokeWidth={1.75} />
                     </button>
-                    {steering && <button type="button" className="iua-v2-secondary-btn" aria-label={queueByDefault ? '立即调整（Alt + Enter）' : '加入队列（Alt + Enter）'} title={queueByDefault ? '立即调整（Alt + Enter）' : '加入队列（Alt + Enter）'} disabled={(queueByDefault ? sendDisabled : queueDisabled) || !draft.trim()} onClick={() => { if (queueByDefault) void send(draft); else void queueDraft(); }}>{queueByDefault ? <CornerUpRight size={14} /> : <ListPlus size={15} />}<span>{queueByDefault ? 'Steer' : '排队'}</span></button>}
-                    {running && <button type="button" className="iua-v2-stop-btn" aria-label="停止生成" title="停止生成" disabled={!agent.turnId} onClick={() => void api(`/api/projects/${project.id}/agent/interrupt`, { method: 'POST' }).catch(failure => setError(failure.message))}><Square size={13} fill="currentColor" /></button>}
+                    {steering && !directImages && <button type="button" className="iua-v2-secondary-btn" aria-label={queueByDefault ? '立即调整（Alt + Enter）' : '加入队列（Alt + Enter）'} title={queueByDefault ? '立即调整（Alt + Enter）' : '加入队列（Alt + Enter）'} disabled={(queueByDefault ? sendDisabled : queueDisabled) || !draft.trim()} onClick={() => { if (queueByDefault) void send(draft); else void queueDraft(); }}>{queueByDefault ? <CornerUpRight size={14} /> : <ListPlus size={15} />}<span>{queueByDefault ? 'Steer' : '排队'}</span></button>}
+                    {running && <button type="button" className="iua-v2-stop-btn" aria-label={directImages ? '停止后续提交' : '停止生成'} title={directImages ? '停止后续提交，已提交的图片仍会返回' : '停止生成'} disabled={!agent.turnId} onClick={() => void api(`/api/projects/${project.id}/agent/interrupt`, { method: 'POST' }).catch(failure => setError(failure.message))}><Square size={13} fill="currentColor" /></button>}
                     {!running && !draft.trim() && !media.attachments.length && !mountedSkills.length ? (
                       <button
                         type="button"
@@ -1865,16 +1831,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
               const artifact = link && artifacts.find(artifact => artifact.url === link.getAttribute('href') && artifact.kind === 'image');
               if (artifact) { event.preventDefault(); openArtifact(artifact); }
             }}>
-              {shownPanels.length ? shownPanels.map(panel => {
-                const streaming = agent.status === 'running' && currentPanels.some(current => current.id === panel.id);
-                const singleHtmlFill = shownPanels.length === 1 && panel.format === 'html';
-                return <section className="iua-generated-panel" data-format={panel.format} data-fill={singleHtmlFill ? 'true' : undefined} key={panel.id} aria-label={panel.format === 'html' ? htmlPageTitle(panel.source) : '组件界面'}><PanelBoundary>
-                  {panel.format === 'html' ? panel.complete
-                    ? <SandboxedHtml html={panel.source} title={htmlPageTitle(panel.source)} streaming={streaming} fill={singleHtmlFill} />
-                    : <p className="iua-message-note" role="status">{streaming ? '正在生成 HTML 页面…' : 'HTML 页面尚未生成完整，请让 Agent 继续完成。'}</p>
-                    : <Renderer response={quoteOpenUIObjectKeys(panel.source)} library={activeUiKit.library} isStreaming={streaming} toolProvider={tools} onAction={onAction} publishObservability={false} />}
-                </PanelBoundary></section>;
-              }) : <p className="iua-empty">{running ? '正在准备回答，生成结果会显示在这里。' : '组件界面、HTML 页面和混合结果会显示在这里。'}</p>}
+              {shownPanels.length ? shownPanels.map(renderPanel) : <p className="iua-empty">{running ? '正在准备回答，生成结果会显示在这里。' : '组件界面、HTML 页面和混合结果会显示在这里。'}</p>}
             </div>
             {activeArtifact && activeArtifact.kind !== 'ui' && <AgentArtifactPreview key={activeArtifact.id} artifact={activeArtifact} projectId={project.id} onOpen={activate} onLoadVideo={loadVideoDetails} disabled={disabled || running} onRecreate={video => { setDraft(current => [current.trim(), recreateVideoDraft(video)].filter(Boolean).join("\n\n")); composerText.current?.focus({ preventScroll: true }); }} />}
             {!isWorkspaceTab(rightView) && !activeArtifact && <p className="iua-empty">这份产物已不在当前创意中，可以关闭标签页并从产物列表重新选择。</p>}

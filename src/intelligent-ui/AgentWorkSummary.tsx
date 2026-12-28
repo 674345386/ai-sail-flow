@@ -208,6 +208,24 @@ function AgentWorkSummaryInner({
     return <OrbitDotsGlyph active={running} />;
   };
 
+  if (work.directImages) {
+    const title = running ? (english ? 'Generating images' : '正在生成图片')
+      : work.status === 'interrupted' ? (english ? 'Stopped' : '已停止')
+      : failed ? (english ? 'Incomplete' : '部分图片未完成') : (english ? 'Images ready' : '图片已生成');
+    return (
+      <section className={`iua-work-summary${running ? ' is-running' : ''}${failed ? ' is-failed' : ''}`}>
+        <button type="button" className="iua-work-header" onClick={onOpenTrajectory} title={english ? 'View generation timeline' : '查看生成记录'}>
+          <span className="iua-work-icon">{renderHeaderIcon()}</span>
+          <span className="iua-work-header-line">
+            <span className="iua-work-phase">{title} · {work.directImages.completed}/{work.directImages.total}</span>
+            <ChevronRight className="iua-work-chevron" size={14} aria-hidden="true" />
+          </span>
+          <LiveElapsedDuration startedAt={work.startedAt} finishedAt={work.finishedAt} running={running} english={english} />
+        </button>
+      </section>
+    );
+  }
+
   return (
     <section
       className={`iua-work-summary is-diagram-mode${running ? ' is-running' : ''}${expanded ? ' is-expanded' : ''}${failed ? ' is-failed' : ''}`}

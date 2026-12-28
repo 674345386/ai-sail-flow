@@ -1,3 +1,4 @@
+import type { AgentMessageImage } from '../shared/agent-message';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { chmod, rename, rm, stat } from 'node:fs/promises';
@@ -47,9 +48,9 @@ function zoompanExpr(motion: z.infer<typeof animaticMotionSchema>, frames: numbe
   return `zoompan=z='1':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=25`;
 }
 
-export async function renderAnimaticPreview(graph: ExperimentGraph | undefined, project: Project, input: AnimaticInput) {
+export async function renderAnimaticPreview(graph: ExperimentGraph | undefined, project: Project, input: AnimaticInput, references: AgentMessageImage[] = []) {
   const current = graph || emptyExperiment();
-  const sources = experimentSources(project, current.files);
+  const sources = experimentSources(project, current.files, references);
   const resolvedFrames: { id: string; file: string; duration: number; motion: z.infer<typeof animaticMotionSchema> }[] = [];
 
   for (let i = 0; i < input.frameIds.length; i++) {
@@ -186,7 +187,7 @@ export async function renderAnimaticPreview(graph: ExperimentGraph | undefined, 
       stepId: targetStepId,
       sourceId: file.id,
       title,
-    });
+    }, references);
     return { graph: bound, file, duration: totalDuration, frameCount: resolvedFrames.length };
   } finally {
     await rm(provisional, { force: true }).catch(() => {});

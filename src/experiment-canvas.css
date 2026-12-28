@@ -160,15 +160,15 @@
 .lab-asset-bible-chip > button > strong { font-size: 10px; font-weight: 600; color: #7db8ff; white-space: nowrap; }
 .lab-asset-bible-chip > button > span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab-asset-bible-chip > .lab-asset-bible-attach { border-left: 1px solid var(--lab-line, #3a3a3a); color: #9ad8b1; font-size: 10.5px; }
-.lab-qc-card { display: grid; gap: 8px; padding: 12px; border: 1px solid #3f3f3f; border-radius: 10px; background: #1e1e1e; font-size: 11.5px; }
+.lab-inspector-scroll > .lab-qc-card { display: grid; gap: 8px; margin: 14px 0; padding: 12px; border: 1px solid var(--lab-line); border-radius: 10px; background: var(--lab-paper); color: var(--lab-ink); font-size: 12px; overflow-wrap: anywhere; }
 .lab-qc-card.is-pass { border-color: rgba(62, 207, 142, .45); }
 .lab-qc-card.is-warn { border-color: rgba(240, 180, 41, .5); }
 .lab-qc-card.is-fail { border-color: rgba(232, 72, 63, .55); }
 .lab-qc-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lab-qc-card-head strong { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; }
-.lab-qc-card.is-pass .lab-qc-card-head strong { color: #7ee2b8; }
-.lab-qc-card.is-warn .lab-qc-card-head strong { color: #f6cd72; }
-.lab-qc-card.is-fail .lab-qc-card-head strong { color: #ff9c94; }
+.lab-qc-card.is-pass .lab-qc-card-head strong { color: var(--iui-badge-success, var(--lab-ink)); }
+.lab-qc-card.is-warn .lab-qc-card-head strong { color: var(--iui-badge-warning, var(--lab-ink)); }
+.lab-qc-card.is-fail .lab-qc-card-head strong { color: var(--iui-badge-danger, var(--lab-ink)); }
 .lab-qc-card p { margin: 0; line-height: 1.6; color: var(--lab-ink, #dcdcdc); }
 .lab-qc-card ul { margin: 0; padding-left: 16px; color: var(--lab-muted, #b4b4b4); line-height: 1.5; }
-.lab-qc-card small { color: #9ec9ff; line-height: 1.5; }
+.lab-qc-card small { color: var(--lab-cobalt-ink, var(--lab-ink)); line-height: 1.5; }

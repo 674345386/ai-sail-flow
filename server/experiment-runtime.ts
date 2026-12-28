@@ -1,3 +1,4 @@
+import type { AgentMessageImage } from '../shared/agent-message';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -21,11 +22,11 @@ export const publishExperimentFileInput = z.object({ stepId: z.string().regex(/^
   purpose: z.enum(['context', 'output']).optional(), sourceId: z.string().min(1).max(150).optional(), sourceTime: z.number().finite().nonnegative().optional(),
 });
 
-export async function publishExperimentFile(graph: ExperimentGraph | undefined, project: Project, input: z.infer<typeof publishExperimentFileInput>) {
+export async function publishExperimentFile(graph: ExperimentGraph | undefined, project: Project, input: z.infer<typeof publishExperimentFileInput>, references: AgentMessageImage[] = []) {
   if (!programmaticEnabled()) throw new ExperimentError('程序化代码执行与本地产物发布当前只在本机模式开放。');
   const current = graph || emptyExperiment();
   assertExperimentRouteExecution(current, input.stepId, input.purpose === 'context' ? undefined : 'programmatic');
-  const source = input.sourceId ? experimentSources(project, current.files).find(file => file.id === input.sourceId) : undefined;
+  const source = input.sourceId ? experimentSources(project, current.files, references).find(file => file.id === input.sourceId) : undefined;
   if (input.sourceId && !source) throw new ExperimentError('来源素材不在当前创意中。');
   if (input.sourceTime !== undefined && source?.mediaType !== 'video') throw new ExperimentError('抽帧时间需要关联当前创意中的来源视频。');
   const step = current.nodes.find(n => n.id === input.stepId);
@@ -53,7 +54,7 @@ export async function publishExperimentFile(graph: ExperimentGraph | undefined, 
     // Context files (intermediate extracted frames, derived storyboard cells, debug screenshots) are saved as reference assets without binding/completing the step's deliverable output.
     const next = purpose === 'context'
       ? { ...current, files: [...(current.files || []), file], revision: current.revision + 1, updatedAt: new Date().toISOString() }
-      : bindExperimentSource({ ...current, files: [...(current.files || []), file] }, project, { stepId: step.id, sourceId: file.id, runId: input.runId, title: input.title });
+      : bindExperimentSource({ ...current, files: [...(current.files || []), file] }, project, { stepId: step.id, sourceId: file.id, runId: input.runId, title: input.title }, references);
     return { graph: next, file };
   } catch (error) { await fs.unlink(destination).catch(() => {}); throw error; }
 }

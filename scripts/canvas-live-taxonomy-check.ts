@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Project } from '../shared/domain';
-import { emptyExperiment, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
+import { emptyExperiment, normalizeExperimentGraph, type ExperimentGraph, type ExperimentNode } from '../shared/experiment';
 import {
   applyLiveExecutionOverlay,
   clearOptimisticRunningNodes,
@@ -116,7 +116,7 @@ const dummyProject = {
   assert.equal(tax.statsText(1, 3), '已完成 1/3 项');
 }
 
-// 2. Backend optimistic running lifecycle (mark -> clear -> restart recovery)
+// 2. Recovery of legacy optimistic running nodes
 {
   const graph = makeParallelTwoRoutesGraph();
   const action = { type: 'execute-routes' as const, proposalId: 'prop-1', routeIds: ['route-webgl', 'route-canvas'] };
@@ -159,23 +159,24 @@ const dummyProject = {
   assert.deepEqual(targetSteps.sort(), ['step-a1', 'step-b1']);
 }
 
-// 4. Frontend non-mutating live overlay + executionTurnCanvas animated edges & running turns
+// 4. Frontend preparation animates without fabricating a running turn
 {
-  const graph = makeParallelTwoRoutesGraph();
+  const graph = normalizeExperimentGraph(makeParallelTwoRoutesGraph());
   const action = { kind: 'execute-routes' as const, proposalId: 'prop-1', routeIds: ['route-webgl', 'route-canvas'] };
   const idleGraph = applyLiveExecutionOverlay(graph, false, action);
   assert.equal(idleGraph, graph);
 
   const liveGraph = applyLiveExecutionOverlay(graph, true, action);
   assert.notEqual(liveGraph, graph);
-  assert.equal(liveGraph.nodes.find(n => n.id === 'art-1')?.status, 'running');
-  assert.equal(liveGraph.nodes.find(n => n.id === 'art-2')?.status, 'running');
+  assert.equal(liveGraph.nodes.find(n => n.id === 'art-1')?.preparing, true);
+  assert.equal(liveGraph.nodes.find(n => n.id === 'art-2')?.preparing, true);
+  assert.equal(liveGraph.nodes.some(n => n.status === 'running'), false);
   // Original graph remains untouched
   assert.equal(graph.nodes.find(n => n.id === 'art-1')?.status, 'planned');
 
   const turnCanvas = executionTurnCanvas(liveGraph, dummyProject, []);
   assert.equal(turnCanvas.turns.length, 2);
-  assert.equal(turnCanvas.turns.every(turn => turn.runStatus === 'running'), true);
+  assert.equal(turnCanvas.turns.every(turn => turn.runStatus === undefined), true);
   assert.equal(turnCanvas.edges.length > 0, true);
   assert.equal(turnCanvas.edges.every(edge => edge.animated === true), true);
 }

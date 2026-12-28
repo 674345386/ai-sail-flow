@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
+import { isIntelligentUIEngine } from '../shared/agent-presentation';
+import { readIntelligentUIConfig, saveIntelligentUIConfig } from './intelligent-ui-config';
 
 const INVITE_COOKIE_NAME = 'sop_invite_session';
 const DEFAULT_TTL_DAYS = 30;
@@ -393,7 +395,8 @@ export function createInviteGate(options: InviteGateOptions) {
       if (!(await resolveAdmin(req))) return res.status(403).json({ error: '无权管理动态配置。' });
       const store = readStore();
       const config = getEffectiveConfig(store);
-      return res.json({
+      return res.set('Cache-Control', 'no-store').json({
+        intelligentUI: readIntelligentUIConfig(dataDir),
         inviteGate: {
           ...config,
           envCodeCount: envCodes.size,
@@ -406,6 +409,13 @@ export function createInviteGate(options: InviteGateOptions) {
 
     app.patch('/api/invite/admin/config', async (req, res) => {
       if (!(await resolveAdmin(req))) return res.status(403).json({ error: '无权修改动态配置。' });
+      if (req.body && Object.hasOwn(req.body, 'intelligentUIEngine')) {
+        const engine = req.body.intelligentUIEngine;
+        if (!isIntelligentUIEngine(engine) || Object.keys(req.body).length !== 1) {
+          return res.status(400).json({ error: '请单独指定一个有效的 UI 方案。' });
+        }
+        return res.json({ ok: true, intelligentUI: saveIntelligentUIConfig(dataDir, engine) });
+      }
       const rawEnabled = req.body?.enabled;
       if (rawEnabled !== null && typeof rawEnabled !== 'boolean') {
         return res.status(400).json({ error: 'enabled 必须为 true、false 或 null（恢复环境变量默认）。' });

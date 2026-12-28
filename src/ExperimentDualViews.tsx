@@ -1,7 +1,8 @@
+import { generatedImagePreview } from './agentMediaTimeline';
 import { pageRect, pageViewport } from './pageZoom';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, ArrowRight, Check, ChevronDown, ChevronLeft, Eye, FileText, Film, GitBranch, Image, LayoutGrid, LoaderCircle, Maximize2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, ChevronDown, ChevronLeft, Eye, FileText, Film, GitBranch, Image, LayoutGrid, LoaderCircle, Maximize2, Play, RotateCcw, ShieldCheck, Sparkles, X } from 'lucide-react';
 import type { AgentMessageAction } from '../shared/agent-message';
 import { activeExperimentMethod, experimentStatusLabels, type ExperimentGraph, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { routeReadinessLabels, type AgentTurnAction, type ExperimentProposal, type ExperimentRoute } from '../shared/experiment-planning';
@@ -313,7 +314,7 @@ function SplitInputList({
           onClick={() => inp.url ? onPreview(inp.id) : onOpenEditor(inp.id)}
         >
           {inp.url && inp.mediaType === 'image' ? (
-            <img src={inp.url} alt="" className="lab-split-input-thumb" />
+            <img src={generatedImagePreview(inp.url)} alt="" className="lab-split-input-thumb" />
           ) : (
             <span className="lab-split-input-thumb">
               {inp.mediaType === 'video' ? <Film size={13} /> : inp.mediaType === 'image' ? <Image size={13} /> : <FileText size={13} />}
@@ -357,6 +358,8 @@ export function ExperimentSplitWorkbench({
   onOpenEditor,
   onOpenRoutes,
   onPreview,
+  onQualityCheck,
+  checkingImages,
   onProposeFromNode,
 }: {
   graph: ExperimentGraph;
@@ -381,6 +384,7 @@ export function ExperimentSplitWorkbench({
   onOpenRoutes: () => void;
   onPreview: (nodeId: string) => void;
   onQualityCheck?: (node: ExperimentNode) => void;
+  checkingImages?: ReadonlySet<string>;
   onProposeFromNode: (nodeId: string) => void;
 }) {
   const videoContext = hasVideoContext ?? graphHasVideoContext(graph);
@@ -535,6 +539,11 @@ export function ExperimentSplitWorkbench({
                 {artifact.planId && artifact.status === 'completed' && (
                   <button type="button" className="lab-dual-btn is-primary" disabled={busy || adopted} onClick={() => onAdoptArtifact(artifact.planId!, artifact.id)}>
                     <Check size={12} />{adopted ? '已采用此产物' : '采用此产物'}
+                  </button>
+                )}
+                {artifact.mediaType === 'image' && artifact.status === 'completed' && onQualityCheck && (
+                  <button type="button" className="lab-dual-btn" disabled={busy || checkingImages?.has(artifact.id)} onClick={() => onQualityCheck(artifact)}>
+                    <ShieldCheck size={12} />{checkingImages?.has(artifact.id) ? '质检中…' : artifact.qualityCheck ? '重新质检' : '图片质检'}
                   </button>
                 )}
                 {artifact.status === 'completed' && (
@@ -727,7 +736,7 @@ export function ExperimentSplitWorkbench({
               {route.description && <p className="lab-split-route-desc">{route.description}</p>}
               <div className={`lab-split-route-status${completedCount > 0 ? ' is-completed' : ''}`} role="status">
                 {isRunning ? <LoaderCircle size={12} className="lab-spin" /> : completedCount > 0 ? <Check size={12} /> : <span className="lab-route-state-dot" />}
-                <strong>{isRunning ? '执行中' : completedCount > 0 ? '已完成' : routeReadinessLabels[route.readiness]}</strong>
+                <strong>{stepSummary?.step.preparing ? '准备中' : isRunning ? '执行中' : completedCount > 0 ? '已完成' : routeReadinessLabels[route.readiness]}</strong>
                 <span>{completedCount > 0 ? `已产出 ${completedCount} 个成品` : route.readinessReason}</span>
               </div>
               {route.tradeoff && <p className="lab-split-route-tradeoff">取舍：{route.tradeoff}</p>}
@@ -752,7 +761,7 @@ export function ExperimentSplitWorkbench({
                   onClick={handleExecute}
                 >
                   {isRunning ? <LoaderCircle size={13} className="lab-spin" /> : <Play size={13} fill="currentColor" />}
-                  <span>{isRunning ? '执行中…' : completedCount > 0 ? '重新执行此路线' : '执行此路线'}</span>
+                  <span>{stepSummary?.step.preparing ? '准备中…' : isRunning ? '执行中…' : completedCount > 0 ? '重新执行此路线' : '执行此路线'}</span>
                 </button>
               </div>
             </article>
@@ -784,7 +793,7 @@ export function ExperimentSplitWorkbench({
                   onClick={handleExecute}
                 >
                   {isRunning ? <LoaderCircle size={13} className="lab-spin" /> : <Play size={13} fill="currentColor" />}
-                  <span>{isRunning ? '执行中…' : '执行此步骤'}</span>
+                  <span>{stepSummary?.step.preparing ? '准备中…' : isRunning ? '执行中…' : '执行此步骤'}</span>
                 </button>
               </div>
             </article>
@@ -838,7 +847,7 @@ export function ExperimentSplitWorkbench({
                       <div className="lab-step-overview-media">
                         {firstMedia.mediaType === 'video'
                           ? <video src={firstMedia.url} muted preload="metadata" playsInline />
-                          : <img src={firstMedia.url} alt={firstMedia.title} />}
+                          : <img src={generatedImagePreview(firstMedia.url!)} alt={firstMedia.title} />}
                       </div>
                       {item.artifacts.length > 0 && (
                         <span className="lab-step-version-tag">
@@ -874,7 +883,7 @@ export function ExperimentSplitWorkbench({
                       <span className="lab-step-empty-icon">
                         {item.craftKind === 'video' ? <Film size={16} /> : item.craftKind === 'keyframe' ? <Image size={16} /> : <Sparkles size={16} />}
                       </span>
-                      <span>{experimentStatusLabels[item.step.status]}</span>
+                      <span>{item.step.preparing ? '准备中' : experimentStatusLabels[item.step.status]}</span>
                     </div>
                   )}
                 </div>
@@ -885,7 +894,7 @@ export function ExperimentSplitWorkbench({
                     <span className="lab-step-model-tag" title={item.modelLabel}>{item.modelLabel}</span>
                     <span className="lab-step-meta-right">
                       <span className={`lab-step-status-text ${statusClass}`}>
-                        {isRunning ? '执行中' : experimentStatusLabels[item.step.status]}
+                        {item.step.preparing ? '准备中' : isRunning ? '执行中' : experimentStatusLabels[item.step.status]}
                       </span>
                       <ArrowRight size={12} className="lab-step-arrow" />
                     </span>

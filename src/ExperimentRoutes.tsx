@@ -159,7 +159,7 @@ function ExperimentRouteBoard({ graph, busy, mutate, onDraft, onExecute, onExecu
         routeIds: routesToRun,
       };
       onExecution();
-      if (onExecuteAction) onExecuteAction({ type: 'execute-routes', proposalId: next.id, routeIds: routesToRun }, meta);
+      if (onExecuteAction) onExecuteAction({ type: 'execute-routes', expectedRevision: updated.revision, proposalId: next.id, routeIds: routesToRun }, meta);
       else {
         const prompt = experimentRoutePrompt(next, updated.plans || []);
         if (onExecute) onExecute(prompt); else onDraft(prompt);

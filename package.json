@@ -16,6 +16,7 @@
     "check:agent-media": "node --import tsx scripts/agent-media-check.ts",
     "check:agent-prompt": "node --import tsx scripts/agent-prompt-check.ts",
     "check:agent-adaptation": "node --import tsx scripts/agent-adaptation-check.ts",
+    "check:a2ui": "node --import tsx scripts/a2ui-check.ts",
     "check:agent-presentation": "node --import tsx scripts/agent-presentation-check.ts",
     "check:component-comparison": "node --import tsx scripts/component-comparison-check.ts",
     "check:node-menu": "node --import tsx scripts/node-menu-check.ts",
@@ -25,6 +26,10 @@
     "smoke": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/smoke.ts"
   },
   "dependencies": {
+    "@a2ui/markdown-it": "0.2.7",
+    "@a2ui/react": "0.17.3",
+    "@a2ui/web_core": "0.19.1",
+    "@assistant-ui/generative-ui": "0.0.20",
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@openuidev/lang-core": "^1.0.2",

@@ -1,12 +1,12 @@
 import type { AgentMessage } from './agent-message';
 import type { CanvasComponent } from './agent-canvas-ui';
 import type { AgentAdaptation } from './agent-adaptation';
-import type { AgentPresentation } from './agent-presentation';
+import type { AgentPresentation, IntelligentUIEngine } from './agent-presentation';
 import type { ExperimentGraph } from './experiment';
 import type { OrcaAgentState } from './orca';
 import type { SideChatSession } from './side-chat';
 
-export type IntelligentPanel = { id: string; title: string; source: string; createdAt: string };
+export type IntelligentPanel = { id: string; title: string; source: string; format?: IntelligentUIEngine; createdAt: string };
 export type AgentQueuedMessage = { id: string; text: string; createdAt: string };
 export type AgentState = {
   provider?: string;
@@ -47,6 +47,8 @@ const SAFE_AGENT_ERROR_PREFIXES = [
   'Codex app server 已退出',
   '创作 Agent 连接已断开',
   '队列发送失败',
+  '已生成 ',
+  '图片执行中断',
 ];
 
 export function formatPublicAgentError(raw?: string): string {

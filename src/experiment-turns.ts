@@ -176,7 +176,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
     const failedOutputs = attempt.outputs.filter(output => output.status === 'failed');
     const awaitingConfirmation = failedOutputs.length > 0 && failedOutputs.every(output => output.sourceId && unconfirmedVideos.has(output.sourceId));
     const status = run?.status || step.status;
-    const runStateText = status === 'failed' && awaitingConfirmation ? VIDEO_STATUS_UNCONFIRMED : experimentStatusLabels[status];
+    const runStateText = !run && step.preparing ? '准备中' : status === 'failed' && awaitingConfirmation ? VIDEO_STATUS_UNCONFIRMED : experimentStatusLabels[status];
     const retryText = retryAttempt
       ? run?.status === 'failed' && retryAttempt >= MAX_IN_PLACE_RETRIES
         ? ` · 已达原地重试上限（${retryAttempt}/${MAX_IN_PLACE_RETRIES} 次）`
@@ -208,6 +208,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
     });
     const stepItem: ExperimentNode = {
       ...step,
+      preparing: run ? undefined : step.preparing,
       status,
       prompt: method.prompt || step.prompt,
       description: method.prompt || step.description || step.prompt,
@@ -222,7 +223,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
         turnId,
         source: inputEntry.id,
         target: stepAdded.entry.id,
-        animated: run?.status === 'running' || step.status === 'running',
+        animated: (!run && !!step.preparing) || run?.status === 'running' || step.status === 'running',
         dashed: inputEntry.inputKind === 'upstream',
       });
     }
@@ -240,7 +241,7 @@ export function executionTurnCanvas(graph: ExperimentGraph, project: Project, so
         turnId,
         source: stepAdded.entry.id,
         target: added.entry.id,
-        animated: run?.status === 'running' || step.status === 'running' || output.status === 'running',
+        animated: (!run && !!step.preparing) || run?.status === 'running' || step.status === 'running' || output.status === 'running',
       });
     });
     // The heading participates in React Flow's fit bounds. Match its width to the cards.

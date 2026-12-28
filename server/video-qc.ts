@@ -1,3 +1,4 @@
+import type { AgentMessageImage } from '../shared/agent-message';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
@@ -7,6 +8,7 @@ import { z } from 'zod';
 import type { Project } from '../shared/domain';
 import { emptyExperiment, ExperimentError, type ExperimentGraph } from '../shared/experiment';
 import { experimentSources } from './experiment-workbench';
+import { ensureMediaThumbnail } from './media';
 import { workspaceUploadPath } from './workspace-storage';
 
 const exec = promisify(execFile);
@@ -25,11 +27,11 @@ function mediaFilenameFromUrl(url: string): string | null {
   return base && !base.includes('..') ? base : null;
 }
 
-export async function extractArtifactQualityFrames(graph: ExperimentGraph | undefined, project: Project, input: InspectQualityInput) {
+export async function extractArtifactQualityFrames(graph: ExperimentGraph | undefined, project: Project, input: InspectQualityInput, references: AgentMessageImage[] = []) {
   const current = graph || emptyExperiment();
   const node = input.nodeId ? current.nodes.find(item => item.id === input.nodeId) : undefined;
   const sourceId = input.sourceId || node?.sourceId;
-  const sources = experimentSources(project, current.files);
+  const sources = experimentSources(project, current.files, references);
   const source = sourceId ? sources.find(item => item.id === sourceId) : undefined;
 
   const url = node?.url || source?.url;
@@ -42,15 +44,15 @@ export async function extractArtifactQualityFrames(graph: ExperimentGraph | unde
   const fullPath = workspaceUploadPath(filename);
 
   if (mediaType === 'image') {
-    const buffer = await readFile(fullPath);
-    const ext = path.extname(fullPath).toLowerCase();
-    const mimeType = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    const preview = await ensureMediaThumbnail(filename, undefined, 1024);
+    if (!preview) throw new ExperimentError('图片预览生成失败，请确认原图可用且已安装 FFmpeg。');
+    const buffer = await readFile(preview);
     return {
       nodeId: node?.id,
       sourceId,
       title: node?.title || source?.title || '图片产物',
       mediaType: 'image' as const,
-      frames: [{ time: 0, url, mimeType, data: buffer.toString('base64') }],
+      frames: [{ time: 0, url: `/media/${path.basename(preview)}`, mimeType: 'image/jpeg', data: buffer.toString('base64') }],
     };
   }
 

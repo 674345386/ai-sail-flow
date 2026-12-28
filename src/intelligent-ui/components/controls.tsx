@@ -17,7 +17,7 @@ import { bg, children, color, onColor, cx, option, radius, radiusSchema, space, 
 type Plan = Parameters<ReturnType<typeof useTriggerAction>>[2];
 
 /** Runs an action prop. With no action, a button sends its label to the assistant. */
-function useRunAction() {
+export function useRunAction() {
   const trigger = useTriggerAction();
   const formName = useFormName();
   return (message: string, plan: unknown, sendLabel: boolean) => {
@@ -27,7 +27,7 @@ function useRunAction() {
 }
 
 /** The state key of a control: its label, its statement name, or a generated id. */
-function useFieldName(label: unknown, statementId?: string) {
+export function useFieldName(label: unknown, statementId?: string) {
   const id = useId();
   return (typeof label === "string" && label) || statementId || id;
 }
@@ -49,7 +49,7 @@ function Field({ label, children: content }: { label?: string; children: ReactNo
 
 // Generated panels sometimes pass a string in the optional full-width slot.
 const blockSchema = z.union([z.boolean(), z.string()]).optional();
-const isFullWidth = (value: z.infer<typeof blockSchema>) =>
+export const isFullWidth = (value: z.infer<typeof blockSchema>) =>
   value === true || (typeof value === "string" && value.trim().toLowerCase() === "true");
 
 // Actions

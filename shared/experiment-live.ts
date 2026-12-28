@@ -151,27 +151,18 @@ export function clearOrphanedRunningNodes(
   };
 }
 
-/**
- * Non-mutating frontend overlay so in-flight turns (including sessions started
- * before optimistic server persistence) immediately reflect live running motion
- * on the targeted step and output cards.
- */
+// Preparation is presentation-only. Never replace a real output, failure or active run.
 export function applyLiveExecutionOverlay(
   graph: ExperimentGraph,
   agentRunning: boolean | undefined,
   activeAction: LiveExecutionTarget | undefined,
 ): ExperimentGraph {
   if (!agentRunning || !activeAction) return graph;
-  const stepIds = resolveActionTargetStepIds(graph, activeAction);
-  if (!stepIds.length) return graph;
-  const stepSet = new Set(stepIds);
-  let changed = false;
-  const nextNodes = graph.nodes.map(node => {
-    const shouldMarkStep = node.kind === 'step' && stepSet.has(node.id) && node.status !== 'running';
-    const shouldMarkArtifact = isEmptyPendingArtifact(node, stepSet) && node.status !== 'running';
-    if (!shouldMarkStep && !shouldMarkArtifact) return node;
-    changed = true;
-    return { ...node, status: 'running' as const };
-  });
-  return changed ? { ...graph, nodes: nextNodes } : graph;
+  const targetIds = new Set(resolveActionTargetStepIds(graph, activeAction));
+  const pending = new Set(graph.nodes.filter(node => node.kind === 'step' && targetIds.has(node.id) &&
+    node.status === 'planned' && !hasActiveRunForNode(graph, node)).map(node => node.id));
+  if (!pending.size) return graph;
+  return { ...graph, nodes: graph.nodes.map(node => pending.has(node.id) ||
+    (isEmptyPendingArtifact(node, pending) && !node.sourceId && !node.runId && node.status === 'planned')
+    ? { ...node, preparing: true as const } : node) };
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import type { AgentMessageImage } from '../shared/agent-message';
 import type { Project } from '../shared/domain';
 import { referenceSceneImages } from '../shared/agent-video-analysis';
 import { videoFailureMessage } from '../shared/minimax-video';
@@ -10,8 +11,8 @@ export const bindExperimentInput = z.object({ stepId: z.string().regex(/^[\w-]{1
 
 type ExperimentSource = { id: string; title: string; url?: string; mediaType: 'image' | 'video' | 'text'; status: ExperimentNode['status']; error?: string; prompt?: string; referenceIds?: string[]; model?: string; parameters?: ExperimentMethod['parameters'] };
 
-export function experimentSources(project: Project, files: ExperimentFile[] = []): ExperimentSource[] {
-  return [
+export function experimentSources(project: Project, files: ExperimentFile[] = [], references: AgentMessageImage[] = []): ExperimentSource[] {
+  const sources: ExperimentSource[] = [
     ...files.map(file => ({ ...file, error: undefined as string | undefined })),
     // Audio is available through chat's audio player; it is not a text preview.
     ...project.assets.filter(a => a.kind !== 'audio').map(a => ({ id: a.id, title: a.name, url: a.url, mediaType: a.mime.startsWith('video/') ? 'video' as const : a.mime.startsWith('image/') ? 'image' as const : 'text' as const, status: 'completed' as const, error: undefined as string | undefined })),
@@ -23,10 +24,15 @@ export function experimentSources(project: Project, files: ExperimentFile[] = []
     ...project.generatedVideos.map(a => ({ id: a.id, title: a.prompt.slice(0, 80), url: a.url, mediaType: 'video' as const, status: a.stale ? 'stale' as const : a.status, error: videoFailureMessage(a), prompt: a.prompt, referenceIds: a.referenceIds, model: a.model, parameters: { ...(a.resolution ? { resolution: a.resolution } : {}), ...(a.aspectRatio ? { aspectRatio: a.aspectRatio } : {}), ...(a.duration ? { duration: a.duration } : {}) } })),
     ...(project.composedVideos || []).map(a => ({ id: a.id, title: '剪辑合成成片', url: a.url, mediaType: 'video' as const, status: a.stale ? 'stale' as const : 'completed' as const, error: undefined as string | undefined })),
   ];
+  const known = new Set(sources.map(source => source.id));
+  for (const image of references) if (!known.has(image.id)) {
+    sources.push({ id: image.id, title: image.name, url: image.url, mediaType: 'image', status: 'completed' });
+  }
+  return sources;
 }
-export function syncExperimentSources(graph: ExperimentGraph | undefined, project: Project): ExperimentGraph | undefined {
+export function syncExperimentSources(graph: ExperimentGraph | undefined, project: Project, references: AgentMessageImage[] = []): ExperimentGraph | undefined {
   if (!graph) return graph;
-  const sources = experimentSources(project, graph.files);
+  const sources = experimentSources(project, graph.files, references);
   const original = graph;
   const migrating = graph.organizationVersion !== 1;
   if (migrating) {
@@ -49,8 +55,11 @@ export function syncExperimentSources(graph: ExperimentGraph | undefined, projec
   let changed = graph !== original;
   const invalid = new Set<string>();
   let nodes = graph.nodes.map(n => {
-    if (!n.sourceId || n.sourceId.startsWith('proposal-brief:') || (n.status === 'stale' && !n.runId)) return n;
+    if (!n.sourceId || n.sourceId.startsWith('proposal-brief:')) return n;
     const source = sources.find(s => s.id === n.sourceId);
+    // Recover only an original attachment with a verified file, never invalidate historical outputs in reverse.
+    if (n.status === 'stale' && !n.runId && !(n.kind === 'asset' && !n.inputs.length && source?.mediaType === 'image' &&
+        references.some(image => image.id === n.sourceId && image.url === source.url && (!n.url || image.url === n.url)))) return n;
     if (!source || source.status === 'stale') { if (n.status !== 'stale') { changed = true; invalid.add(n.id); } return n.status === 'stale' ? n : { ...n, status: 'stale' as const }; }
     if (n.url === source.url && n.status === source.status && n.error === source.error) return n;
     changed = true;
@@ -74,11 +83,11 @@ export function syncExperimentSources(graph: ExperimentGraph | undefined, projec
   }
   return changed ? { ...graph, nodes, runs, revision: original.revision + 1, updatedAt: new Date().toISOString() } : original;
 }
-export function bindExperimentSource(graph: ExperimentGraph | undefined, project: Project, input: z.infer<typeof bindExperimentInput>) {
-  let current = syncExperimentSources(graph || emptyExperiment(), project)!;
+export function bindExperimentSource(graph: ExperimentGraph | undefined, project: Project, input: z.infer<typeof bindExperimentInput>, references: AgentMessageImage[] = []) {
+  let current = syncExperimentSources(graph || emptyExperiment(), project, references)!;
   const step = current.nodes.find(n => n.id === input.stepId);
   if (!step || !['step', 'asset', 'artifact'].includes(step.kind)) throw new ExperimentError('请选择素材、制作步骤或产物节点。');
-  const source = experimentSources(project, current.files).find(s => s.id === input.sourceId);
+  const source = experimentSources(project, current.files, references).find(s => s.id === input.sourceId);
   if (!source) throw new ExperimentError('只能连接属于当前创意的真实素材或生成任务。');
   if (step.kind !== 'step') {
     if (step.runId && step.sourceId !== source.id) throw new ExperimentError('已有产物保留原始来源。请在制作步骤中连接新结果，生成独立产物。');
@@ -92,7 +101,7 @@ export function bindExperimentSource(graph: ExperimentGraph | undefined, project
   if (alreadyBound) {
     // A provider may return its original task after a retry. Never create a second result for that task.
     if (input.runId && input.runId !== alreadyBound.runId && current.runs?.some(run => run.id === input.runId && run.status === 'running' && !run.artifactIds.length)) current = { ...current, runs: current.runs?.map(run => run.id === input.runId ? { ...run, status: 'failed' as const, error: '服务复用了已有任务，产物保留在原执行记录中。', finishedAt: new Date().toISOString() } : run), revision: current.revision + 1 };
-    return syncExperimentSources(current, project)!;
+    return syncExperimentSources(current, project, references)!;
   }
   let run = input.runId ? current.runs!.find(item => item.id === input.runId && item.stepId === step.id) : [...current.runs!].reverse().find(item => item.stepId === step.id && item.status === 'running');
   if (input.runId && !run) throw new ExperimentError('执行记录与制作步骤不匹配。');
@@ -108,7 +117,7 @@ export function bindExperimentSource(graph: ExperimentGraph | undefined, project
   const artifact: ExperimentNode = { ...existing, id, kind: 'artifact', planId: savedStep.planId, runId: run.id, title: input.title || existing?.title || (source.prompt ? `${savedStep.title} · 产物 ${count}`.slice(0, 120) : source.title.slice(0, 120)), description: '保留本次执行的真实产物；提示词、参考图与参数记录在来源方法中。', method: '', prompt: '', content: '', inputs: [step.id], status: source.status, sourceId: source.id, url: source.url, mediaType: source.mediaType, revision: existing?.revision || 1, inputRevisions: { [step.id]: savedStep.revision }, position: existing?.position || { x: step.position.x + 326, y: step.position.y + (count - 1) * 258 } };
   const next = { ...current, revision: current.revision + 1, updatedAt: new Date().toISOString(), runs: current.runs!.map(item => item.id === run!.id ? { ...item, method, artifactIds: [...item.artifactIds, id] } : item), nodes: [...current.nodes.map(n => n.id === step.id && n.activeMethodId === method.id ? { ...n, status: 'running' as const, prompt: method.prompt, methods: n.methods!.map(item => item.id === method.id ? structuredClone(method) : item) } : n).filter(n => n.id !== id), artifact] };
   if (next.nodes.length > 160) throw new ExperimentError('当前实验台最多容纳 160 个节点。');
-  return syncExperimentSources(next, project)!;
+  return syncExperimentSources(next, project, references)!;
 }
 
 export async function githubJSON(endpoint: string) {

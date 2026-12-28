@@ -1,11 +1,12 @@
 import { pageZoom } from './pageZoom';
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, LoaderCircle, Maximize2, MoreHorizontal, Plus, RefreshCw, Save, Search, Sparkles, Star, Upload, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Film, GripHorizontal, Image, LoaderCircle, Maximize2, MoreHorizontal, Plus, RefreshCw, Save, Search, ShieldCheck, Sparkles, Star, Upload, X, XCircle } from 'lucide-react';
 import { activeExperimentMethod, experimentMethodInput, experimentStatusLabels, type ExperimentGraph, type ExperimentMethod, type ExperimentNode, type ExperimentOperation } from '../shared/experiment';
 import { diagnoseFailureReason, MAX_IN_PLACE_RETRIES } from '../shared/failure-diagnostics';
 import { imageRequestSize } from '../shared/image-generation-options';
 import { MINIMAX_DEFAULT_RESOLUTION, MINIMAX_RESOLUTIONS, minimaxResolution } from '../shared/minimax-video';
 import { addCanvasReference, canvasOutputKind, canvasReference, parseCanvasDuration, validateCanvasMethod, CANVAS_REFERENCE_MIME, type CanvasModel } from './experiment-canvas-model';
+import { generatedImagePreview } from './agentMediaTimeline';
 import { pruneSupersededFailedArtifacts } from './experiment-status';
 import type { WorkbenchSource } from './ExperimentPlans';
 import type { PreviewMedia } from './MediaPreviewDialog';
@@ -13,7 +14,7 @@ import type { PreviewMedia } from './MediaPreviewDialog';
 type DraftRecord = { baseline: string; method: ExperimentMethod };
 type Mutate = (operation: ExperimentOperation) => Promise<ExperimentGraph | undefined>;
 
-export default function ExperimentCanvasComposer({ projectId, selected, step, graph, sources, models, busy, dropped, mutate, onExecute, onDetails, onPreview, onPreviewReference, onClose, onNext, onUpload, onReplaceAsset, onSelectArtifact, onRepairQualityCheck, onDirty }: {
+export default function ExperimentCanvasComposer({ projectId, selected, step, graph, sources, models, busy, dropped, mutate, onExecute, onDetails, onPreview, onPreviewReference, onClose, onNext, onUpload, onReplaceAsset, onSelectArtifact, onImageQualityCheck, imageChecking, onRepairQualityCheck, onDirty }: {
   projectId: string; selected: ExperimentNode; step?: ExperimentNode; graph: ExperimentGraph; sources: WorkbenchSource[]; models: CanvasModel[]; busy: boolean;
   dropped?: { nodeId: string; at: number }; mutate: Mutate; onExecute: (id: string, graph: ExperimentGraph) => void; onDetails: () => void; onPreview?: () => void; onClose: () => void;
   onPreviewReference: (media: PreviewMedia) => void;
@@ -21,6 +22,8 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
   onUpload?: (file: File) => Promise<WorkbenchSource | undefined>;
   onReplaceAsset?: (assetNodeId: string, file: File) => Promise<void>;
   onSelectArtifact?: (artifactId: string) => void;
+  onImageQualityCheck?: (node: ExperimentNode) => void;
+  imageChecking?: boolean;
   onRepairQualityCheck?: (node: ExperimentNode) => void;
   onDirty: (dirty: boolean) => void;
 }) {
@@ -168,6 +171,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
   };
 
   const save = async (execute = false) => {
+    if (execute && awaitingImage) return;
     if (!draft || !step || busy || execution.current) return;
     if (conflict) { setError('当前步骤已在别处更新，请先读取最新版本。'); return; }
     if (execute && !draft.prompt.trim()) { setError('请先写下这次想生成的内容。'); input.current?.focus(); return; }
@@ -328,7 +332,8 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
   }, [graph.runs, step?.id]);
   const retryUsed = Math.max(0, stepConsecutiveFailures - 1);
 
-  const primaryActionLabel = busy
+  const awaitingImage = selected.mediaType === 'image' && !!failureDiagnostic?.raw?.includes('结果待核对');
+  const primaryActionLabel = awaitingImage ? '结果待核对' : busy
     ? '处理中'
     : isArtifactOrigin
       ? dirty
@@ -363,7 +368,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
           <div className="lab-composer-artifact-left">
             {isArtifactOrigin && selected.url && selected.mediaType === 'image' && (
               <button type="button" className="lab-composer-mini-thumb" onClick={onPreview} disabled={!onPreview} title="放大预览当前产物">
-                <img src={selected.url} alt={selected.title} />
+                <img src={generatedImagePreview(selected.url)} alt={selected.title} />
               </button>
             )}
             {siblingArtifacts.length > 0 && (
@@ -399,6 +404,14 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
                   onClick={() => { if (selected.planId) void mutate({ op: 'adopt-artifact', planId: selected.planId, artifactId: selected.id }); }}
                 >
                   <Check size={11} />{sourceAdopted ? '已采用' : '采用'}
+                </button>
+              )}
+              {selected.mediaType === 'image' && selected.status === 'completed' && selected.sourceId && onImageQualityCheck && (
+                <button type="button" disabled={imageChecking || (!selected.qualityCheck && busy)}
+                  title={selected.qualityCheck ? '查看报告或重新质检' : '使用当前模型单独检查这张图片'}
+                  onClick={() => selected.qualityCheck ? onDetails() : onImageQualityCheck(selected)}>
+                  {imageChecking ? <LoaderCircle size={11} className="lab-spin" /> : <ShieldCheck size={11} />}
+                  {imageChecking ? '质检中…' : selected.qualityCheck ? `质检 ${Math.round(selected.qualityCheck.score)} 分` : '图片质检'}
                 </button>
               )}
               {onPreview && <button type="button" title="放大预览" onClick={onPreview}><Maximize2 size={11} />放大</button>}
@@ -516,7 +529,7 @@ export default function ExperimentCanvasComposer({ projectId, selected, step, gr
         <span>{uploading ? '正在上传参考图…' : draft.prompt.length > 10000 ? `${draft.prompt.length} / 12000 字` : '输入 @ 可快速引用素材'}</span>
         {dirty && !isArtifactOrigin && <button type="button" disabled={busy || uploading || conflict} onClick={() => void save()}><Save size={13} />仅保存</button>}
         {dirty && isArtifactOrigin && <button type="button" disabled={uploading} onClick={reset}>还原 v{currentVersionNumber}</button>}
-        <button type="button" className="lab-composer-generate" disabled={busy || uploading || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}<span>{primaryActionLabel}</span>{!busy && <span className="lab-btn-hint" aria-hidden="true">⌘↵</span>}</button>
+        <button type="button" className="lab-composer-generate" disabled={busy || awaitingImage || uploading || conflict || !draft.prompt.trim()} onClick={() => void save(true)}>{busy ? <LoaderCircle size={14} className="lab-spin" /> : <Sparkles size={14} />}<span>{primaryActionLabel}</span>{!busy && <span className="lab-btn-hint" aria-hidden="true">⌘↵</span>}</button>
       </footer>
       <input type="file" ref={file} multiple hidden style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" onChange={event => { const selectedFiles = event.target.files ? Array.from(event.target.files) : []; event.target.value = ''; if (selectedFiles.length) void uploadFiles(selectedFiles); }} />
     </> : (!selected.url && selected.mediaType !== 'image' && selected.mediaType !== 'video') ? (

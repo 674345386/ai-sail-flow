@@ -73,6 +73,8 @@ export function completedPlanArtifact(graph: ExperimentGraph, planId?: string, i
 
 /** Describe the selected method and empty alternatives without changing execution evidence. */
 export function experimentNodePresentation(node: ExperimentNode, graph: ExperimentGraph, video?: GeneratedVideo): ExperimentNodePresentation {
+  if (node.preparing) return { label: '准备中', hint: '尚未提交生成请求。' };
+  if (node.status === 'failed' && node.error?.includes('结果待核对')) return { label: '结果待核对', hint: '请先查看原任务，避免重复扣费。', awaitingConfirmation: true };
   const label = experimentStatusLabels[node.status];
   if (node.kind === 'artifact' && node.status === 'failed' && video) {
     if (minimaxVideoRecoverable(video)) return { label: VIDEO_STATUS_UNCONFIRMED, hint: '稍后查看进度。', awaitingConfirmation: true };

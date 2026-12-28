@@ -1,12 +1,12 @@
 import { intelligentUIResponse } from './intelligent-ui';
-import type { AgentPresentation } from './agent-presentation';
+import type { AgentPresentation, IntelligentUIEngine } from './agent-presentation';
 
-export type AgentAnswerPanel = { format: 'openui' | 'html'; source: string; complete: boolean };
+export type AgentAnswerPanel = { format: IntelligentUIEngine | 'html'; source: string; complete: boolean };
 export type AgentAnswer = { conversation: string; panels: AgentAnswerPanel[] };
 
 // Recognise renderable fences without inspecting fences nested inside other
 // code blocks. Incomplete HTML is collected but never executed by the view.
-export function parseAgentAnswer(text: string, presentation?: AgentPresentation): AgentAnswer {
+export function parseAgentAnswer(text: string, presentation?: AgentPresentation, uiEngine: IntelligentUIEngine = 'openui'): AgentAnswer {
   if (presentation === 'text') return { conversation: text, panels: [] };
   const panels: AgentAnswerPanel[] = [];
   const prose: string[] = [];
@@ -22,7 +22,8 @@ export function parseAgentAnswer(text: string, presentation?: AgentPresentation)
     const body = text.slice(bodyStart, end?.index ?? text.length);
     const language = match[2].trim().toLowerCase();
     const format = /^(?:html|htm)$/.test(language) ? 'html'
-      : /^(?:openui|openui-lang)$/.test(language) ? 'openui' : null;
+      : uiEngine === 'a2ui' && language === 'a2ui' ? 'a2ui'
+      : uiEngine !== 'a2ui' && /^(?:openui|openui-lang)$/.test(language) ? uiEngine : null;
     if (format) {
       prose.push(text.slice(cursor, match.index));
       panels.push({ format, source: body.trim(), complete: !!end });
@@ -37,8 +38,8 @@ export function parseAgentAnswer(text: string, presentation?: AgentPresentation)
     prose.push(text.slice(cursor));
     return { conversation: prose.join('\n').trim(), panels };
   }
-  const source = intelligentUIResponse(text);
-  if (source) return { conversation: '', panels: [{ format: 'openui', source, complete: true }] };
+  const source = uiEngine !== 'a2ui' && intelligentUIResponse(text);
+  if (source) return { conversation: '', panels: [{ format: uiEngine, source, complete: true }] };
   const raw = text.trim();
   if (/^(?:<!doctype\s+html\b[^>]*>\s*)?<html\b/i.test(raw) || /^<!doctype\s+html\b/i.test(raw)) {
     const close = /<\/html\s*>\s*$/i.test(raw);

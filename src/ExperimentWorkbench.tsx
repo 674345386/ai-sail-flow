@@ -153,6 +153,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
   const untouchedAlternative = !!plan?.basedOn && !graph.runs?.some(run => run.planId === plan.id);
   const originalOutput = untouchedAlternative ? completedPlanArtifact(graph, plan?.basedOn, true) : undefined;
   const [nodes, setNodes] = useState<CanvasFlowNode[]>([]);
+  const [checkingImages, setCheckingImages] = useState<ReadonlySet<string>>(new Set());
   const [working, setWorking] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [drawer, setDrawer] = useState<'recipes' | 'skill' | 'templates' | 'save' | 'plan' | 'compare' | 'methods' | null>(null);
   useEffect(() => { if (drawer) setView('execution'); }, [drawer]);
@@ -280,7 +281,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
         return {
           id: turn.id,
           label: `Turn ${turn.index}`,
-          badge: turn.retryAttempt ? `系统重试 #${turn.retryAttempt}` : undefined,
+          badge: turn.draftOfTurnIndex ? '草稿' : turn.retryAttempt ? `系统重试 #${turn.retryAttempt}` : undefined,
           isRetry: !!turn.retryAttempt,
           title: planGroups.length > 1 && !activePlanScope && turn.planTitle ? `${turn.title} · ${turn.planTitle}` : turn.title,
           minY,
@@ -298,7 +299,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
       minY: node.position.y,
       maxY: node.position.y + 260,
     }));
-  }, [turnMode, filteredTurnCanvas, plan, related, graph.nodes]);
+  }, [turnMode, filteredTurnCanvas, planGroups.length, activePlanScope, plan, related, graph.nodes]);
   const activeOutlineId = turnMode
     ? (outlineItems.some(item => item.id === activeTurnId) ? activeTurnId : outlineItems[0]?.id || '')
     : (selectedId && outlineItems.some(item => item.id === selectedId) ? selectedId : activeViewportOutlineId || outlineItems[0]?.id || '');
@@ -416,7 +417,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
         filteredTurnCanvas.turns.filter(turn => turn.runStatus === 'running').map(turn => turn.id),
       );
       for (const entry of filteredTurnCanvas.items) {
-        if (entry.item.status === 'running') runningTurnIds.add(entry.turnId);
+        if (entry.item.preparing || entry.item.status === 'running') runningTurnIds.add(entry.turnId);
       }
       const shouldDimTurns = filteredTurnCanvas.turns.length > 1 && !!activeOutlineId;
       setNodes(previous => filteredTurnCanvas.items.map(entry => {
@@ -616,12 +617,31 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     setView('execution');
     setNotice(`已本地生成 Animatic 动态预演（${result.frameCount} 镜 · ${result.duration.toFixed(1)}s），确认节奏后再跑视频模型。`);
   });
-  const requestQualityCheck = (node: ExperimentNode) => {
-    const isVideo = node.mediaType === 'video';
-    const prompt = isVideo
-      ? `请对画布产物「${node.title}」（nodeId：${node.id}${node.sourceId ? `，sourceId：${node.sourceId}` : ''}）做一次 VLM 抽帧质检。\n1. 调用 inspect_artifact_quality（nodeId: "${node.id}"）抽取首/中/尾关键帧；\n2. 从主体一致性、画面畸变、构图与运镜贴合度给出客观评估；\n3. 调用 update_experiment（op: "quality-check", nodeId: "${node.id}"）保存结构化质检结果（pass/warn/fail、0-100 分数、问题清单和修复建议），不要自动提交重跑。`
-      : `请对画布图片产物「${node.title}」（nodeId：${node.id}${node.sourceId ? `，sourceId：${node.sourceId}` : ''}）做一次 VLM 画面质检。\n1. 调用 inspect_artifact_quality（nodeId: "${node.id}"）读取图片画面；\n2. 从主体一致性、画面细节与文字准确度、构图与风格贴合度给出客观评估；\n3. 调用 update_experiment（op: "quality-check", nodeId: "${node.id}"）保存结构化质检结果（pass/warn/fail、0-100 分数、问题清单和修复建议），不要自动提交重跑。`;
-    if (onExecute) { onExecute(prompt); setNotice(isVideo ? '已让 Agent 抽取关键帧并执行 VLM 质检。' : '已让 Agent 对图片执行 VLM 画面质检。'); }
+  const requestQualityCheck = async (node: ExperimentNode) => {
+    if (node.mediaType === 'image') {
+      if (checkingImages.has(node.id)) return;
+      setCheckingImages(current => new Set(current).add(node.id));
+      setError('');
+      setNotice('正在质检这张图片，可继续其他创作。');
+      try {
+        const updated = await api<ExperimentGraph>(`/api/projects/${project.id}/agent/experiment/image-quality`, {
+          method: 'POST', body: JSON.stringify({ nodeId: node.id, sourceId: node.sourceId, revision: node.revision, runId: node.runId, checkedAt: node.qualityCheck?.checkedAt }),
+        });
+        if (updated.revision > graphRef.current.revision) {
+          graphRef.current = updated;
+          onGraph(updated);
+        }
+        setNotice(`「${node.title}」质检完成。`);
+      } catch (failure) {
+        setNotice('');
+        setError(failure instanceof Error ? failure.message : '图片质检未完成，原图已保留。');
+      } finally {
+        setCheckingImages(current => { const next = new Set(current); next.delete(node.id); return next; });
+      }
+      return;
+    }
+    const prompt = `请对画布产物「${node.title}」（nodeId：${node.id}${node.sourceId ? `，sourceId：${node.sourceId}` : ''}）做一次 VLM 抽帧质检。\n1. 调用 inspect_artifact_quality（nodeId: "${node.id}"）抽取首/中/尾关键帧；\n2. 从主体一致性、画面畸变、构图与运镜贴合度给出客观评估；\n3. 调用 update_experiment（op: "quality-check", nodeId: "${node.id}"）保存结构化质检结果（pass/warn/fail、0-100 分数、问题清单和修复建议），不要自动提交重跑。`;
+    if (onExecute) { onExecute(prompt); setNotice('已让 Agent 抽取关键帧并执行 VLM 质检。'); }
     else { onDraft(prompt); setNotice('质检指令已填入对话输入框。'); }
   };
   const repairFromQualityCheck = (node: ExperimentNode) => {
@@ -888,9 +908,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
     const model = models.find(item => item.id === method?.model);
     const selectedRoute = !!ownerProposal && !!route && ownerProposal.selectedRouteIds.includes(route.id);
     const isManualCanvasStep = !owner || !owner.proposalId;
-    const isFailedStep = node.status === 'failed'
-      || !!currentGraph.runs?.some(r => r.stepId === node.id && r.status === 'failed')
-      || currentGraph.nodes.some(n => n.kind === 'artifact' && n.inputs.includes(node.id) && n.status === 'failed');
+    const latestRun = [...(currentGraph.runs || [])].reverse().find(run => run.stepId === node.id && run.method.id === method?.id);
+    const isFailedStep = node.status === 'failed' || latestRun?.status === 'failed';
     const needsProposal = !isFailedStep && !isManualCanvasStep && (!selectedRoute || !!model && !!expected && (model.tool !== expected.tool || !!expected.model && expected.model !== method?.model));
     if (!asDraft && !needsProposal && onExecuteAction) {
       const meta: AgentMessageAction = {
@@ -901,8 +920,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
         routeIds: route ? [route.id] : undefined,
         stepId: node.id,
       };
-      onExecuteAction({ type: 'execute-step', stepId: node.id, retry: isFailedStep }, meta);
-      setNotice(isFailedStep ? `已发起单节点重试：「${node.title}」（不会重新生成提案）。` : `已将单节点「${node.title}」交给 Agent 执行。`);
+      onExecuteAction({ type: 'execute-step', expectedRevision: currentGraph.revision, stepId: node.id, retry: isFailedStep, ...(node.status === 'completed' && !isFailedStep ? { regenerate: true } : {}) }, meta);
+      setNotice(isFailedStep ? `正在重试「${node.title}」，其他步骤保持不变。` : `正在提交「${node.title}」。`);
       return;
     }
     const prompt = `${needsProposal ? '这是我从画布发起的新创作请求。请先按当前实验深度规划路线，保留已有草稿与结果；在由用户选择的模式下，发布提案并等待我选择后再执行。' : '请仅重试/执行当前这一个节点步骤，严禁重新提出路线提案或重跑其他已完成/未选路线。'}\n方案：${owner?.title || currentGraph.title}\n目标：${owner?.goal || node.description}\n当前步骤：「${node.title}」（stepId：${node.id}）。\n使用已保存的方法「${method?.title || node.method}」（methodId：${method?.id || ''}）。先读取 get_creative 和 read_experiment_node，核对参数、上游输入与参考图。${method?.prompt ? `\n原始创作要求（保持原文）：\n${method.prompt}` : ''}${method?.referenceIds.length ? `\n参考图 ID（按顺序）：${method.referenceIds.join('、')}` : ''}${method?.model ? `\n模型：${method.model}` : ''}${method ? `\n已保存参数：${JSON.stringify(method.parameters)}` : ''}\n${needsProposal ? '将这里的提示词、模型、参数和真实素材带入对应路线；引用不支持直接使用的视频时，先规划提帧或其他适用方法。' : '只执行这一个 stepId，生成时传入 stepId，并使用当前保存的方法与参数，不要调用 propose-routes。'}${owner?.basedOn ? '这是独立备选，保留原方案产物，不复用原产物冒充新结果。' : ''}新结果单独保留，缺少条件时说明。`;
@@ -918,7 +937,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
       ? targetProposal.selectedRouteIds
       : [...targetProposal.selectedRouteIds, routeId];
     const updated = await mutate({ op: 'select-routes', proposalId, routeIds: mergedRouteIds });
-    const nextProposal = updated?.proposals?.find(item => item.id === proposalId) || targetProposal;
+    if (!updated) return;
+    const nextProposal = updated.proposals?.find(item => item.id === proposalId) || targetProposal;
     const meta: AgentMessageAction = {
       kind: 'execute-routes',
       title: `执行路线：${targetRoute.title}`,
@@ -927,7 +947,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
       routeIds: [routeId],
     };
     if (onExecuteAction) {
-      onExecuteAction({ type: 'execute-routes', proposalId, routeIds: [routeId] }, meta);
+      onExecuteAction({ type: 'execute-routes', expectedRevision: updated.revision, proposalId, routeIds: [routeId] }, meta);
       setNotice(`已开始执行路线「${targetRoute.title}」。`);
       return;
     }
@@ -1304,7 +1324,8 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
                       onOpenEditor={nodeId => { setSelectedId(nodeId); setInspectorOpen(true); setComposerOpen(false); setDrawer(null); }}
                       onOpenRoutes={() => { setView('routes'); setDrawer(null); }}
                       onPreview={nodeId => setPreview(nodeId)}
-                      onQualityCheck={node => requestQualityCheck(node)}
+                      checkingImages={checkingImages}
+                      onQualityCheck={node => void requestQualityCheck(node)}
                       onProposeFromNode={nodeId => proposeFromNode(nodeId)}
                     />
                   </>
@@ -1576,12 +1597,29 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
             />
           );
         })()}
-        {!bracketMode && selected && composerOpen && !inspectorOpen && !drawer && <ExperimentCanvasComposer projectId={project.id} selected={selected} step={composerTarget} graph={graph} sources={sources} models={models} busy={busy || !!graph.runs?.some(run => run.stepId === composerTarget?.id && run.status === 'running')} dropped={droppedReference} mutate={mutate} onExecute={(id, updated) => requestStep(false, id, updated)} onDetails={() => { setInspectorOpen(true); setComposerOpen(false); }} onPreview={selected.url ? () => setPreview(selectedInstance || selected.id) : undefined} onPreviewReference={setPreview} onClose={() => setComposerOpen(false)} onNext={(id, kind) => void nextFrom(id, kind)} onUpload={uploadReference} onReplaceAsset={replaceAsset} onSelectArtifact={id => { selectNode(id); setSelectedInstance(''); }} onRepairQualityCheck={repairFromQualityCheck} onDirty={setMethodDirty} />}
+        {!bracketMode && selected && composerOpen && !inspectorOpen && !drawer && <ExperimentCanvasComposer projectId={project.id} selected={selected} step={composerTarget} graph={graph} sources={sources} models={models} busy={busy || !!graph.runs?.some(run => run.stepId === composerTarget?.id && run.status === 'running')} dropped={droppedReference} mutate={mutate} onExecute={(id, updated) => requestStep(false, id, updated)} onDetails={() => { setInspectorOpen(true); setComposerOpen(false); }} onPreview={selected.url ? () => setPreview(selectedInstance || selected.id) : undefined} onPreviewReference={setPreview} onClose={() => setComposerOpen(false)} onNext={(id, kind) => void nextFrom(id, kind)} onUpload={uploadReference} onReplaceAsset={replaceAsset} onSelectArtifact={id => { selectNode(id); setSelectedInstance(''); }} onImageQualityCheck={requestQualityCheck} imageChecking={checkingImages.has(selected.id)} onRepairQualityCheck={repairFromQualityCheck} onDirty={setMethodDirty} />}
       </div>
       {selected && inspectorOpen && <aside className="lab-inspector" aria-label="节点详情">
         <header><span>{experimentKindLabels[selected.kind]}</span><button type="button" className="lab-icon-button" onClick={() => { setInspectorOpen(false); setComposerOpen(true); }}>回到创作</button><button type="button" className="lab-icon-button" onClick={() => setInspectorOpen(false)} aria-label="关闭节点详情"><X size={17} /></button></header>
         <div className="lab-inspector-scroll">
           <div className="lab-inspector-heading"><h2>{selected.title}</h2><span className={`lab-status lab-status-${selected.status}`}>{selectedPresentation?.label}</span></div>
+          {selected.qualityCheck && (
+            <section className={`lab-qc-card is-${selected.qualityCheck.status}`} aria-label="VLM 质检报告">
+              <div className="lab-qc-card-head">
+                <strong>{selected.qualityCheck.status === 'pass' ? <ShieldCheck size={14} /> : selected.qualityCheck.status === 'warn' ? <AlertTriangle size={14} /> : <XCircle size={14} />}VLM 质检 · {Math.round(selected.qualityCheck.score)} 分</strong>
+                <span>{selected.qualityCheck.status === 'pass' ? '通过' : selected.qualityCheck.status === 'warn' ? '建议微调' : '建议重跑'}</span>
+              </div>
+              <p>{selected.qualityCheck.summary}</p>
+              {!!selected.qualityCheck.issues.length && <ul>{selected.qualityCheck.issues.map((issue, idx) => <li key={idx}>{issue}</li>)}</ul>}
+              {selected.qualityCheck.suggestion && <small>修复建议：{selected.qualityCheck.suggestion}</small>}
+              {selected.qualityCheck.status !== 'pass' && <button type="button" className="lab-primary" disabled={busy} onClick={() => repairFromQualityCheck(selected)}><Sparkles size={13} />{selected.mediaType === 'video' ? '按质检建议单镜重跑' : '按质检建议定向重绘'}</button>}
+              {selected.mediaType === 'image' && selected.status === 'completed' && (
+                <button type="button" disabled={busy || checkingImages.has(selected.id)} onClick={() => void requestQualityCheck(selected)}>
+                  <ShieldCheck size={14} />{checkingImages.has(selected.id) ? '质检中…' : '重新质检'}
+                </button>
+              )}
+            </section>
+          )}
           {selectedPresentation?.hint && <p className="lab-help">{selectedPresentation.hint}</p>}
           {selectedPresentation?.completedArtifactId && <button type="button" className="lab-link-button" onClick={() => selectNode(selectedPresentation.completedArtifactId!)}>查看已有完成结果<ArrowRight size={13} /></button>}
           {selected.kind === 'step' && <div className="lab-step-actions lab-step-run"><button type="button" className="lab-primary" disabled={busy || dirty || methodDirty || conflict || graph.runs?.some(run => run.stepId === selected.id && run.status === 'running')} onClick={() => requestStep()}><Sparkles size={14} />{onExecute ? '执行当前步骤' : '将任务填入对话'}</button>{dirty || methodDirty ? <span className="lab-help">请先保存修改，再执行。</span> : <span className="lab-help">使用已保存的「{activeExperimentMethod(selected)?.title || selected.method}」执行，结果单独保留。</span>}{onExecute && <button type="button" disabled={busy || dirty || methodDirty || conflict} onClick={() => requestStep(true)}>先编辑执行要求</button>}</div>}
@@ -1607,19 +1645,7 @@ export default function ExperimentWorkbench({ project, graph: incoming, codingRu
           {(selected.kind === 'asset' || selected.kind === 'artifact') && (
             <label>Asset Bible 共享锚点<select value={selected.assetRole || ''} disabled={busy} onChange={event => void mutate({ op: 'pin-asset', id: selected.id, assetRole: (event.target.value || null) as AssetRole | null })}><option value="">未固定为共享锚点</option>{assetRoles.map(role => <option key={role} value={role}>{assetRoleLabels[role]}</option>)}</select></label>
           )}
-          {selected.qualityCheck && (
-            <section className={`lab-qc-card is-${selected.qualityCheck.status}`} aria-label="VLM 质检报告">
-              <div className="lab-qc-card-head">
-                <strong>{selected.qualityCheck.status === 'pass' ? <ShieldCheck size={14} /> : selected.qualityCheck.status === 'warn' ? <AlertTriangle size={14} /> : <XCircle size={14} />}VLM 质检 · {Math.round(selected.qualityCheck.score)} 分</strong>
-                <span>{selected.qualityCheck.status === 'pass' ? '通过' : selected.qualityCheck.status === 'warn' ? '建议微调' : '建议重跑'}</span>
-              </div>
-              <p>{selected.qualityCheck.summary}</p>
-              {!!selected.qualityCheck.issues.length && <ul>{selected.qualityCheck.issues.map((issue, idx) => <li key={idx}>{issue}</li>)}</ul>}
-              {selected.qualityCheck.suggestion && <small>修复建议：{selected.qualityCheck.suggestion}</small>}
-              {selected.qualityCheck.status !== 'pass' && <button type="button" className="lab-primary" disabled={busy} onClick={() => repairFromQualityCheck(selected)}><Sparkles size={13} />{selected.mediaType === 'video' ? '按质检建议单镜重跑' : '按质检建议定向重绘'}</button>}
-            </section>
-          )}
-          {selected.kind === 'artifact' && selected.status === 'completed' && <div className="lab-step-actions"><button type="button" disabled={busy} onClick={() => proposeFromNode(selected.id)}><Sparkles size={14} />基于此产物发起新路线提案</button>{(selected.mediaType === 'video' || selected.mediaType === 'image') && <button type="button" disabled={busy} onClick={() => requestQualityCheck(selected)}><ShieldCheck size={14} />{selected.mediaType === 'video' ? (selected.qualityCheck ? '重新 VLM 抽帧质检' : '发起 VLM 抽帧质检') : (selected.qualityCheck ? '重新 VLM 画面质检' : '发起 VLM 画面质检')}</button>}{!!graph.proposals?.length && <button type="button" disabled={busy} onClick={() => void backtrackProposalForNode(selected.id)}><Workflow size={14} />回溯路线提案</button>}</div>}
+          {selected.kind === 'artifact' && selected.status === 'completed' && <div className="lab-step-actions"><button type="button" disabled={busy} onClick={() => proposeFromNode(selected.id)}><Sparkles size={14} />基于此产物发起新路线提案</button>{(selected.mediaType === 'video' || selected.mediaType === 'image' && !selected.qualityCheck) && <button type="button" disabled={busy || checkingImages.has(selected.id)} onClick={() => void requestQualityCheck(selected)}><ShieldCheck size={14} />{selected.mediaType === 'video' ? (selected.qualityCheck ? '重新 VLM 抽帧质检' : '发起 VLM 抽帧质检') : (checkingImages.has(selected.id) ? '质检中…' : '图片质检')}</button>}{!!graph.proposals?.length && <button type="button" disabled={busy} onClick={() => void backtrackProposalForNode(selected.id)}><Workflow size={14} />回溯路线提案</button>}</div>}
           {selected.skill && <section className="lab-skill-details"><h3>方法来源</h3><a href={selected.skill.url} target="_blank" rel="noreferrer">{selected.skill.repository}<ExternalLink size={13} /></a><code>{selected.skill.commit}</code><p>{selected.skill.path}</p><details><summary>查看 SKILL.md 原文</summary><pre>{selected.skill.content}</pre></details><button type="button" disabled={busy} onClick={() => { setSkillURL(selected.skill!.url); setSkillPath(''); setChoices([]); setDrawer('skill'); }}><Github size={14} />更换 Skill</button><small>已读取方法文件。执行所需的工具、依赖和服务由具体步骤核对。</small></section>}
           {selected.url && <section className="lab-result-preview"><h3>真实素材 / 产物</h3>{selected.mediaType === 'video' ? <video src={selected.url} controls preload="metadata" /> : selected.mediaType === 'image' ? <img src={selected.url} alt={selected.title} /> : <a href={selected.url} target="_blank" rel="noreferrer">打开文件<ExternalLink size={13} /></a>}</section>}
           <section className="lab-inputs"><h3>上游输入 <span>{selected.inputs.length}</span></h3>{selected.inputs.length ? selected.inputs.map(id => { const input = graph.nodes.find(n => n.id === id); return input ? <div key={id}><button type="button" onClick={() => setSelectedId(id)}><Link2 size={13} /><span>{input.title}</span></button><button type="button" disabled={busy} aria-label={`断开${input.title}`} onClick={() => void mutate({ op: 'patch', id: selected.id, changes: { inputs: selected.inputs.filter(value => value !== id) } })}><X size={12} /></button></div> : null; }) : <p>这是一个流程起点。拖动画布上的连接圆点可添加依赖。</p>}</section>

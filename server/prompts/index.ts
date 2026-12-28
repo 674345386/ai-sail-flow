@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { AgentAdaptation } from '../../shared/agent-adaptation';
-import { DEFAULT_AGENT_PRESENTATION, type AgentPresentation } from '../../shared/agent-presentation';
+import { DEFAULT_AGENT_PRESENTATION, usesA2ui, type AgentPresentation, type IntelligentUIEngine } from '../../shared/agent-presentation';
 import type { ExperimentPolicy } from '../../shared/experiment-planning';
 import { videoSkillRoutingIndex } from '../video-skills';
 import { coreGuardrailsInstructions, qaCoreInstructions } from './core';
+import { a2uiInstructions, a2uiManual } from './a2ui';
 import { experimentGraphInstructions, experimentPlanningInstructionsFor } from './experiment';
 import { unifiedCreationInstructions } from './modules/creation';
 import { adoptedSkillAssetInstructions, officialEvaluatorInstructions } from './modules/skill-assets';
@@ -15,6 +16,7 @@ import type { AgentInstructionMode } from './router';
 export * from './router';
 
 export interface AgentInstructionsOptions {
+  uiEngine?: IntelligentUIEngine;
   policy?: ExperimentPolicy;
   isCodingTask?: boolean;
   includeReferenceVideo?: boolean;
@@ -57,7 +59,8 @@ export function agentInstructionsFor(
     ? (options.policy.enabled ? `${options.policy.level}:${options.policy.decision}` : 'fast')
     : 'all';
 
-  const openUiTier: OpenUiManualTier = isCodingTask || presentation === 'html' || presentation === 'text'
+  const a2ui = !isCodingTask && usesA2ui(presentation, options?.uiEngine);
+  const openUiTier: OpenUiManualTier = a2ui || isCodingTask || presentation === 'html' || presentation === 'text'
     ? 'none'
     : presentation === 'openui'
       ? 'full'
@@ -76,7 +79,7 @@ export function agentInstructionsFor(
     includeReferenceVideo,
     videoAnalysisOnly,
     includeSkillAssets,
-    openUiTier,
+    a2ui ? 'a2ui' : openUiTier,
     skillHash,
   ].join(':');
 
@@ -84,11 +87,12 @@ export function agentInstructionsFor(
   if (cached) return cached;
 
   const parts: string[] = [];
+  const panel = a2ui ? 'A2UI' : 'OpenUI';
 
   if (effectiveMode === 'qa') {
-    parts.push(qaCoreInstructions);
+    parts.push(qaCoreInstructions(!a2ui));
   } else if (effectiveMode === 'workspace') {
-    parts.push(coreGuardrailsInstructions, unifiedCreationInstructions);
+    parts.push(coreGuardrailsInstructions(!a2ui), unifiedCreationInstructions);
     if (includeReferenceVideo) {
       parts.push(videoAnalysisModuleInstructions);
       if (nativeReference) parts.push(nativeReferenceWorkflowNote);
@@ -99,14 +103,14 @@ export function agentInstructionsFor(
     }
     if (!videoAnalysisOnly) {
       parts.push(
-        experimentGraphInstructions(),
-        experimentPlanningInstructionsFor(options?.policy, includeReferenceVideo),
+        experimentGraphInstructions(panel),
+        experimentPlanningInstructionsFor(options?.policy, includeReferenceVideo, panel),
       );
     }
     if (includeSkillAssets) parts.push(adoptedSkillAssetInstructions);
   } else {
     parts.push(
-      coreGuardrailsInstructions,
+      coreGuardrailsInstructions(!a2ui),
       unifiedCreationInstructions,
       videoAnalysisModuleInstructions,
       videoProductionModuleInstructions,
@@ -114,23 +118,25 @@ export function agentInstructionsFor(
     if (!official) {
       if (skillIndex) parts.push(skillIndex);
       parts.push(
-        experimentGraphInstructions(),
-        experimentPlanningInstructionsFor(options?.policy, true),
+        experimentGraphInstructions(panel),
+        experimentPlanningInstructionsFor(options?.policy, true, panel),
       );
     } else {
-      parts.push(experimentGraphInstructions());
+      parts.push(experimentGraphInstructions(panel));
     }
     parts.push(adoptedSkillAssetInstructions);
     if (official) parts.push(officialEvaluatorInstructions);
     if (nativeReference) parts.push(nativeReferenceWorkflowNote);
   }
 
-  parts.push(...adaptationNotes(adaptation, effectiveMode));
+  parts.push(...adaptationNotes(adaptation, effectiveMode, a2ui));
 
   if (isCodingTask) {
     parts.push(
       'Coding & interactive web deliverable rule: The Intelligent UI (A2UI) presentation toggle applies ONLY to non-coding Q&A/analysis tasks and does NOT govern coding tasks. Always follow the Experiment Proposal + Code Lab (publish_coding_preview) workflow regardless of whether Intelligent UI is enabled or disabled—never suppress Code Lab HTML previews when Intelligent UI is off, and never dump raw html or openui fenced blocks in chat to bypass Code Lab. Provide clear Markdown explanation/comparison in chat and publish actual code previews strictly via publish_coding_preview.',
     );
+  } else if (a2ui) {
+    parts.push(a2uiManual, a2uiInstructions(presentation === 'openui'));
   } else {
     const openUiManual = buildOpenUiManual(presentation, openUiTier);
     if (openUiManual) parts.push(openUiManual);

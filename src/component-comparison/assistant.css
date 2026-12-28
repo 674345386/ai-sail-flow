@@ -1,0 +1,78 @@
+@import "../components/assistant-ui/elements/generative-ui.css";
+
+/* Keep the Elements palette local to a single answer or comparison column. */
+[data-ui-kit="assistant-ui"] {
+  --background: var(--iui-canvas);
+  --foreground: var(--iui-ink);
+  --primary: var(--iui-ink);
+  --primary-foreground: var(--iui-on-ink);
+  --secondary: var(--iui-surface-strong);
+  --secondary-foreground: var(--iui-ink);
+  --card: var(--iui-canvas);
+  --card-foreground: var(--iui-ink);
+  --popover: var(--iui-canvas);
+  --muted: var(--iui-surface);
+  --muted-foreground: var(--iui-muted);
+  --accent: var(--iui-hover);
+  --accent-foreground: var(--iui-ink);
+  --destructive: var(--iui-danger);
+  --border: color-mix(in srgb, var(--foreground) 24%, transparent);
+  --input: color-mix(in srgb, var(--foreground) 18%, transparent);
+  --ring: var(--iui-ring);
+  --chart-1: var(--iui-chart-1);
+  --chart-2: var(--iui-chart-2);
+  --chart-3: var(--iui-chart-3);
+  --chart-4: var(--iui-chart-4);
+  --chart-5: var(--iui-chart-5);
+  --radius: 14px;
+  --aui-control-height: 36px;
+  --aui-button-padding-x: 13px;
+  --aui-field-padding-x: 11px;
+  --aui-control-font-size: 13px;
+  font: var(--iui-body-size)/1.45 var(--iui-font);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+
+  [data-aui="row"] > *, [data-aui="col"], [data-aui="card"] { min-width: 0; }
+  [data-aui="col"][data-aui-align="center"] { text-align: center; }
+  [data-aui="col"][data-aui-align="end"] { text-align: end; }
+  [data-aui="text"][data-aui-size="xs"] { font-size: 11px; }
+  [data-aui="badge"][data-aui-variant="purple"] { color: var(--iui-purple); background: var(--iui-purple-soft); }
+  [data-aui="badge"][data-aui-variant="pink"] { color: var(--iui-pink); background: var(--iui-pink-soft); }
+  [data-aui="listview-item"] { padding-block: 9px; }
+  [data-aui="button"] { max-width: 100%; min-height: var(--aui-control-height); height: auto; white-space: normal; }
+  [data-aui="button"]:disabled { opacity: .45; cursor: default; }
+  [data-aui="button"] svg { flex-shrink: 0; }
+  [data-aui="col"] > [data-aui="button"]:not([data-aui-block]) { align-self: start; }
+  [data-aui="radiogroup"] { gap: 12px; }
+  [data-aui="option-label"] { font-weight: 500; }
+  /* Global button resets outrank Tailwind's utilities in the app shell. */
+  [data-slot="approval-card"] button { font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+  [data-slot="approval-card"] button.text-background { color: var(--background); background: var(--foreground); }
+  [data-slot="approval-card"] button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  [data-aui="card"] > [data-aui="col"] > [data-aui="divider"] { margin: 0; }
+  [data-aui="card"] [data-aui="card"] { padding: 0; }
+  [data-aui="card"] [data-aui="card"] + [data-aui="card"] { border-top: 1px solid var(--iui-border); padding-top: 10px; }
+  [data-aui="chart-frame"] { grid-template-columns: auto minmax(0, 1fr); }
+  .aui-chart [data-aui="chart-frame"] > svg { height: var(--aui-chart-height); min-width: 0; }
+  [data-aui="chart-legend"] { flex-wrap: wrap; }
+  [data-aui="chart-xlabels"] > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-aui="chart"][data-aui-variant="bar"] + [data-aui="chart-xlabels"] > div {
+    flex: 1 1 0;
+    text-align: center;
+  }
+  .iui-input { min-height: var(--aui-control-height); padding: 6px var(--aui-field-padding-x); border-color: var(--input); background-color: var(--background); font-size: var(--aui-control-font-size); }
+  .iui-select { padding-right: 34px; }
+  .iui-input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; box-shadow: none; }
+  .iui-segmented { border-radius: 10px; }
+  .iui-segmented > button { border-radius: 8px; padding: 5px 10px; }
+  .iui-segmented > button.is-selected { background: var(--primary); color: var(--primary-foreground); }
+}
+
+[data-ui-kit="assistant-ui"][data-theme="compact"],
+[data-theme="compact"] [data-ui-kit="assistant-ui"] {
+  --aui-control-height: 30px;
+  --aui-control-font-size: 12px;
+  --aui-card-padding: 12px;
+  --radius: 10px;
+}

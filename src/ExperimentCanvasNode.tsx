@@ -1,3 +1,4 @@
+import { generatedImagePreview } from './agentMediaTimeline';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react';
 import { AlertTriangle, ArrowRight, ArrowUpRight, Bookmark, Check, Code2, Eye, FileText, Film, GitBranch, GitFork as Github, GripVertical, Image, LoaderCircle, Maximize2, Play, Plus, RotateCw, ShieldCheck, Workflow, XCircle } from 'lucide-react';
@@ -149,9 +150,9 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
   }
   const emptyArtifact = n.kind === 'artifact' && !n.url && !n.content;
   const displayStatus = data.presentation.awaitingConfirmation ? 'unconfirmed' : n.status;
-  const isGeneratingPlaceholder = !code && emptyArtifact && n.status === 'running';
+  const isGeneratingPlaceholder = !code && emptyArtifact && (n.preparing || n.status === 'running');
   const isProgrammaticArtifact = !n.mediaType && /native-html|react|three|webgl|canvas|css|html|代码|程序化/i.test(`${data.methodTitle || ''} ${n.title} ${n.description}`);
-  const generatingLabel = n.mediaType === 'video' ? '正在生成视频…' : n.mediaType === 'image' ? '正在生成图片…' : isProgrammaticArtifact ? '正在生成代码…' : '正在生成…';
+  const generatingLabel = n.preparing ? '准备中…' : n.mediaType === 'video' ? '正在生成视频…' : n.mediaType === 'image' ? '正在生成图片…' : isProgrammaticArtifact ? '正在生成代码…' : '正在生成…';
   const visual = hasMedia || emptyArtifact && (n.mediaType === 'image' || n.mediaType === 'video');
   const method = n.kind === 'step' ? activeExperimentMethod(n) : undefined;
   const menu = (element: HTMLElement) => { const rect = element.getBoundingClientRect(); data.onNextMenu(n.id, { x: rect.right + 8, y: rect.top }); };
@@ -220,7 +221,7 @@ export function ExperimentCanvasNode({ data, selected, id }: NodeProps<Experimen
             </button>
           </div>
         </div>
-      ) : n.url && n.mediaType === 'image' ? <img className="lab-node-image" src={n.url} alt={n.title} loading="lazy" draggable={false} onLoad={event => data.onMediaSize(n.id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onDoubleClick={event => { event.stopPropagation(); data.onPreview(n.id); }} />
+      ) : n.url && n.mediaType === 'image' ? <img className="lab-node-image" src={generatedImagePreview(n.url)} alt={n.title} loading="lazy" draggable={false} onLoad={event => data.onMediaSize(n.id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onDoubleClick={event => { event.stopPropagation(); data.onPreview(n.id); }} />
         : n.url && n.mediaType === 'video' ? <video className="lab-node-image nodrag nowheel" src={n.url} poster={`${n.url}.jpg`} controls playsInline preload={data.role === 'input' ? 'none' : 'metadata'} onLoadedMetadata={event => data.onMediaSize(n.id, event.currentTarget.videoWidth, event.currentTarget.videoHeight)} onDoubleClick={event => { event.stopPropagation(); data.onPreview(n.id); }} />
         : isTextCard ? <div className="lab-node-content lab-node-text-card">
           <div className="lab-node-text-kicker"><FileText size={12} strokeWidth={1.7} /><span>{data.role === 'input' ? '文本输入' : n.kind === 'artifact' ? '文本产物' : '文本素材'}</span></div>

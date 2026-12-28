@@ -13,6 +13,7 @@ import { baseComponentGroups, baseComponents } from '../intelligent-ui/library';
 import { creativePreviewComponents } from './creative-components';
 import type { ComparisonStyle } from './preferences';
 import { comparisonSamples, supplementalExamples } from './samples';
+import { assistantPreviewLibrary } from './assistant-preview';
 import { shadcnPreviewLibrary } from './shadcn-kit';
 
 type SurfaceProps = { children: ReactNode; style?: ComparisonStyle };
@@ -100,6 +101,19 @@ export const comparisonCatalogs: readonly ComparisonCatalog[] = [
         data-ui-kit="shadcn"
         data-theme={style === 'original' ? 'light' : style}
       >
+        {children}
+      </div>
+    ),
+  },
+  {
+    id: 'assistant-ui',
+    label: 'assistant-ui Elements',
+    packageLabel: 'assistant-ui Elements · Generative UI',
+    library: assistantPreviewLibrary,
+    examples: intelligentExamples,
+    groups: intelligentGroups,
+    Surface: ({ children, style = 'original' }) => (
+      <div className="lab-compare-intelligent intelligent-ui-surface" data-ui-kit="assistant-ui" data-theme={style === 'original' ? 'light' : style}>
         {children}
       </div>
     ),

@@ -165,7 +165,19 @@ Agent 调用示例：
 
 Agent 通过 `show_canvas_component` MCP 工具在执行中发布运镜、调色或分镜选择组件及预设参数。工具调用写入当前创意的 Agent 状态，现有 SSE `/api/projects/:id/agent/events` 立即推送到右侧画布。用户调整参数走 `PATCH /api/projects/:id/agent/canvas-components/:componentId`，关闭走 `DELETE`；`get_creative` 会返回最新参数。点击“把参数填入聊天框”可审阅后交给 Agent，不会自动提交视频生成。
 
-### Open Intelligent UI
+### Intelligent UI 方案
+
+[组件实验室](/component-library.html) 默认并排预览 **Open Intelligent UI**、**shadcn/ui**、**Google A2UI** 和 **assistant-ui Elements**。管理员可在预览上点「设为全站默认」，也可以在 [动态配置开关](/admin/flags) 中切换同一份设置。普通用户只能预览。预览主题和示例中的交互不会修改全站设置。
+
+服务端在 `intelligent-ui.json` 保存方案，每轮回答记录所用方案。Open Intelligent UI（初始默认）、shadcn/ui 和 assistant-ui Elements 使用相同的 OpenUI 程序，各自负责渲染。Google A2UI 使用自己的消息格式和渲染器。切换从下一轮开始，进行中的回答和历史面板沿用原方案。仅文本、HTML、Code Lab 和视频画布控制器保持原有行为。旧浏览器偏好不再参与渲染，可在「组件资料」中导出。
+
+[A2UI](https://github.com/a2ui-project/a2ui/tree/main/typescript/renderers/react) 使用官方 `@a2ui/web_core` 和 `@a2ui/react`，支持 1.0 基础组件目录。模型在 `a2ui` 代码块内按行输出 JSON 消息，完整的 JSON 数组也可解析。`show_intelligent_ui` 接受不带围栏的完整消息。按钮通过 `action.event` 把显式选择的字段发回当前对话，不直接执行工具。只加载内置目录，禁用整份数据模型回传、远程函数和 `openUrl`。运行 `npm run check:a2ui` 检查配置权限、协议解析、历史和表单事件。
+
+[assistant-ui Elements](https://www.assistant-ui.com/elements) 使用官方 Generative UI 的 React 组件和样式。卡片、表格和常规柱状图、折线图、面积图使用 Elements 渲染。输入框和滑块沿用工作台的状态绑定，地图、视频、公式及复杂图表等由已有组件补齐。生成确认、分镜选择和进度卡在组件对照中使用本地演示数据，不会提交生成任务。[官方组件来源和许可](src/components/assistant-ui/UPSTREAM.md)
+
+[组件对照](/component-library.html?preview=atomic) 可筛选「四套都有」的示例。整页预览也可单独查看 [Open Intelligent UI](/component-library.html?preview=openui)、[shadcn/ui](/component-library.html?preview=shadcn)、[Google A2UI](/component-library.html?preview=a2ui) 或 [assistant-ui Elements](/component-library.html?preview=assistant-ui)。示例使用内置数据和本地交互，缺少对应组件时会提示。「源码」展示 OpenUI 程序和初始 A2UI 消息。运行 `npm run check:component-comparison` 和 `npm run check:agent-adaptation` 检查预览、渲染和跨轮切换。
+
+#### Open Intelligent UI
 
 Agent 工具栏的「主题」支持官方浅色、中性深色、暖白阅读、紧凑工作台与跟随系统，可整体切换，也可分别设置左侧聊天栏和右侧结果区；项目侧边栏和顶部导航跟随左侧聊天栏，共用工作区级别的主题状态。暖白阅读使用米白与暖灰色并放宽行距；紧凑工作台缩小字体、间距、卡片内边距和圆角。默认均为官方浅色，并开启「应用 Background 背景」：复用工作区原有动态底图，Background 面板调整会直接透过 Agent 的面板底色显示，卡片、菜单和输入框保留实色表面；关闭此选项可恢复纯色主题。主题和背景开关按浏览器保存并跨标签页同步。模式、默认值及存储键统一在 `src/intelligent-ui/theme.ts`，颜色、字体、圆角和间距统一在 `src/intelligent-ui/components/theme.css`；组件读取主题变量，不再各自判断深色祖先。切换只更新呈现，不重新调用模型或重置卡片交互。
 

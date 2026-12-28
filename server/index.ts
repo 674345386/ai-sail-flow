@@ -20,9 +20,11 @@ import { setShotMediaCacheHeaders } from './media-cache';
 import { GET as getIntelligentWiki } from './intelligent-ui/wiki';
 import { GET as getIntelligentImages } from './intelligent-ui/image-search';
 import { GET as getIntelligentStreetRoute } from './intelligent-ui/street-route';
-import { IMAGE_RATIO_PATTERN, IMAGE_SIZE_PATTERN, IMAGE_RATIO_SIZES, IMAGE_SIZE_LIMITS, IMAGE_QUALITIES, imageRequestSize } from '../shared/image-generation-options';
+import { IMAGE_RATIO_SIZES, IMAGE_SIZE_LIMITS } from '../shared/image-generation-options';
 import { isAgentAdaptation } from '../shared/agent-adaptation';
 import { isAgentPresentation } from '../shared/agent-presentation';
+import type { ActionMessage as A2uiActionMessage } from '@a2ui/web_core/v1_0';
+import { isA2uiAction } from '../shared/a2ui-processor';
 import { MINIMAX_RESOLUTIONS, minimaxVideoRecoverable, videoFailureMessage, VIDEO_GENERATION_FAILED } from '../shared/minimax-video';
 import { applyExperimentOperation, emptyExperiment, experimentAgentContext, experimentOperation, ExperimentError } from '../shared/experiment';
 import { agentTurnActionSchema, assertExperimentRouteExecution, ExperimentPlanningError, normalizeExperimentPolicy, normalizeProposeRoutesInput } from '../shared/experiment-planning';
@@ -53,7 +55,8 @@ const { workspaceUploadDir, workspaceUploadPath, workspaceAccountId, withWorkspa
 const { workspaceUploader } = await import('./workspace-upload');
 const { generateLlm, llmStatus } = await import('./llm');
 const { GptError } = await import('./gpt');
-const { imageGenerationStatus, configureImageGeneration, generateImage, IMAGE_MODELS } = await import('./image-generation');
+const { imageGenerationStatus, configureImageGeneration, IMAGE_MODELS } = await import('./image-generation');
+const { prepareAgentImage, submitAgentImage, assertImageStepAvailable } = await import('./agent-image');
 const { generationConcurrencyConfig, configureGenerationConcurrency } = await import('./generation-concurrency');
 const { generationTasks, generationTaskList } = await import('./generation-tasks');
 const { configureOmniKey, omniConfigured } = await import('./omni');
@@ -61,7 +64,7 @@ const { minimaxVideoStatus, startMinimaxVideo, recoverMinimaxVideo, getMinimaxVi
 const { MinimaxError, configureMinimax } = await import('./minimax-h3');
 const { launchTask, TaskError } = await import('./tasks');
 const { ffmpegSkillAvailable, ffmpegSkillSource, renderFFmpegSkill } = await import('./ffmpeg-skill');
-const { composeSelectedVideo, productionImages, productionSceneImage, productionScopeImages, saveVideoProductionPlan, startProductionVideo } = await import('./video-production');
+const { composeSelectedVideo, productionImages, productionScopeImages, saveVideoProductionPlan, startProductionVideo } = await import('./video-production');
 const { buildProductionStoryboard } = await import('./storyboard-grid');
 const { agentProvider, creativeAgentEnabled: agentEnabled } = await import('./agent-provider');
 const { agentCapabilities, activeReferenceVideoWorkflow, getAgentState, isEmptySession, getAgentActivity, getAgentImageReferences, subscribeAgent, subscribeAgentActivity, startAgentTurn, steerAgentTurn, queueAgentMessage, removeQueuedAgentMessage, editQueuedAgentMessage, steerQueuedAgentMessage, resumeAgentQueue, AgentInputError, AgentTurnConflictError, interruptAgentTurn, setAgentModel, setAgentAdaptation, setAgentPresentation, listAgentModels, noteAgentVideoChanged, showAgentCanvasComponent, showAgentIntelligentUI, getAgentOrcaOverview, publishAgentCodingPreview, reportAgentCodingRuntimeErrors, rerunAgentCodingJudge, adoptAgentCodingRun, launchAgentOrcaBakeoff, proposeAgentOrcaRoutes, launchAgentOrcaPipeline, reviewAgentCodingRunWithLlm, updateAgentCanvasComponent, closeAgentCanvasComponent, setAgentExperiment, mutateAgentExperiment, prewarmAgentClient } = await import('./creative-agent');
@@ -71,6 +74,7 @@ const { registerSkillInternalRoutes, registerSkillExperimentRoutes, registerSkil
 const { officialJobFor, getSkillAsset, visibleSkillMedia } = await import('./skill-assets');
 const { discoverExperimentMethods, readExperimentMethod, methodSearchInput, methodReadInput } = await import('./experiment-methods');
 const { renderAnimaticPreview, animaticInputSchema } = await import('./animatic');
+const { imageQualityInput, checkImageQuality, assertImageReviewRequested } = await import('./image-quality');
 const { extractArtifactQualityFrames, inspectQualityInputSchema } = await import('./video-qc');
 const { fetchWebPage } = await import('./web-fetch');
 const { getCapabilityRegistry } = await import('./capability-registry');
@@ -296,7 +300,7 @@ function registerExperimentRoutes(prefix: string) {
   app.post(`${prefix}/experiment/methods/read`, async (req, res, next) => {
     try { record(req); res.json(await readExperimentMethod(methodReadInput.parse(req.body))); } catch (error) { next(error); }
   });
-  app.get(`${prefix}/experiment`, (req, res) => { const p = record(req), graph = getAgentState(p.id).experiment || emptyExperiment(); res.json({ graph, sources: experimentSources(p, graph.files) }); });
+  app.get(`${prefix}/experiment`, (req, res) => { const p = record(req), graph = getAgentState(p.id).experiment || emptyExperiment(); res.json({ graph, sources: experimentSources(p, graph.files, getAgentImageReferences(p.id)) }); });
   app.get(`${prefix}/experiment/nodes/:nodeId`, (req, res) => {
     const p = record(req), graph = getAgentState(p.id).experiment, node = graph?.nodes.find(n => n.id === req.params.nodeId);
     if (!node) throw new HttpError(404, '找不到这个实验台节点。');
@@ -308,6 +312,7 @@ function registerExperimentRoutes(prefix: string) {
     if (expectedRevision !== undefined && expectedRevision !== graph.revision) throw new HttpError(409, '实验台已被 Agent 或其他窗口更新，请重新查看后再保存。');
     let operation = experimentOperation.parse(normalizeProposeRoutesInput(input));
     const internal = prefix.startsWith('/api/agent-internal/');
+    if (internal && operation.op === 'quality-check' && !officialJobFor(p.id)) assertImageReviewRequested(p, getAgentState(p.id), operation);
     if (internal && operation.op === 'policy') throw new HttpError(403, '实验设置由用户在空间中调整。');
     if (internal && operation.op === 'select-routes') {
       const { proposalId } = operation;
@@ -338,13 +343,14 @@ function registerExperimentRoutes(prefix: string) {
     }
     if (operation.op === 'propose-routes' || operation.op === 'select-routes') {
       let updated = applyExperimentOperation(graph, operation, randomUUID);
-      const sources = [...experimentSources(p, updated.files), ...getAgentImageReferences(p.id).map(image => ({ id: image.id, title: image.name, url: image.url, mediaType: 'image' as const, status: 'completed' as const }))];
+      const references = getAgentImageReferences(p.id);
+      const sources = experimentSources(p, updated.files, references);
       updated = { ...updated, nodes: updated.nodes.map(node => {
         if (!node.sourceId || graph.nodes.some(old => old.id === node.id)) return node;
         const source = sources.find(item => item.id === node.sourceId);
         return source ? { ...node, title: source.title.slice(0, 120), url: source.url, mediaType: source.mediaType, status: source.status } : node;
       }) };
-      return res.json(setAgentExperiment(p.id, syncExperimentSources(updated, p)!));
+      return res.json(setAgentExperiment(p.id, syncExperimentSources(updated, p, references)!));
     }
     if (internal && (operation.op === 'start-run' || operation.op === 'method' || operation.op === 'branch-method') && !officialJobFor(p.id)) {
       const targetStep = graph.nodes.find(node => node.id === operation.stepId && node.kind === 'step');
@@ -368,19 +374,19 @@ function registerExperimentRoutes(prefix: string) {
   });
   app.post(`${prefix}/experiment/bind`, (req, res) => {
     const p = writable(req);
-    res.json(setAgentExperiment(p.id, bindExperimentSource(getAgentState(p.id).experiment, p, bindExperimentInput.parse(req.body))));
+    res.json(setAgentExperiment(p.id, bindExperimentSource(getAgentState(p.id).experiment, p, bindExperimentInput.parse(req.body), getAgentImageReferences(p.id))));
   });
   app.post(`${prefix}/experiment/file`, async (req, res, next) => {
     try {
       const p = writable(req), graph = getAgentState(p.id).experiment;
       if (prefix.startsWith('/api/agent-internal/') && activeReferenceVideoWorkflow(p.id)) throw new HttpError(409, '本轮参考视频分析与方案使用原生创作工具。');
-      const result = await publishExperimentFile(graph, p, publishExperimentFileInput.parse(req.body));
+      const result = await publishExperimentFile(graph, p, publishExperimentFileInput.parse(req.body), getAgentImageReferences(p.id));
       // Publication must not overwrite a graph edited during media inspection.
       if (getAgentState(p.id).experiment !== graph) {
         const latest = getAgentState(p.id).experiment || emptyExperiment();
         const updated = result.file.purpose === 'context'
           ? { ...latest, files: [...(latest.files || []), result.file], revision: latest.revision + 1, updatedAt: new Date().toISOString() }
-          : bindExperimentSource({ ...latest, files: [...(latest.files || []), result.file] }, p, { stepId: req.body.stepId, sourceId: result.file.id, runId: req.body.runId, title: req.body.title });
+          : bindExperimentSource({ ...latest, files: [...(latest.files || []), result.file] }, p, { stepId: req.body.stepId, sourceId: result.file.id, runId: req.body.runId, title: req.body.title }, getAgentImageReferences(p.id));
         setAgentExperiment(p.id, updated);
       } else setAgentExperiment(p.id, result.graph);
       res.json({ file: result.file, graph: getAgentState(p.id).experiment });
@@ -389,7 +395,7 @@ function registerExperimentRoutes(prefix: string) {
   app.post(`${prefix}/experiment/animatic`, async (req, res, next) => {
     try {
       const p = writable(req);
-      const result = await renderAnimaticPreview(getAgentState(p.id).experiment, p, animaticInputSchema.parse(req.body));
+      const result = await renderAnimaticPreview(getAgentState(p.id).experiment, p, animaticInputSchema.parse(req.body), getAgentImageReferences(p.id));
       setAgentExperiment(p.id, result.graph);
       res.status(201).json({ file: result.file, duration: result.duration, frameCount: result.frameCount, graph: getAgentState(p.id).experiment });
     } catch (error) { next(error); }
@@ -397,7 +403,9 @@ function registerExperimentRoutes(prefix: string) {
   app.post(`${prefix}/experiment/qc-frames`, async (req, res, next) => {
     try {
       const p = record(req);
-      res.json(await extractArtifactQualityFrames(getAgentState(p.id).experiment, p, inspectQualityInputSchema.parse(req.body)));
+      const state = getAgentState(p.id), input = inspectQualityInputSchema.parse(req.body);
+      if (prefix.startsWith('/api/agent-internal/') && !officialJobFor(p.id)) assertImageReviewRequested(p, state, input);
+      res.json(await extractArtifactQualityFrames(state.experiment, p, input, getAgentImageReferences(p.id)));
     } catch (error) { next(error); }
   });
 }
@@ -462,6 +470,7 @@ function checkGenerationExperiment(req: Request, p: Project, tool: string) {
   if (internal && tool === 'generate_image' && !officialJobFor(p.id) && hasCompletedImageRunInCurrentTurn(p.id, graph, step.id)) {
     throw new HttpError(409, '本轮已在该步骤生成并完成图片，请直接交付已有结果；不要自动二次重跑或精修，需等用户明确要求后再重新生成。');
   }
+  if (tool === 'generate_image') assertImageStepAvailable(graph!, step.id);
   const activeRun = graph?.runs?.find(run => run.stepId === step.id && run.status === 'running');
   if (req.get('X-SOP-Experiment-Run') && activeRun?.id !== req.get('X-SOP-Experiment-Run')) throw new HttpError(409, '执行记录已改变，尚未提交生成任务。');
   if (activeRun && (activeRun.id !== req.get('X-SOP-Experiment-Run') || activeRun.artifactIds.length)) throw new HttpError(409, '此步骤已有任务在运行，请查询或恢复原任务。');
@@ -469,11 +478,10 @@ function checkGenerationExperiment(req: Request, p: Project, tool: string) {
 function trackGenerationExperiment(req: Request, p: Project, sourceId: string) {
   if (!req.body?.stepId || !sourceId) return;
   const current = getProject(p.id)!;
-  setAgentExperiment(p.id, bindExperimentSource(getAgentState(p.id).experiment, current, { stepId: req.body.stepId, sourceId, runId: req.get('X-SOP-Experiment-Run') }));
+  setAgentExperiment(p.id, bindExperimentSource(getAgentState(p.id).experiment, current, { stepId: req.body.stepId, sourceId, runId: req.get('X-SOP-Experiment-Run') }, getAgentImageReferences(p.id)));
 }
-function trackFastImageExperiment(p: Project, image: { id: string; prompt: string; model: string; referenceIds: string[] }) {
-  const current = getProject(p.id)!;
-  const graph = getAgentState(p.id).experiment || emptyExperiment();
+function fastImageExperiment(current: Project, image: { id: string; prompt: string; model: string; referenceIds: string[] }) {
+  const graph = getAgentState(current.id).experiment || emptyExperiment();
   const stepId = randomUUID();
   const methodId = randomUUID();
   const title = `图片生成 · ${image.prompt.replace(/\s+/g, ' ').trim().slice(0, 28)}`.slice(0, 120);
@@ -500,54 +508,22 @@ function trackFastImageExperiment(p: Project, image: { id: string; prompt: strin
   }, randomUUID);
   const withRun = applyExperimentOperation(withStep, { op: 'start-run', stepId, prompt: image.prompt, referenceIds: image.referenceIds, model: image.model, parameters: { tool: 'generate_image' } }, randomUUID);
   const runId = withRun.runs?.at(-1)?.id;
-  setAgentExperiment(p.id, bindExperimentSource(withRun, current, { stepId, sourceId: image.id, runId }));
+  return bindExperimentSource(withRun, current, { stepId, sourceId: image.id, runId }, getAgentImageReferences(current.id));
 }
 function startAgentImage(req: Request, res: Response) {
   const p = record(req);
   if (!req.path.includes('/production/') || req.body?.stepId) checkGenerationExperiment(req, p, 'generate_image');
-  if (p.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-  if (!imageGenerationStatus().configured) throw new HttpError(503, '请先连接图片生成服务。');
-  const maxProjectImages = generationConcurrencyConfig().projectImageConcurrency;
-  if ((p.agentImages?.filter(image => image.status === 'running').length || 0) >= maxProjectImages) throw new HttpError(409, `当前创意已有 ${maxProjectImages} 张图片正在并行生成，请等待部分完成后继续。`);
-  if ((p.agentImages?.length || 0) >= 50) throw new HttpError(409, '当前创意已达到 50 张图片上限。');
-  const sceneIndex = z.number().int().min(1).max(120).optional().parse(req.body?.sceneIndex);
-  const { prompt, aspectRatio, size: requestedSize, quality, referenceIds } = z.object({
-    prompt: z.string().min(1).max(12000).refine(value => !!value.trim(), '请填写生成提示词。'),
-    aspectRatio: z.string().regex(IMAGE_RATIO_PATTERN).optional(),
-    size: z.string().regex(IMAGE_SIZE_PATTERN).optional(),
-    quality: z.enum(IMAGE_QUALITIES).default('auto'),
-    referenceIds: z.array(z.string()).max(4).default([]),
-  }).parse(sceneIndex === undefined ? req.body : { ...req.body, ...productionSceneImage(p, sceneIndex) });
-  let size: string | undefined;
-  try { size = imageRequestSize(aspectRatio, requestedSize); }
-  catch (error) { throw new HttpError(400, error instanceof Error ? error.message : '图片尺寸参数无效。'); }
-  if (new Set(referenceIds).size !== referenceIds.length) throw new HttpError(400, '参考图不能重复。');
-  const sources = productionImages(p, getAgentImageReferences(p.id));
-  const references = referenceIds.map(id => {
-    const asset = sources.find(item => item.id === id);
-    const filename = asset?.filename;
-    const mime = asset?.mime || (/\.jpe?g$/i.test(filename || '') ? 'image/jpeg' : /\.webp$/i.test(filename || '') ? 'image/webp' : 'image/png');
-    if (!filename || !['image/png', 'image/jpeg', 'image/webp'].includes(mime) || !fs.existsSync(workspaceUploadPath(filename))) throw new HttpError(400, `参考图 ${id} 不在当前创意中。`);
-    return { data: fs.readFileSync(workspaceUploadPath(filename)), mime: mime as 'image/png' | 'image/jpeg' | 'image/webp', filename };
+  const references = getAgentImageReferences(p.id);
+  const prepared = prepareAgentImage(p, req.body, references);
+  const { image, updated, done } = submitAgentImage(p, prepared, (next, pending) => {
+    const graph = getAgentState(p.id).experiment;
+    const bound = req.body?.stepId
+      ? bindExperimentSource(graph, next, { stepId: req.body.stepId, sourceId: pending.id, runId: req.get('X-SOP-Experiment-Run') }, references)
+      : req.path.startsWith('/api/agent-internal/') && !normalizeExperimentPolicy(graph?.policy).enabled
+        ? fastImageExperiment(next, pending) : undefined;
+    return bound && (() => setAgentExperiment(p.id, bound));
   });
-  const image = { id: randomUUID(), prompt, model: imageGenerationStatus().model, aspectRatio, size, quality, referenceIds, status: 'running' as const, createdAt: new Date().toISOString(),
-    ...(sceneIndex ? { productionSceneIndex: sceneIndex, productionPlanUpdatedAt: p.videoProductionPlan?.updatedAt } : {}) };
-  const updated = saveProject({ ...p, agentImages: [...(p.agentImages || []), image] });
-  if (req.body?.stepId) trackGenerationExperiment(req, p, image.id);
-  else if (req.path.startsWith('/api/agent-internal/') && !normalizeExperimentPolicy(getAgentState(p.id).experiment?.policy).enabled) {
-    trackFastImageExperiment(p, image);
-  }
-  void (async () => {
-    try {
-      const result = await generateImage({ idempotencyKey: image.id, prompt, model: image.model, aspectRatio, size, quality, prefix: 'agent-image', references, projectId: p.id, label: 'Agent 图片' });
-      const current = getProject(p.id);
-      if (current) saveProject({ ...current, agentImages: (current.agentImages || []).map(item => item.id === image.id ? { ...item, status: 'completed', filename: result.filename, url: result.url, model: result.model, width: result.width, height: result.height, warning: result.warning } : item) });
-      // Agent outputs remain task-local; only explicit user uploads enter the library.
-    } catch (error) {
-      const current = getProject(p.id);
-      if (current) saveProject({ ...current, agentImages: (current.agentImages || []).map(item => item.id === image.id ? { ...item, status: 'failed', error: error instanceof Error ? error.message : '图片生成失败' } : item) });
-    }
-  })();
+  void done.then(() => getAgentState(p.id)).catch(() => console.warn('图片状态同步失败', image.id));
   res.status(202).json({ imageId: image.id, status: image.status, project: updated });
 }
 app.post('/api/agent-internal/:id/images', startAgentImage);
@@ -749,7 +725,7 @@ app.post('/api/agent-internal/:id/production/ffmpeg', async (req, res) => {
     ffmpegSkillSource(current, graph?.files || [], input.videoId, 'video');
     if ('audioId' in input) ffmpegSkillSource(current, graph?.files || [], input.audioId, 'audio');
     const updated = { ...current, composedVideos: [...current.composedVideos || [], result] };
-    const next = bindExperimentSource(graph, updated, { stepId: input.stepId, sourceId: result.id, runId: req.get('X-SOP-Experiment-Run') });
+    const next = bindExperimentSource(graph, updated, { stepId: input.stepId, sourceId: result.id, runId: req.get('X-SOP-Experiment-Run') }, getAgentImageReferences(current.id));
     saveProject(updated);
     saved = true;
     setAgentExperiment(current.id, next);
@@ -914,6 +890,16 @@ app.get('/api/projects/:id/agent/videos/:videoId/details', async (req, res, next
   catch (failure) { next(failure); }
 });
 registerExperimentRoutes('/api/projects/:id/agent');
+app.post('/api/projects/:id/agent/experiment/image-quality', async (req, res, next) => {
+  try {
+    const project = record(req);
+    if (project.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
+    const input = imageQualityInput.parse(req.body);
+    const check = await checkImageQuality(project, getAgentState(project.id), input, () => getAgentState(project.id).experiment);
+    if (record(req).archivedAt) throw new HttpError(409, '创意已归档，未写入质检结果。');
+    res.json(mutateAgentExperiment(project.id, { op: 'quality-check', nodeId: input.nodeId, check }));
+  } catch (error) { next(error); }
+});
 app.get('/api/agent/models', async (_req, res) => {
   if (!agentEnabled) return res.status(503).json({ error: '创作 Agent 当前仅开放内部体验。' });
   res.json(await listAgentModels());
@@ -1102,13 +1088,21 @@ app.post('/api/projects/:id/agent/turns', async (req, res, next) => {
   try {
     const project = record(req);
     if (project.archivedAt) throw new HttpError(409, '请先恢复已归档创意。');
-    const { prompt, action, imageIds, videoIds, audioIds, attachmentOrder, referencePlanVideoId } = z.object({
+    const { prompt, action, a2ui, imageIds, videoIds, audioIds, attachmentOrder, referencePlanVideoId } = z.object({
       prompt: z.string().max(6000).optional(),
       action: agentTurnActionSchema.optional(),
+      a2ui: z.custom<A2uiActionMessage>(isA2uiAction, '交互表单无效或内容过长。').optional(),
       imageIds: z.array(z.string().min(1)).max(3).optional(), videoIds: z.array(z.string().min(1)).max(1).optional(),
       audioIds: z.array(z.string().min(1)).max(1).optional(), attachmentOrder: z.array(z.string().min(1)).max(5).optional(),
       referencePlanVideoId: z.string().min(1).max(100).optional(),
-    }).refine(value => !!value.action || !!(value.prompt && value.prompt.trim()), '请输入消息或选择操作。').parse(req.body);
+    }).refine(value => !!value.a2ui || !!value.action || !!value.prompt?.trim(), '请输入消息或选择操作。').parse(req.body);
+    if (a2ui) {
+      if (prompt || action || referencePlanVideoId || imageIds?.length || videoIds?.length || audioIds?.length || attachmentOrder?.length) {
+        throw new HttpError(400, '请单独提交交互表单。');
+      }
+      await startAgentTurn(project.id, a2ui, [], [], [], [], state => res.status(202).json(publicAgentState(state)));
+      return;
+    }
     if (referencePlanVideoId && !project.assets.some(asset => asset.kind === 'video' && asset.id === referencePlanVideoId && asset.duration)) {
       throw new HttpError(409, '参考视频已变更或缺少时长，请核对后重试。');
     }
@@ -1579,7 +1573,12 @@ app.get('/media/library/:id/:variant', async (req, res, next) => {
     res.sendStatus(404);
   } catch (error) { next(error); }
 });
-app.get('/media/:filename', (req, res, next) => {
+app.get('/media/:filename', async (req, res, next) => {
+  // Generated files have immutable random names. A missing FFmpeg preview falls through to the original.
+  if (req.query.preview === '1' && /^agent-image-[a-f0-9-]{36}\.png$/.test(req.params.filename)) {
+    const preview = await ensureMediaThumbnail(req.params.filename, undefined, 1024);
+    if (preview) return res.set('Cache-Control', 'private, max-age=86400').type('jpg').sendFile(preview, { cacheControl: false });
+  }
   if (!publicAuthEnabled) return next();
   const file = visibleSkillMedia(req.params.filename, workspaceAccountId()!);
   if (!file) return next();

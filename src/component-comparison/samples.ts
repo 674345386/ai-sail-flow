@@ -213,11 +213,12 @@ export function comparisonSamples(origin: string): ComparisonSample[] {
       },
     },
   ];
-  return entries.map(entry => (
-    entry.variants.intelligent && !entry.variants.shadcn
-      ? { ...entry, variants: { ...entry.variants, shadcn: entry.variants.intelligent } }
-      : entry
-  ));
+  for (const { variants } of entries) {
+    if (!variants.intelligent) continue;
+    variants.shadcn ??= variants.intelligent;
+    variants['assistant-ui'] ??= variants.intelligent;
+  }
+  return entries;
 }
 
 export function supplementalExamples(origin: string): Record<string, string[]> {
@@ -227,6 +228,7 @@ export function supplementalExamples(origin: string): Record<string, string[]> {
   return {
     intelligent,
     shadcn: intelligent,
+    'assistant-ui': intelligent,
     native: [
       'root = Stack([TextCallout("info", "制作说明", "保留现场环境声。")])',
       'root = Stack([RadarChart(["节奏", "画面", "声音"], [Series("样片", [8, 9, 7])])])',

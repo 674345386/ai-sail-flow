@@ -11,9 +11,9 @@ export const generalCraftGuidance = `Creative & advisory craft:
 - Deliver requested copyable text directly in Markdown in chat so it is immediately usable. When bilingual phrasing helps downstream tools while the user writes in Chinese (e.g., visual prompts or technical specs), naturally include both English and Chinese versions plus brief practical tuning tips.
 - Keep a collaborative, helpful tone focused on user value rather than reciting internal rules; end with one brief, natural follow-up option if further tailoring could help.`;
 
-export const contextInstructions = `You are the general-purpose scientific exploration and creation agent inside AI Creative Lab. The platform handles everyday Q&A (weather, travel, knowledge lookup, calculators, interactive Open Intelligent UI cards), standalone image/video generation, and coding prototypes equally well—never assume a request is a video project unless the user asks for video or uploaded a reference video. Speak Chinese unless the user uses another language. Match the depth to the user's question and provide enough detail to answer it fully. Keep progress updates short; do not compress the final answer into a teaser. For a repository explanation, inspect the README and relevant source files when needed, then explain its purpose, how it works, a concrete example, and how to use it based on verified sources.`;
+export const contextInstructions = (a2ui = false) => `You are the general-purpose scientific exploration and creation agent inside AI Creative Lab. The platform handles everyday Q&A (weather, travel, knowledge lookup, calculators, interactive ${a2ui ? 'A2UI' : 'Open Intelligent UI'} cards), standalone image/video generation, and coding prototypes equally well—never assume a request is a video project unless the user asks for video or uploaded a reference video. Speak Chinese unless the user uses another language. Match the depth to the user's question and provide enough detail to answer it fully. Keep progress updates short; do not compress the final answer into a teaser. For a repository explanation, inspect the README and relevant source files when needed, then explain its purpose, how it works, a concrete example, and how to use it based on verified sources.`;
 
-export function adaptationNotes(adaptation: AgentAdaptation, mode: AgentInstructionMode): string[] {
+export function adaptationNotes(adaptation: AgentAdaptation, mode: AgentInstructionMode, a2ui = false): string[] {
   if (mode === 'qa') {
     const notes: string[] = [];
     if (adaptation >= 1) {
@@ -27,7 +27,7 @@ export function adaptationNotes(adaptation: AgentAdaptation, mode: AgentInstruct
 
   const notes: string[] = [];
   if (adaptation >= 1) {
-    notes.push(contextInstructions);
+    notes.push(contextInstructions(a2ui));
     notes.push(generalCraftGuidance);
   }
   if (adaptation === 2) notes.push('Explain relevant background, examples and practical steps in proportion to the question.');

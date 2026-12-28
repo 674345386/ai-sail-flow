@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
+  Columns3,
+  LayoutDashboard,
   LoaderCircle,
   Lock,
   RefreshCw,
@@ -9,7 +11,8 @@ import {
   SlidersHorizontal,
   Unlock,
 } from 'lucide-react';
-import { getCachedAuthSession } from './api';
+import { adminHeaders, readStoredAdminToken, saveStoredAdminToken, useUIScheme } from './useUIScheme';
+import { INTELLIGENT_UI_SCHEMES, type IntelligentUIConfig, type IntelligentUIEngine } from '../shared/agent-presentation';
 import InviteAdminPanel from './InviteAdminPanel';
 import './runtime-flags-page.css';
 
@@ -27,25 +30,7 @@ interface InviteGateConfigState {
 
 interface AdminConfigResponse {
   inviteGate: InviteGateConfigState;
-}
-
-const ADMIN_TOKEN_STORAGE_KEY = 'sop-invite-admin-token';
-
-function readStoredAdminToken(): string {
-  try {
-    return sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-function saveStoredAdminToken(token: string): void {
-  try {
-    if (token) sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
-    else sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
-  } catch {
-    /* ignore */
-  }
+  intelligentUI: IntelligentUIConfig;
 }
 
 function formatTimestamp(iso?: string | null): string {
@@ -72,16 +57,11 @@ export default function RuntimeFlagsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [config, setConfig] = useState<InviteGateConfigState | null>(null);
+  const { config: uiConfig, pending, error: uiError, select, accept: setUiConfig } = useUIScheme(config && !needsToken ? 'flags' : 'off', adminToken);
+  const uiSaving = pending !== null;
   const [panelRefreshKey, setPanelRefreshKey] = useState(0);
 
-  const buildHeaders = useCallback(async (tokenOverride?: string): Promise<Record<string, string>> => {
-    const headers: Record<string, string> = {};
-    const session = await getCachedAuthSession();
-    if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`;
-    const effectiveToken = tokenOverride !== undefined ? tokenOverride : adminToken;
-    if (effectiveToken) headers['X-Invite-Admin-Token'] = effectiveToken;
-    return headers;
-  }, [adminToken]);
+  const buildHeaders = useCallback((tokenOverride?: string) => adminHeaders(tokenOverride ?? adminToken), [adminToken]);
 
   const loadConfig = useCallback(async (tokenOverride?: string) => {
     setLoading(true);
@@ -105,12 +85,13 @@ export default function RuntimeFlagsPage() {
       }
       setNeedsToken(false);
       setConfig(body.inviteGate);
+      setUiConfig(body.intelligentUI);
     } catch {
       setError('无法连接动态配置接口，请稍后重试。');
     } finally {
       setLoading(false);
     }
-  }, [buildHeaders]);
+  }, [buildHeaders, setUiConfig]);
 
   useEffect(() => {
     document.title = '动态配置开关 · AI Creative Lab';
@@ -136,9 +117,15 @@ export default function RuntimeFlagsPage() {
     saveStoredAdminToken('');
     setNeedsToken(true);
     setConfig(null);
+    setUiConfig(null);
     setNotice('');
     setError('');
   };
+
+  const updateEngine = (engine: IntelligentUIEngine) => select(engine, () => {
+    handleLock();
+    setError('管理员验证已失效，请重新验证。');
+  });
 
   const updateInviteGate = async (nextEnabled: boolean | null) => {
     if (saving) return;
@@ -192,7 +179,7 @@ export default function RuntimeFlagsPage() {
               <button
                 type="button"
                 className="rfp-btn"
-                disabled={loading || saving}
+                disabled={loading || saving || uiSaving}
                 onClick={() => {
                   void loadConfig();
                   setPanelRefreshKey(k => k + 1);
@@ -203,7 +190,7 @@ export default function RuntimeFlagsPage() {
               </button>
             )}
             {adminToken && !needsToken && (
-              <button type="button" className="rfp-btn" onClick={handleLock}>
+              <button type="button" className="rfp-btn" disabled={saving || uiSaving} onClick={handleLock}>
                 <Lock size={13} aria-hidden="true" />
                 <span>退出管理</span>
               </button>
@@ -259,9 +246,43 @@ export default function RuntimeFlagsPage() {
               <div className="rfp-section-head">
                 <div>
                   <h1>运行时功能开关</h1>
-                  <p>修改后立即写入持久化配置并全站生效，无需重启容器；本页面不受内测门禁拦截。</p>
+                  <p>更改会自动保存并应用到全站，无需重启服务。</p>
                 </div>
               </div>
+
+              {uiConfig && <section className="rfp-card rfp-flag-card" data-no-i18n aria-labelledby="ui-engine-title">
+                <div className="rfp-flag-row rfp-engine-row">
+                  <div className="rfp-flag-info">
+                    <div className="rfp-flag-title-row">
+                      <LayoutDashboard size={16} className="rfp-flag-icon" aria-hidden="true" />
+                      <h2 id="ui-engine-title">Intelligent UI 方案</h2>
+                      <span className="rfp-status-pill is-scope">全站生效</span>
+                    </div>
+                    <p className="rfp-flag-desc" id="ui-engine-scope">
+                      从下一轮回答起生效，进行中和历史回答保持原样。
+                    </p>
+                  </div>
+                  <div className="rfp-engine-options" role="radiogroup" aria-labelledby="ui-engine-title" aria-describedby="ui-engine-scope" aria-busy={uiSaving}>
+                    {INTELLIGENT_UI_SCHEMES.map(({ id: engine, label }) => (
+                      <label key={engine}>
+                        <input type="radio" name="ui-engine" value={engine} checked={uiConfig.engine === engine}
+                          disabled={loading || saving || uiSaving} onChange={() => { void updateEngine(engine); }} />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                {uiError && <p className="rfp-feedback is-error" role="alert">{uiError}</p>}
+                <div className="rfp-meta-bar" role="status">
+                  <div className="rfp-meta-items">
+                    <span>{uiSaving ? '正在保存…' : <>全站默认 <strong>{INTELLIGENT_UI_SCHEMES.find(item => item.id === uiConfig.engine)?.label}</strong></>}</span>
+                    {uiConfig.updatedAt && <span>最近切换 <code>{formatTimestamp(uiConfig.updatedAt)}</code></span>}
+                  </div>
+                  <a className="rfp-link-btn" href="/component-library.html?preview=all&from=admin">
+                    <Columns3 size={14} aria-hidden="true" />对比全部方案
+                  </a>
+                </div>
+              </section>}
 
               <div className="rfp-card rfp-flag-card">
                 <div className="rfp-flag-row">
@@ -289,7 +310,7 @@ export default function RuntimeFlagsPage() {
                       aria-checked={config.enabled}
                       aria-label={config.enabled ? '关闭内测邀请码门禁' : '开启内测邀请码门禁'}
                       className={`rfp-switch${config.enabled ? ' is-checked' : ''}`}
-                      disabled={saving}
+                      disabled={saving || uiSaving || loading}
                       onClick={() => { void updateInviteGate(!config.enabled); }}
                     >
                       <span className="rfp-switch-thumb" />

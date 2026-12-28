@@ -1,4 +1,4 @@
-import type { AgentPresentation } from './agent-presentation';
+import type { AgentPresentation, IntelligentUIEngine } from './agent-presentation';
 import type { TokenUsage } from './token-usage';
 
 export type AgentMessageImage = { id: string; name: string; url: string; filename?: string; mime?: string };
@@ -17,6 +17,7 @@ export type AgentWork = {
   startedAt: string;
   finishedAt?: string;
   estimated?: boolean;
+  directImages?: { total: number; completed: number };
   status: 'running' | 'completed' | 'failed' | 'interrupted';
   error?: string;
   steps: AgentWorkStep[];
@@ -36,6 +37,7 @@ export type AgentMessage = {
   role: 'user' | 'assistant' | 'event';
   text: string;
   presentation?: AgentPresentation;
+  uiEngine?: IntelligentUIEngine;
   action?: AgentMessageAction;
   phase?: 'commentary' | 'partial_answer' | 'final_answer';
   createdAt: string;

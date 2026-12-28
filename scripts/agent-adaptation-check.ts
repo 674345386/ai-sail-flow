@@ -5,6 +5,8 @@ import path from 'node:path';
 import { AGENT_ADAPTATIONS, DEFAULT_AGENT_ADAPTATION, normalizeAgentAdaptation } from '../shared/agent-adaptation';
 import { parseAgentAnswer } from '../shared/agent-answer';
 import { agentInstructionsFor } from '../server/creative-agent-instructions';
+import { saveIntelligentUIConfig } from '../server/intelligent-ui-config';
+import { a2uiManual } from '../server/prompts/a2ui';
 import { AGENT_PRESENTATIONS, normalizeAgentPresentation } from '../shared/agent-presentation';
 
 // Exercise the real app-server bridge with a local protocol fixture. No model,
@@ -13,6 +15,7 @@ const temp = await mkdtemp(path.join(os.tmpdir(), 'sop-agent-adaptation-'));
 const requests = path.join(temp, 'requests.jsonl');
 const fixture = path.join(temp, 'codex-fixture');
 const reply = '结果\n\n```openui\nroot = Text("结果")\n```';
+const a2uiReply = a2uiManual.match(/```a2ui\n[\s\S]+?\n```/)![0];
 await writeFile(fixture, `#!${process.execPath}
 const fs = require('node:fs');
 const readline = require('node:readline');
@@ -29,7 +32,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (request.method === 'turn/start') setTimeout(() => {
     const turnId = result.turn.id;
     const itemId = turnId + '-answer';
-    const text = ${JSON.stringify(reply)};
+    const text = request.params.input[0].text.includes('A2UI 1.0') ? ${JSON.stringify(a2uiReply)} : ${JSON.stringify(reply)};
     const notify = (method, params) => process.stdout.write(JSON.stringify({ method, params: { threadId: request.params.threadId, turnId, ...params } }) + '\\n');
     notify('item/agentMessage/delta', { itemId, delta: text });
     notify('item/completed', { item: { id: itemId, type: 'agentMessage', text } });
@@ -45,10 +48,15 @@ process.env.SOP_AGENT_PROVIDER = 'codex';
 process.env.SOP_AGENT_MODEL = 'gpt-6.1-terra';
 
 try {
-  const { getAgentState, setAgentAdaptation, setAgentPresentation, startAgentTurn } = await import('../server/creative-agent');
+  const { getAgentState, setAgentAdaptation, setAgentPresentation, startAgentTurn, showAgentIntelligentUI } = await import('../server/creative-agent');
   const id = 'adaptation-check';
   const otherId = 'other-creative';
   const state = getAgentState(id);
+  const waitForReply = async () => {
+    const deadline = Date.now() + 2000;
+    while (state.status === 'running' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(state.status, 'idle');
+  };
   assert.equal(state.adaptation, DEFAULT_AGENT_ADAPTATION);
   assert.equal(state.presentation, 'auto');
   assert.equal(normalizeAgentPresentation('invalid'), 'auto');
@@ -84,9 +92,7 @@ try {
     assert.notEqual(state.threadId, previousThread, 'changed instructions must start a new model context');
     if (previousThread) assert.equal(state.previousThreadId, previousThread);
     previousThread = state.threadId;
-    const deadline = Date.now() + 2000;
-    while (state.status === 'running' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.equal(state.status, 'idle');
+    await waitForReply();
   }
   assert.equal(versions.size, variants.length);
   assert.equal(state.messages.filter(message => message.role === 'user').length, variants.length)
@@ -108,7 +114,41 @@ try {
     assert(call.params.input[0].text.includes(`[本次结果呈现：${variants[index].presentation.label}]`));
   }
   assert(turns[1].params.input[0].text.includes('Question at level 0'), 'context must carry over when switching');
-  console.log(`Agent preferences check passed: ${variants.length} combinations, text-only rendering, persistence, context switching, isolation and busy/invalid guards.`);
+  setAgentPresentation(id, 'auto');
+  saveIntelligentUIConfig(temp, 'a2ui');
+  await startAgentTurn(id, 'Plan a trip');
+  const a2uiThread = state.threadId;
+  saveIntelligentUIConfig(temp, 'openui');
+  assert.throws(() => showAgentIntelligentUI(id, '无效', 'root = Text("wrong")'), /A2UI/);
+  showAgentIntelligentUI(id, '计划', parseAgentAnswer(a2uiReply, 'auto', 'a2ui').panels[0].source);
+  assert.equal(state.intelligentPanel?.format, 'a2ui', 'an in-flight tool call keeps the original protocol');
+  await waitForReply();
+  const savedReply = state.messages.at(-1)!;
+  assert.equal(savedReply.uiEngine, 'a2ui');
+  assert.equal(parseAgentAnswer(savedReply.text, savedReply.presentation, savedReply.uiEngine).panels[0].format, 'a2ui');
+  await startAgentTurn(id, 'Plan another trip');
+  assert.notEqual(state.threadId, a2uiThread);
+  assert.equal(state.previousThreadId, a2uiThread);
+  assert.equal(state.instructionsVersion, agentInstructionsFor(state.adaptation!, 'auto', false, false, 'qa').instructionsVersion);
+  await waitForReply();
+  assert.equal(state.messages.at(-1)?.uiEngine, 'openui');
+  for (const scheme of ['shadcn', 'assistant-ui'] as const) {
+    saveIntelligentUIConfig(temp, scheme);
+    await startAgentTurn(id, 'Compare two options');
+    saveIntelligentUIConfig(temp, 'a2ui');
+    showAgentIntelligentUI(id, '对照', 'root = Text("same example")');
+    assert.equal(state.intelligentPanel?.format, scheme);
+    await waitForReply();
+    const persisted = JSON.parse(await readFile(path.join(temp, 'agent-sessions', `${id}.json`), 'utf8'));
+    const reply = persisted.messages.at(-1);
+    assert.equal(reply.uiEngine, scheme);
+    assert.equal(parseAgentAnswer(reply.text, reply.presentation, reply.uiEngine).panels[0].format, scheme);
+    assert.equal(persisted.intelligentPanel.format, scheme);
+  }
+  await startAgentTurn(id, 'Show the travel itinerary');
+  await waitForReply();
+  assert.equal(state.messages.at(-1)?.uiEngine, 'a2ui');
+  console.log(`Agent preferences check passed: ${variants.length} combinations, text-only rendering, persistence, context switching, mid-turn engine changes, isolation and busy/invalid guards.`);
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

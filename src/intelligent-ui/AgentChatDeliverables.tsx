@@ -18,7 +18,7 @@ function DeliverableMedia({ item, onExpand }: { item: AgentDeliverable; onExpand
   if (!item.url) return <DeliverableStatus item={item} />;
   if (item.kind === 'image') {
     return <button type="button" className="iua-deliv-image-trigger" onClick={onExpand} title="点击放大查看">
-      <img src={item.url} alt={item.title} loading="lazy" />
+      <img src={item.thumbnail || item.url} alt={item.title} loading="lazy" />
     </button>;
   }
   if (item.kind === 'video') {

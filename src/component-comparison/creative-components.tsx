@@ -4,7 +4,7 @@ import { z } from 'zod/v4';
 
 const detail = z.object({ label: z.string(), value: z.string() });
 
-const GenerationConfirmation = defineComponent({
+export const GenerationConfirmation = defineComponent({
   name: 'GenerationConfirmation',
   description: 'Review generation settings and confirm or return to editing in the preview.',
   props: z.object({ title: z.string(), details: z.array(detail) }),
@@ -35,7 +35,7 @@ const GenerationConfirmation = defineComponent({
   },
 });
 
-const StoryboardChoice = defineComponent({
+export const StoryboardChoice = defineComponent({
   name: 'StoryboardChoice',
   description: 'Pick a storyboard option before applying the selection.',
   props: z.object({ title: z.string(), options: z.array(detail).min(1) }),
@@ -65,7 +65,7 @@ const StoryboardChoice = defineComponent({
   },
 });
 
-const JobProgress = defineComponent({
+export const JobProgress = defineComponent({
   name: 'JobProgress',
   description: 'Inspect the progress of a staged creative task.',
   props: z.object({ title: z.string(), steps: z.array(z.string()).min(1) }),

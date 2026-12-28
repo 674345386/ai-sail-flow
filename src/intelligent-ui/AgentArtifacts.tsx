@@ -8,6 +8,7 @@ import type { IntelligentPanel } from '../../shared/intelligent-ui';
 import type { ExperimentGraph } from '../../shared/experiment';
 import type { OrcaAgentState } from '../../shared/orca';
 import { agentPanelId, htmlPageTitle, parseAgentAnswer, type AgentAnswerPanel } from '../../shared/agent-answer';
+import { a2uiPanelTitle } from '../../shared/a2ui';
 import { intelligentUIConversationText } from './conversation';
 import { VideoArtifactDetails } from './VideoArtifactDetails';
 import { ImageArtifactDetails } from './GenerationArtifactDetails';
@@ -176,14 +177,15 @@ export function collectAgentArtifacts(project: Project, messages: AgentMessage[]
     createdAt: project.videoProductionPlan.updatedAt, productionPlan: project.videoProductionPlan, origin: 'output', status: 'completed' });
   for (const message of messages) {
     if (message.role !== 'assistant') continue;
-    parseAgentAnswer(message.text, message.presentation).panels.forEach((panel, index) => {
+    parseAgentAnswer(message.text, message.presentation, message.uiEngine).panels.forEach((panel, index) => {
       const title = panel.format === 'html' ? htmlPageTitle(panel.source)
+        : panel.format === 'a2ui' ? (panel.complete ? a2uiPanelTitle(panel.source) : '正在生成交互界面…')
         : intelligentUIConversationText(panel.source).split('\n').find(line => line.trim())?.replace(/^\*\*|\*\*$/g, '') || '交互界面';
       artifacts.push({ id: agentPanelId(message.id, index), kind: 'ui', origin: 'interface', title, ...panel, createdAt: message.createdAt, status: panel.complete ? 'completed' : 'running' });
     });
   }
-  if (published && !artifacts.some(artifact => artifact.source === published.source)) {
-    artifacts.push({ id: `ui:${published.id}`, kind: 'ui', origin: 'interface', title: published.title, source: published.source, createdAt: published.createdAt, status: 'completed' });
+  if (published && !artifacts.some(artifact => artifact.source === published.source && artifact.format === (published.format ?? 'openui'))) {
+    artifacts.push({ id: `ui:${published.id}`, kind: 'ui', origin: 'interface', title: published.title, source: published.source, format: published.format ?? 'openui', createdAt: published.createdAt, status: 'completed' });
   }
   for (const run of orca?.codingRuns || []) {
     const htmlSource = run.html?.trim()

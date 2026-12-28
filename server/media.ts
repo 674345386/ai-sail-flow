@@ -40,9 +40,9 @@ export async function inspectMedia(filename: string, kind: Asset['kind'], includ
 }
 
 const thumbnailJobs = new Map<string, Promise<string | undefined>>();
-export async function ensureMediaThumbnail(filename: string, duration?: number) {
+export async function ensureMediaThumbnail(filename: string, duration?: number, maxEdge: 480 | 1024 = 480) {
   const source = workspaceUploadPath(filename);
-  const target = workspaceUploadPath(`${filename}.jpg`);
+  const target = workspaceUploadPath(maxEdge === 480 ? `${filename}.jpg` : `${filename}.preview-${maxEdge}.jpg`);
   if (await exists(target)) return target;
   const existing = thumbnailJobs.get(target);
   if (existing) return existing;
@@ -54,7 +54,7 @@ export async function ensureMediaThumbnail(filename: string, duration?: number) 
       const seek = duration ? ['-ss', String(Math.min(1, duration / 2))] : [];
       await exec('ffmpeg', ['-nostdin', '-y', '-v', 'error', '-threads', '1', '-protocol_whitelist', 'file,pipe',
         ...seek, '-i', source, '-map', '0:V:0', '-frames:v', '1', '-filter_threads', '1',
-        '-vf', 'scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2', '-q:v', '4',
+        '-vf', `scale='min(iw,${maxEdge})':'min(ih,${maxEdge})':force_original_aspect_ratio=decrease:force_divisible_by=2`, '-q:v', '4',
         '-threads', '1', '-f', 'mjpeg', temp], { timeout: 20000 });
       if (!await exists(temp) || !existsSync(source)) return;
       renameSync(temp, target);

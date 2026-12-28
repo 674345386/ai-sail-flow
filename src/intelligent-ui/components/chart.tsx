@@ -283,7 +283,7 @@ const chartProps = z.object({
   height: z.number().optional(),
 });
 
-function toSpec(props: z.infer<typeof chartProps>): Spec | null {
+export function toChartSpec(props: z.infer<typeof chartProps>): Spec | null {
   const rows = ((Array.isArray(props.data) ? props.data : []) as unknown[]).filter((r): r is Row => !!r && typeof r === "object" && !Array.isArray(r));
   const first = rows[0];
   if (!first) return null;
@@ -307,7 +307,7 @@ export const Chart = defineComponent({
   description: 'x is the category key (numeric for scatter). series lists the numeric value keys and defaults to all other numeric keys. Double-quote localized row keys and match them exactly in series, e.g. {batch: "4K", "耗时 (ms)": 68} with ["耗时 (ms)"]. Use 45 for 45% and a currency code like "EUR".',
   component: function ChartView({ props }) {
     const [ref, width] = useWidth();
-    const spec = toSpec(props);
+    const spec = toChartSpec(props);
     const pie = spec?.type === "pie" || spec?.type === "donut";
     return (
       <figure className="iui-chart" ref={ref}>

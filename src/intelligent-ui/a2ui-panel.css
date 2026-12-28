@@ -1,0 +1,32 @@
+.iua-a2ui {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  color: var(--iui-ink);
+  font: var(--iui-body-size)/var(--iui-body-leading) var(--iui-font);
+  overflow-wrap: anywhere;
+  --a2ui-font-size: var(--iui-body-size);
+  --a2ui-color-background: var(--iui-canvas);
+  --a2ui-color-surface: var(--iui-surface);
+  --a2ui-color-on-background: var(--iui-ink);
+  --a2ui-color-on-surface: var(--iui-ink);
+  --a2ui-color-input: var(--iui-canvas);
+  --a2ui-color-on-input: var(--iui-ink);
+  --a2ui-color-primary: var(--iui-ink);
+  --a2ui-color-primary-hover: var(--iui-ink-hover);
+  --a2ui-color-on-primary: var(--iui-on-ink);
+  --a2ui-color-secondary: var(--iui-pressed);
+  --a2ui-color-on-secondary: var(--iui-ink);
+  --a2ui-color-border: var(--iui-border-strong);
+  --a2ui-border: 1px solid var(--iui-border-strong);
+  --a2ui-border-radius: 10px;
+  --a2ui-card-padding: var(--iui-card-padding);
+  --a2ui-card-margin: 0;
+  --a2ui-card-border-radius: 14px;
+  --a2ui-card-box-shadow: none;
+  --a2ui-column-gap: 16px;
+  --a2ui-button-margin: 0;
+  --a2ui-button-border-radius: 8px;
+  --a2ui-slider-margin: 4px 0;
+  --a2ui-checkbox-margin: 0;
+}

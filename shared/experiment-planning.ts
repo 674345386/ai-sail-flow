@@ -6,7 +6,7 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 export const experimentLevels = [
   { level: 0, name: '轻度', title: '快速探索', description: '在成熟工具链内对比 2–3 个关键变量，自动选定推荐路线直接执行。', candidateLimit: 3, maxRoutes: 1 },
   { level: 1, name: '标准', title: '对比探索', description: '从不同思路、模型与素材提出差异化路线，由你选择后平行对照。', candidateLimit: 8, maxRoutes: 4 },
-  { level: 3, name: '深度', title: '前沿研究', description: '立标尺、跨范式调研与低成本探针先行，产出后独立质检归因并沉淀配方。', candidateLimit: 12, maxRoutes: 6 },
+  { level: 3, name: '深度', title: '前沿研究', description: '立标尺、跨范式调研与低成本探针先行，产出后可按需质检、归因并沉淀配方。', candidateLimit: 12, maxRoutes: 6 },
 ] as const;
 // Keep persisted research ID 3; the retired experiment ID 2 aliases exploration.
 export function experimentLevel(level: number) {
@@ -236,13 +236,16 @@ export function assertExperimentRouteExecution(graph: ExperimentGraph, stepId?: 
 export const agentTurnActionSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('execute-routes'),
+    expectedRevision: z.number().int().nonnegative().optional(),
     proposalId: id,
     routeIds: z.array(id).min(1).max(6),
   }),
   z.object({
     type: z.literal('execute-step'),
+    expectedRevision: z.number().int().nonnegative().optional(),
     stepId: id,
     retry: z.boolean().optional(),
+    regenerate: z.boolean().optional(),
   }),
 ]);
 export type AgentTurnAction = z.infer<typeof agentTurnActionSchema>;
@@ -250,12 +253,11 @@ export type AgentTurnAction = z.infer<typeof agentTurnActionSchema>;
 export function resolveExecuteRoutesAction(graph: ExperimentGraph | undefined, proposalId: string, routeIds: string[]) {
   const proposal = graph?.proposals?.find(item => item.id === proposalId);
   if (!proposal) throw new ExperimentPlanningError('找不到对应的路线提案，请刷新实验台后重试。');
-  const selectedIds = routeIds.filter(routeId => proposal.selectedRouteIds.includes(routeId));
-  const effectiveIds = selectedIds.length ? selectedIds : routeIds;
-  const routes = effectiveIds
+  if (routeIds.some(routeId => !proposal.selectedRouteIds.includes(routeId)) || new Set(routeIds).size !== routeIds.length) throw new ExperimentPlanningError('路线选择已变化，请刷新实验台并确认所选路线。');
+  const routes = routeIds
     .map(routeId => proposal.routes.find(item => item.id === routeId))
     .filter((route): route is ExperimentRoute => !!route);
-  if (!routes.length) throw new ExperimentPlanningError('所选路线不存在，请重新选择后再执行。');
+  if (!routes.length || routes.length !== routeIds.length) throw new ExperimentPlanningError('所选路线不存在，请重新选择后再执行。');
   const plans = graph?.plans || [];
   const nodes = graph?.nodes || [];
   const routeTitles = routes.map(route => route.title);

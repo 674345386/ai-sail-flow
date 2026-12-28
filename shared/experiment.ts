@@ -63,6 +63,15 @@ export const experimentNodeInput = z.object({
   assetRole: z.enum(assetRoles).optional(),
   display: z.object({ width: z.number().finite().min(160).max(720), aspectRatio: z.number().finite().min(0.1).max(10).optional() }).optional(),
 });
+// Zod 4 applies defaults even inside partial(). A patch must only contain supplied fields.
+const experimentNodeChanges = experimentNodeInput.omit({ id: true, kind: true }).extend({
+  description: experimentNodeInput.shape.description.removeDefault(),
+  prompt: experimentNodeInput.shape.prompt.removeDefault(),
+  content: experimentNodeInput.shape.content.removeDefault(),
+  method: experimentNodeInput.shape.method.removeDefault(),
+  status: experimentNodeInput.shape.status.removeDefault(),
+  inputs: experimentNodeInput.shape.inputs.removeDefault(),
+}).partial();
 export type ExperimentNodeInput = z.infer<typeof experimentNodeInput>;
 export type ExperimentSkill = { repository: string; path: string; commit: string; url: string; content: string; name: string };
 export type ExperimentNode = ExperimentNodeInput & {
@@ -70,6 +79,8 @@ export type ExperimentNode = ExperimentNodeInput & {
   url?: string; mediaType?: 'image' | 'video' | 'text'; skill?: ExperimentSkill; error?: string;
   runId?: string;
   routeStepIndex?: number;
+  /** Temporary client overlay. Not part of the persisted node input schema. */
+  preparing?: true;
   qualityCheck?: ExperimentQualityCheck;
 };
 export type ExperimentTemplate = { id: string; title: string; createdAt: string; verified: boolean; nodes: ExperimentNode[]; plans?: ExperimentPlan[] };
@@ -85,7 +96,7 @@ export const experimentOperation = z.discriminatedUnion('op', [
   z.object({ op: z.literal('quality-check'), nodeId: nodeId, check: experimentQualityCheckSchema.nullable() }),
   z.object({ op: z.literal('environment'), environment: environmentSchema }),
   z.object({ op: z.literal('upsert'), nodes: z.array(experimentNodeInput).min(1).max(80) }),
-  z.object({ op: z.literal('patch'), id: nodeId, changes: experimentNodeInput.omit({ id: true, kind: true }).partial() }),
+  z.object({ op: z.literal('patch'), id: nodeId, changes: experimentNodeChanges }),
   z.object({ op: z.literal('move'), positions: z.array(z.object({ id: nodeId, position })).max(160) }),
   z.object({ op: z.literal('resize'), id: nodeId, width: z.number().finite().min(160).max(720), aspectRatio: z.number().finite().min(0.1).max(10).optional(), position: position.optional() }),
   z.object({ op: z.literal('canvas-next'), sourceId: nodeId, kind: z.enum(['image', 'video', 'step']), model: z.string().max(120).default(''), aspectRatio: z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/).optional() }),
@@ -244,6 +255,7 @@ export function applyExperimentOperation(graph: ExperimentGraph, operation: Expe
       const next: ExperimentNode = { ...old, ...input, position: input.position || old?.position || { x: nodes.length * 326, y: 0 }, revision: old?.revision || 1, inputRevisions: old?.inputRevisions || {} };
       if (next.kind === 'step' && next.methods?.length) {
         const explicit = operation.op === 'patch' ? operation.changes : input;
+        next.methods = structuredClone(next.methods);
         const method = activeExperimentMethod(next)!;
         if (!explicit.methods) {
           if (explicit.prompt !== undefined) method.prompt = next.prompt;

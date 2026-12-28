@@ -3,6 +3,10 @@ import type { AgentImage, ComposedVideo, GeneratedVideo } from '../shared/domain
 import type { ExperimentGraph } from '../shared/experiment';
 import { minimaxVideoRecoverable } from '../shared/minimax-video';
 
+export function generatedImagePreview(url: string) {
+  return /^\/media\/agent-image-[a-f0-9-]{36}\.png$/.test(url) ? url + '?preview=1' : url;
+}
+
 export type AgentMedia =
   | { kind: 'image'; value: AgentImage; at: string }
   | { kind: 'video'; value: GeneratedVideo; at: string };
@@ -126,7 +130,7 @@ export function groupAgentDeliverables(
         title: info?.title || image.prompt.slice(0, 36) || '生成图片',
         meta: [dims, image.model].filter(Boolean).join(' · ') || undefined,
         url: image.url,
-        thumbnail: image.url,
+        thumbnail: image.url && generatedImagePreview(image.url),
         status: image.status,
         at: image.createdAt,
         planId: info?.planId,

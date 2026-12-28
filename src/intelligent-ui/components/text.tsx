@@ -50,7 +50,7 @@ export const Text = defineComponent({
     const lines = props.maxLines && props.maxLines > 0 ? Math.round(props.maxLines) : undefined;
     return (
       <p
-        className={cx("iui-text", props.size && `iui-text-${props.size}`, props.weight && `iui-weight-${props.weight}`, lines ? "iui-clamp" : undefined)}
+        className={cx("iui-text", props.size && `iui-text-${props.size}`, props.weight && `iui-weight-${props.weight}`, props.tabularNums && "iui-tabular", lines ? "iui-clamp" : undefined)}
         style={{
           color: fg(props.color),
           fontStyle: props.italic ? "italic" : undefined,
