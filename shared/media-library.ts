@@ -1,8 +1,9 @@
 export type MediaKind = 'image' | 'video';
 export type LibrarySort = 'recent' | 'oldest' | 'name';
 export type MediaBackup = 'pending' | 'synced' | 'failed';
-export type LibraryCounts = Record<MediaKind | 'all', number>;
-export type LibraryQuery = { kind?: MediaKind; query?: string; sort?: LibrarySort; cursor?: string; limit?: number };
+export type LibraryFilter = MediaKind | 'template';
+export type LibraryCounts = Record<LibraryFilter | 'all', number>;
+export type LibraryQuery = { kind?: LibraryFilter; query?: string; sort?: LibrarySort; cursor?: string; limit?: number };
 export type LibraryPage = {
   items: LibraryMedia[];
   counts: LibraryCounts;
@@ -24,6 +25,8 @@ export type LibraryMedia = {
   mime: string;
   size: number;
   createdAt: string;
+  /** When this account explicitly added the upload to its templates. */
+  templateAt?: string;
   origin?: 'user-upload';
   url: string;
   thumbnail?: string;

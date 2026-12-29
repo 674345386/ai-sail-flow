@@ -107,7 +107,8 @@ try {
   // Regression: collectUploadedAsset(..., reuseCanonical = true) preserves canonical filename without recording deleted alias.
   const dupFilename = 'd'.repeat(32);
   await writeFile(path.join(uploadDir, dupFilename), bytes);
-  const reused = await collectUploadedAsset({ ...taskAsset, id: 'dup-image', filename: dupFilename, url: `/media/${dupFilename}` }, undefined, true, true);
+  const duplicate = { ...taskAsset, id: 'dup-image', filename: dupFilename, url: `/media/${dupFilename}` };
+  const reused = await collectUploadedAsset(duplicate, { reuseCanonical: true });
   assert.equal(reused.filename, uploadFilename);
   assert.equal(listLibraryMedia().length, 1);
 

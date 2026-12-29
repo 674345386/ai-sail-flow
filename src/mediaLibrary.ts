@@ -63,13 +63,13 @@ export function syncMediaLibrary(user: User | null): Promise<void> {
   return job;
 }
 
-export async function uploadLibraryFiles(files: File[]) {
+export async function uploadLibraryFiles(files: File[], options: { template?: boolean } = {}) {
   const uploaded: LibraryMedia[] = [];
   try {
     for (const file of files) {
       const kind = file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name) ? 'video' : 'image';
       const form = new FormData(); form.append('file', file);
-      const item = await api<LibraryMedia>(`/api/media-library/uploads/${kind}`, { method: 'POST', body: form });
+      const item = await api<LibraryMedia>(`/api/media-library/uploads/${kind}${options.template ? '?template=1' : ''}`, { method: 'POST', body: form });
       uploaded.push(item);
       mediaChanged([], [item], false);
     }

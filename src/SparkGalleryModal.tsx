@@ -1,11 +1,17 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import type { User } from '@supabase/supabase-js';
+import { useLibrary } from './AssetLibrary';
+import { libraryFile } from './mediaLibrary';
+import SparkTemplateCard from './SparkTemplateCard';
+import { asTemplate, templateAspect, type GalleryItem } from './spark-templates';
 import {
   ArrowUp,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
   LoaderCircle,
+  LockKeyhole,
   Pause,
   Play,
   Plus,
@@ -21,7 +27,6 @@ import {
   SPARK_ITEMS,
   SPARK_TABS,
   prewarmSparkAssets,
-  type SparkItem,
   type SparkRemixLevel,
   type SparkRemixTier,
   type SparkTabId,
@@ -39,8 +44,10 @@ interface SparkGalleryModalProps {
   open: boolean;
   initialItemId?: string;
   onClose: () => void;
-  onEnterLab: () => void;
-  onExecutePrompt?: (prompt: string, files: File[]) => void;
+  user: User | null;
+  canUpload: boolean;
+  onRequestAccess: () => void;
+  onExecutePrompt: (prompt: string, files: File[], libraryId?: string) => void;
 }
 
 function renderTierText(tier: SparkRemixTier, slotValues: Record<string, string>): string {
@@ -78,7 +85,7 @@ function formatVideoTime(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-async function fetchSparkItemAsFile(item: SparkItem): Promise<File> {
+async function fetchSparkItemAsFile(item: GalleryItem): Promise<File> {
   const targetSrc = item.type === 'video' ? (item.fullSrc || item.src) : item.src;
   const response = await fetch(targetSrc);
   if (!response.ok) throw new Error('参考素材加载失败，请稍后重试。');
@@ -93,12 +100,15 @@ export default function SparkGalleryModal({
   open,
   initialItemId,
   onClose,
-  onEnterLab,
+  user,
+  canUpload,
+  onRequestAccess,
   onExecutePrompt,
 }: SparkGalleryModalProps) {
   const [activeTab, setActiveTab] = useState<SparkTabId>('Featured');
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [zoomedItem, setZoomedItem] = useState<SparkItem | null>(null);
+  const [activeId, setActiveId] = useState<string | undefined>(initialItemId);
+  const [imageAspects, setImageAspects] = useState<Record<string, GalleryItem['aspect']>>({});
+  const [zoomedItem, setZoomedItem] = useState<GalleryItem | null>(null);
   const [lightboxMuted, setLightboxMuted] = useState(false);
   const [lightboxPaused, setLightboxPaused] = useState(false);
   const [lightboxBuffering, setLightboxBuffering] = useState(false);
@@ -107,7 +117,7 @@ export default function SparkGalleryModal({
 
   // Interactive Composer & Reference State
   const [promptInput, setPromptInput] = useState('');
-  const [cardAttached, setCardAttached] = useState(true);
+  const [detached, setDetached] = useState(false);
   const [extraFiles, setExtraFiles] = useState<ExtraAttachment[]>([]);
   const [remixOpen, setRemixOpen] = useState(true);
   const [remixLevel, setRemixLevel] = useState<SparkRemixLevel>('L1');
@@ -129,10 +139,19 @@ export default function SparkGalleryModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const items = useMemo(() => {
-    if (activeTab === 'Featured') return SPARK_ITEMS.filter(i => i.featured);
+  const { items: templates, nextCursor, loading, loadMore, warning } = useLibrary(user, 'template', '', 'recent', open && canUpload);
+  // Keep the selected card stable as the user's templates arrive or change order.
+  // The empty first slot is the upload button, never a media reference.
+  const items = useMemo<Array<GalleryItem | undefined>>(() => {
+    if (activeTab === 'Featured') return [undefined, ...templates.map(asTemplate), ...SPARK_ITEMS.filter(i => i.featured)];
     return SPARK_ITEMS.filter(i => i.category === activeTab);
-  }, [activeTab]);
+  }, [activeTab, templates]);
+  const activeIdx = Math.max(0, items.findIndex(item => item?.id === activeId));
+  const activeItem = items[activeIdx];
+  const cardAttached = !!activeItem && !detached;
+  useEffect(() => {
+    if (activeItem?.media && activeIdx >= templates.length - 2 && nextCursor && !loading && !warning) loadMore();
+  }, [activeIdx, activeItem, templates.length, nextCursor, loading, warning, loadMore]);
 
   // Cleanup object URLs for extra local uploads
   const clearExtraFiles = useCallback(() => {
@@ -152,7 +171,7 @@ export default function SparkGalleryModal({
     setLightboxBuffering(false);
     setLightboxCurrentTime(0);
     setLightboxDuration(0);
-    setCardAttached(true);
+    setDetached(false);
     setRemixOpen(true);
     setDockError('');
     setSubmitting(false);
@@ -161,32 +180,15 @@ export default function SparkGalleryModal({
     setPromptInput('');
     clearExtraFiles();
 
-    if (initialItemId) {
-      const featuredList = SPARK_ITEMS.filter(i => i.featured);
-      const featuredIdx = featuredList.findIndex(i => i.id === initialItemId);
-      if (featuredIdx >= 0) {
-        setActiveTab('Featured');
-        setActiveIdx(featuredIdx);
-        return;
-      }
-      const match = SPARK_ITEMS.find(i => i.id === initialItemId);
-      if (match) {
-        const catList = SPARK_ITEMS.filter(i => i.category === match.category);
-        setActiveTab(match.category);
-        setActiveIdx(Math.max(0, catList.findIndex(i => i.id === initialItemId)));
-        return;
-      }
-    }
-    setActiveTab('Featured');
-    setActiveIdx(0);
+    const match = SPARK_ITEMS.find(item => item.id === initialItemId);
+    setActiveTab(match && !match.featured ? match.category : 'Featured');
+    setActiveId(match?.id);
   }, [open, initialItemId, clearExtraFiles]);
-
-  const activeItem = items[activeIdx] ?? items[0];
 
   // Re-attach newly focused card & reset slot choices when switching cards
   useEffect(() => {
-    if (!open || !activeItem) return;
-    setCardAttached(true);
+    if (!open) return;
+    setDetached(false);
     setDockError('');
     setSlotIndexMap({});
   }, [open, activeItem?.id]);
@@ -203,15 +205,22 @@ export default function SparkGalleryModal({
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
+    const trigger = document.activeElement;
     document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = prev; };
+    backdropRef.current?.focus({ preventScroll: true });
+    return () => {
+      document.body.style.overflow = prev;
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    };
   }, [open]);
 
   // Dual-buffer radial ambient color sync
   useEffect(() => {
-    if (!open || !activeItem) return;
-    const rgb = activeItem.ambientRgb;
-    const bg = `radial-gradient(ellipse 84% 78% at 50% 42%, rgba(${rgb}, 0.74) 0%, rgba(${rgb}, 0.40) 44%, rgba(${rgb}, 0.14) 76%, rgba(8, 10, 18, 0.96) 100%)`;
+    if (!open) return;
+    const rgb = activeItem?.ambientRgb;
+    const bg = rgb
+      ? `radial-gradient(ellipse 84% 78% at 50% 42%, rgba(${rgb}, 0.74) 0%, rgba(${rgb}, 0.40) 44%, rgba(${rgb}, 0.14) 76%, rgba(8, 10, 18, 0.96) 100%)`
+      : 'radial-gradient(ellipse 54% 66% at 50% 76%, #574785 0%, transparent 84%), radial-gradient(ellipse at 24% 12%, #2c4a7a, transparent 68%), radial-gradient(ellipse at 81% 28%, #353d76, #0a1229 76%)';
     const nextA = !ambientToggleRef.current;
     ambientToggleRef.current = nextA;
     if (nextA) {
@@ -221,7 +230,7 @@ export default function SparkGalleryModal({
       setAmbientLayerB(bg);
       setAmbientShowA(false);
     }
-  }, [open, activeItem]);
+  }, [open, activeItem?.ambientRgb]);
 
   // Sync active preview video autoplay (always muted) and pause while lightbox is open
   useEffect(() => {
@@ -242,7 +251,7 @@ export default function SparkGalleryModal({
     if (vid) vid.muted = lightboxMuted;
   }, [lightboxMuted, zoomedItem?.id]);
 
-  const openLightbox = useCallback((item: SparkItem) => {
+  const openLightbox = useCallback((item: GalleryItem) => {
     setLightboxMuted(false);
     setLightboxPaused(false);
     setLightboxBuffering(item.type === 'video');
@@ -263,8 +272,11 @@ export default function SparkGalleryModal({
 
   const step = useCallback((delta: number) => {
     setZoomedItem(null);
-    setActiveIdx(prev => (prev + delta + items.length) % items.length);
-  }, [items.length]);
+    setActiveId(current => {
+      const index = Math.max(0, items.findIndex(item => item?.id === current));
+      return items[(index + delta + items.length) % items.length]?.id;
+    });
+  }, [items]);
 
   // Mouse wheel & trackpad swipe to switch cards (simple, reliable across macOS/Windows mouse wheels & trackpads)
   useEffect(() => {
@@ -352,17 +364,18 @@ export default function SparkGalleryModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, zoomedItem, onClose, step, toggleLightboxVideoPlay]);
 
-  if (!open || !activeItem) return null;
+  if (!open) return null;
 
-  const activeTier = activeItem.remixTiers.find(t => t.level === remixLevel) ?? activeItem.remixTiers[0];
+  const activeTier = activeItem?.remixTiers.find(t => t.level === remixLevel) ?? activeItem?.remixTiers[0];
   const currentSlotValues: Record<string, string> = {};
-  for (const slot of activeTier.slots) {
-    const idx = slotIndexMap[`${activeItem.id}:${activeTier.level}:${slot.key}`] ?? 0;
+  for (const slot of activeTier?.slots || []) {
+    const idx = slotIndexMap[`${activeId}:${activeTier?.level}:${slot.key}`] ?? 0;
     currentSlotValues[slot.key] = slot.options[idx % slot.options.length];
   }
-  const composedTierPrompt = renderTierText(activeTier, currentSlotValues);
+  const composedTierPrompt = activeTier ? renderTierText(activeTier, currentSlotValues) : '';
 
   const cycleSlotOption = (slotKey: string, optionCount: number) => {
+    if (!activeTier || !activeItem) return;
     const mapKey = `${activeItem.id}:${activeTier.level}:${slotKey}`;
     const nextIdx = ((slotIndexMap[mapKey] ?? 0) + 1) % optionCount;
     const nextMap = { ...slotIndexMap, [mapKey]: nextIdx };
@@ -431,25 +444,32 @@ export default function SparkGalleryModal({
     if (submitting) return;
     const trimmedPrompt = promptInput.trim();
     if (!cardAttached && !trimmedPrompt) {
-      setDockError('已移除参考素材，请先输入创作 Prompt，或重新挂载参考素材。');
+      setDockError(activeItem ? '已移除参考素材，请先输入创作 Prompt，或重新挂载参考素材。' : '请先上传模版或输入创作 Prompt。');
       textareaRef.current?.focus({ preventScroll: true });
       return;
     }
-    const finalPrompt = trimmedPrompt || composedTierPrompt || activeItem.promptText;
+    if (extraFiles.filter(f => f.kind === 'image').length + Number(cardAttached && activeItem.type === 'image') > 3 ||
+        extraFiles.filter(f => f.kind === 'video').length + Number(cardAttached && activeItem.type === 'video') > 1) {
+      setDockError('最多同时附带 3 张参考图和 1 个参考视频。');
+      return;
+    }
+    const finalPrompt = trimmedPrompt || composedTierPrompt;
     setSubmitting(true);
     setDockError('');
     try {
       const files: File[] = [];
-      if (cardAttached) {
-        files.push(await fetchSparkItemAsFile(activeItem));
+      // Use the existing server-side asset for personal templates so large
+      // videos don't make an unnecessary round trip through the browser.
+      const media = cardAttached ? activeItem.media : undefined;
+      const libraryId = media?.filename ? media.id : undefined;
+      if (cardAttached && !libraryId) {
+        files.push(media ? await libraryFile(media) : await fetchSparkItemAsFile(activeItem));
       }
       for (const extra of extraFiles) {
         files.push(extra.file);
       }
       clearExtraFiles();
-      onClose();
-      if (onExecutePrompt) onExecutePrompt(finalPrompt, files);
-      else onEnterLab();
+      onExecutePrompt(finalPrompt, files, libraryId);
     } catch (err) {
       setDockError(err instanceof Error ? err.message : '准备参考素材失败，请重试。');
     } finally {
@@ -465,7 +485,8 @@ export default function SparkGalleryModal({
     return Math.max(-2, Math.min(2, d));
   };
 
-  const isCenterWide = activeItem.aspect === 'video16x9' || activeItem.aspect === 'landscape';
+  const centerAspect = activeItem && (imageAspects[activeItem.id] || activeItem.aspect);
+  const isCenterWide = centerAspect === 'video16x9' || centerAspect === 'landscape';
 
   const handleLightboxScrub = (e: MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -478,13 +499,16 @@ export default function SparkGalleryModal({
     setLightboxCurrentTime(nextTime);
   };
 
-  const recipeTokens = splitTemplateTokens(activeTier.template);
-  const showRemixPanel = cardAttached && remixOpen;
+  const recipeTokens = activeTier ? splitTemplateTokens(activeTier.template) : [];
+  const showRemixPanel = cardAttached && remixOpen && !!activeTier;
 
   return createPortal(
     <div
       ref={backdropRef}
+      tabIndex={-1}
       className="sg-backdrop"
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+      onDrop={event => { if (event.dataTransfer.files.length) event.preventDefault(); }}
       role="dialog"
       aria-modal="true"
       aria-label="Spark 灵感库"
@@ -505,7 +529,7 @@ export default function SparkGalleryModal({
               className={`sg-tab${tab.id === activeTab ? ' is-active' : ''}`}
               onClick={() => {
                 setActiveTab(tab.id);
-                setActiveIdx(0);
+                setActiveId(tab.id === 'Featured' ? undefined : SPARK_ITEMS.find(i => i.category === tab.id)?.id);
               }}
             >
               {tab.label}
@@ -524,9 +548,14 @@ export default function SparkGalleryModal({
           <ChevronLeft size={18} />
         </button>
 
-        <div className="sg-track" data-center-wide={String(isCenterWide)}>
+        <div className="sg-track" data-center-wide={String(isCenterWide)} data-upload={!activeItem}>
           {items.map((item, idx) => {
             const pos = relPos(idx);
+            if (!item) return (
+              <SparkTemplateCard key="upload" position={pos} canUpload={canUpload} onRequestAccess={onRequestAccess}
+                onFocusCard={() => setActiveId(undefined)} onSaved={id => { setActiveId(current => current ?? id); setRemixOpen(true); }} />
+            );
+            if (item.media && Math.abs(pos) > 1) return null;
             const isActive = pos === 0;
             const isVideo = item.type === 'video';
             return (
@@ -534,11 +563,12 @@ export default function SparkGalleryModal({
                 key={item.id}
                 className="sg-card"
                 data-pos={String(pos)}
-                data-aspect={item.aspect}
+                data-aspect={imageAspects[item.id] || item.aspect}
                 data-type={item.type}
+                data-personal={!!item.media}
                 onClick={() => {
                   if (!isActive) {
-                    setActiveIdx(idx);
+                    setActiveId(item.id);
                     return;
                   }
                   openLightbox(item);
@@ -571,13 +601,18 @@ export default function SparkGalleryModal({
                     className="sg-media"
                     src={item.src}
                     alt={item.title}
+                    onLoad={item.media ? event => {
+                      const { naturalWidth, naturalHeight } = event.currentTarget;
+                      const aspect = templateAspect(naturalWidth, naturalHeight);
+                      setImageAspects(prev => prev[item.id] === aspect ? prev : { ...prev, [item.id]: aspect });
+                    } : undefined}
                     style={{ objectPosition: item.focal || '50% 50%' }}
                     decoding="async"
                   />
                 )}
 
                 <div className="sg-creator">
-                  <span className="sg-avatar" style={{ background: item.avatarBg }}>{item.avatarInitial}</span>
+                  <span className="sg-avatar" style={{ background: item.avatarBg }}>{item.media ? <LockKeyhole size={13} /> : item.avatarInitial}</span>
                   <span className="sg-creator-name">{item.creator}</span>
                 </div>
                 <div className="sg-scrim-bottom" />
@@ -593,7 +628,7 @@ export default function SparkGalleryModal({
       </div>
 
       {/* Upgraded Interactive Reference & Tiered Remix Dock */}
-      <div className="sg-dock" style={{ '--sg-accent': activeItem.accentHex } as CSSProperties}>
+      <div className="sg-dock" style={{ '--sg-accent': activeItem?.accentHex || '#7189d2' } as CSSProperties}>
         <input
           ref={fileInputRef}
           type="file"
@@ -626,7 +661,7 @@ export default function SparkGalleryModal({
                 aria-label="移除当前卡片参考"
                 title="移除参考"
                 onClick={() => {
-                  setCardAttached(false);
+                  setDetached(true);
                   setRemixOpen(false);
                 }}
               >
@@ -652,8 +687,8 @@ export default function SparkGalleryModal({
                 </div>
               </div>
             </div>
-          ) : (
-            <button type="button" className="sg-ref-restore-btn" onClick={() => setCardAttached(true)}>
+          ) : activeItem && (
+            <button type="button" className="sg-ref-restore-btn" onClick={() => setDetached(false)}>
               <RotateCcw size={12} aria-hidden="true" />
               <span>重新挂载「{activeItem.title}」作为参考</span>
             </button>
@@ -763,6 +798,7 @@ export default function SparkGalleryModal({
           </div>
         )}
 
+        {!activeItem && warning && <p className="sg-dock-error" role="alert">{warning}</p>}
         {dockError && <p className="sg-dock-error" role="alert">{dockError}</p>}
 
         {/* Bottom Action Toolbar */}
@@ -776,33 +812,36 @@ export default function SparkGalleryModal({
               title="上传本地参考素材"
             >
               <Plus size={16} />
+              {!activeItem && <span>添加参考素材</span>}
             </button>
-            <span className="sg-dock-tool" style={{ cursor: 'default' }}>
-              {activeItem.type === 'video' ? <VideoIcon size={15} aria-hidden="true" /> : <ImageIcon size={15} aria-hidden="true" />}
-              <span>{activeItem.mediaLabel}</span>
-            </span>
-            <button
-              type="button"
-              className={`sg-dock-tool${showRemixPanel ? ' is-active' : ''}`}
-              aria-expanded={showRemixPanel}
-              onClick={() => {
-                if (!cardAttached) {
-                  setCardAttached(true);
-                  setRemixOpen(true);
-                } else {
-                  setRemixOpen(v => !v);
-                }
-              }}
-              title={cardAttached ? '展开或收起当前素材的分级 Remix 槽位提示' : '重新挂载当前参考素材并展开 Remix 灵感'}
-            >
-              <Sparkles size={14} aria-hidden="true" />
-              <span>Remix 灵感</span>
-            </button>
+            {activeItem && <>
+              <span className="sg-dock-tool" style={{ cursor: 'default' }}>
+                {activeItem.type === 'video' ? <VideoIcon size={15} aria-hidden="true" /> : <ImageIcon size={15} aria-hidden="true" />}
+                <span>{activeItem.mediaLabel}</span>
+              </span>
+              <button
+                type="button"
+                className={`sg-dock-tool${showRemixPanel ? ' is-active' : ''}`}
+                aria-expanded={showRemixPanel}
+                onClick={() => {
+                  if (!cardAttached) {
+                    setDetached(false);
+                    setRemixOpen(true);
+                  } else {
+                    setRemixOpen(v => !v);
+                  }
+                }}
+                title={cardAttached ? '展开或收起当前素材的分级 Remix 槽位提示' : '重新挂载当前参考素材并展开 Remix 灵感'}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>Remix 灵感</span>
+              </button>
+            </>}
           </div>
           <button
             type="button"
             className="sg-submit-btn"
-            disabled={submitting}
+            disabled={submitting || (!activeItem && !promptInput.trim())}
             onClick={() => { void handleConfirmExecute(); }}
             aria-label="确认并进入控制台执行"
             title="确认并进入控制台执行 (Enter)"
@@ -913,7 +952,7 @@ export default function SparkGalleryModal({
             />
           )}
           <div className="sg-lightbox-caption" onClick={e => e.stopPropagation()}>
-            <span className="sg-avatar" style={{ background: zoomedItem.avatarBg, width: 20, height: 20, fontSize: 10 }}>{zoomedItem.avatarInitial}</span>
+            <span className="sg-avatar" style={{ background: zoomedItem.avatarBg, width: 20, height: 20, fontSize: 10 }}>{zoomedItem.media ? <LockKeyhole size={11} /> : zoomedItem.avatarInitial}</span>
             <span>{zoomedItem.creator}</span>
             <span style={{ opacity: 0.45 }}>·</span>
             <span>{zoomedItem.title}</span>

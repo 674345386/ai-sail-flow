@@ -1255,7 +1255,7 @@ app.post('/api/settings/keyframe-storage', (req, res) => {
 });
 app.get('/api/workspace', (_req, res) => res.json(defaultWorkspace));
 app.get('/api/media-library', (_req, res) => res.json(listLibraryMedia()));
-const libraryFilter = z.object({ kind: z.enum(['image', 'video']).optional(), query: z.string().max(240).optional() });
+const libraryFilter = z.object({ kind: z.enum(['image', 'video', 'template']).optional(), query: z.string().max(240).optional() });
 const libraryPageQuery = libraryFilter.extend({ sort: z.enum(['recent', 'oldest', 'name']).optional(), cursor: z.string().max(3200).optional() });
 app.get('/api/media-library/items', (req, res) => {
   const { kind, query, sort, cursor } = libraryPageQuery.parse(req.query);
@@ -1440,7 +1440,7 @@ app.post('/api/media-library/uploads/:kind', (req, res, next) => {
       // preview, project references and background cloud sync all see the same file.
       // In particular, do not hold the upload response open for video transcoding.
       const asset = await uploadedAsset(req.file, req.params.kind === 'video' ? 'video' : 'product', false);
-      const item = await collectUploadedAsset(asset, undefined, true, true);
+      const item = await collectUploadedAsset(asset, { reuseCanonical: true, template: req.query.template === '1' });
       if (item.filename && item.filename !== asset.filename) {
         fs.unlink(req.file.path, () => {});
         fs.unlink(`${req.file.path}.jpg`, () => {});
@@ -1480,7 +1480,7 @@ app.post('/api/projects/:id/assets/:kind', (req, res, next) => {
         const kind = String(req.params.kind) as Asset['kind'];
         if (kind === 'product' && req.file.size > 10 * 1024 * 1024) throw new HttpError(400, '单张产品图不能超过 10 MB。');
         const asset = await uploadedAsset(req.file, kind);
-        const item = kind !== 'audio' ? await collectUploadedAsset(asset, undefined, true, true) : undefined;
+        const item = kind !== 'audio' ? await collectUploadedAsset(asset, { reuseCanonical: true }) : undefined;
         if (item) {
           asset.mediaId = item.id;
           if (item.filename && item.filename !== asset.filename && fs.existsSync(workspaceUploadPath(item.filename))) {

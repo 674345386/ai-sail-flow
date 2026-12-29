@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { User } from '@supabase/supabase-js';
-import { Check, Cloud, CloudOff, Grid2X2, Image as ImageIcon, ListChecks, LoaderCircle, Search, Sparkles, Trash2, Upload, Video, X } from 'lucide-react';
-import type { LibraryCounts, LibraryMedia, LibraryPage, LibrarySort, MediaKind } from '../shared/media-library';
+import { Check, Cloud, CloudOff, Grid2X2, Image as ImageIcon, LayoutTemplate, ListChecks, LoaderCircle, Search, Sparkles, Trash2, Upload, Video, X } from 'lucide-react';
+import type { LibraryCounts, LibraryFilter, LibraryMedia, LibraryPage, LibrarySort, MediaKind } from '../shared/media-library';
 import type { Project, TierNewFrame, WorkspaceProject } from '../shared/domain';
 import { levelInfo } from '../shared/replication-levels';
 import { deleteLibraryMedia, loadMediaLibrary, loadMediaSelection, loadMediaStatus, syncMediaLibrary, uploadLibraryFiles, type LibrarySelectionItem, type MediaLibraryChange } from './mediaLibrary';
 import { publicAuthRequired } from './auth';
 import './asset-library.css';
 
-type Filter = 'all' | MediaKind | 'recent';
+type Filter = 'all' | LibraryFilter | 'recent';
 type Sort = LibrarySort;
 type Category = { id: Filter; label: string; icon: typeof Grid2X2 };
-const libraryCategories: Category[] = [{ id: 'all', label: '全部', icon: Grid2X2 }, { id: 'image', label: '图片', icon: ImageIcon }, { id: 'video', label: '视频', icon: Video }];
+const libraryCategories: Category[] = [
+  { id: 'all', label: '全部', icon: Grid2X2 },
+  { id: 'image', label: '图片', icon: ImageIcon },
+  { id: 'video', label: '视频', icon: Video },
+  { id: 'template', label: '模版库', icon: LayoutTemplate },
+];
 const modalCategories: Category[] = [...libraryCategories, { id: 'recent', label: '历史关键帧', icon: Sparkles }];
 const message = (error: unknown) => error instanceof Error ? error.message : '素材暂时无法读取，请重试。';
 function sizeLabel(size: number) { return size ? `${(size / 1024 / 1024).toFixed(1)} MB` : ''; }
@@ -62,9 +67,9 @@ function recentGeneratedMedia(project: Project | null, workspaceProject?: Worksp
   return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-const emptyCounts: LibraryCounts = { all: 0, image: 0, video: 0 };
+const emptyCounts: LibraryCounts = { all: 0, image: 0, video: 0, template: 0 };
 const emptyPage: LibraryPage = { items: [], counts: emptyCounts, matchingTotal: 0, indexing: false };
-function useLibrary(user: User | null, filter: Filter, query: string, sort: Sort, active = true) {
+export function useLibrary(user: User | null, filter: Filter, query: string, sort: Sort, active = true) {
   const userId = user?.id;
   const kind = filter === 'all' || filter === 'recent' ? undefined : filter;
   const search = query.trim();
@@ -103,7 +108,7 @@ function useLibrary(user: User | null, filter: Filter, query: string, sort: Sort
     const changed = (event: Event) => {
       const { deletedIds, uploaded, refresh } = (event as CustomEvent<MediaLibraryChange>).detail;
       const deleted = new Set(deletedIds);
-      const added = uploaded.filter(item => (!kind || item.kind === kind) && item.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+      const added = uploaded.filter(item => (kind === 'template' ? !!item.templateAt : !kind || item.kind === kind) && item.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
       if (deleted.size || added.length && sort === 'recent') setData(previous => {
         if (previous.scope !== scope) return previous;
         const items = new Map([...added].reverse().filter(item => sort === 'recent').map(item => [item.id, item]));
@@ -262,6 +267,8 @@ function SearchTools({ query, onQuery, sort, onSort, recentMode = false }: { que
 
 export function MediaLibraryPage({ user, onSelect, onSignIn }: { user: User | null; onSelect: (item: LibraryMedia) => void; onSignIn: () => void }) {
   const [filter, setFilter] = useState<Exclude<Filter, 'recent'>>('all');
+  const templates = filter === 'template';
+  const uploadLabel = templates ? '添加模版' : '添加素材';
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('recent');
   const { items: visible, counts, matchingTotal, loading, warning, nextCursor, refresh, loadMore } = useLibrary(user, filter, query, sort);
@@ -291,7 +298,7 @@ export function MediaLibraryPage({ user, onSelect, onSignIn }: { user: User | nu
       if (file.size > limit * 1024 * 1024) { setUploadError(`${file.name} 超过 ${limit} MB，请选择更小的文件。`); return; }
     }
     setUploading(true);
-    try { await uploadLibraryFiles(files); }
+    try { await uploadLibraryFiles(files, { template: templates }); }
     catch (error) { setUploadError(message(error)); }
     finally { setUploading(false); }
   };
@@ -331,7 +338,7 @@ export function MediaLibraryPage({ user, onSelect, onSignIn }: { user: User | nu
   };
   return <section className="all-media-page" tabIndex={-1}>
     <input ref={uploadInput} hidden type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.mov" onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ''; void uploadFiles(files); }} />
-    <header className="all-media-heading"><div><h1>所有媒体</h1><p>上传过的图片与视频，随时查看、随时复用。</p></div><div className="all-media-heading-actions"><button className="btn" type="button" aria-pressed={selecting} disabled={deleting || (!visible.length && !selecting)} onClick={() => { setSelecting(!selecting); clearSelection(); }}><ListChecks size={16} />{selecting ? '取消批量' : '批量管理'}</button><button className="btn primary" type="button" disabled={deleting || uploading} onClick={triggerUpload}>{uploading ? <><LoaderCircle className="spin" size={16} />正在上传…</> : <><Upload size={16} />添加素材</>}</button></div></header>
+    <header className="all-media-heading"><div><h1>所有媒体</h1><p>上传过的图片与视频，随时查看、随时复用。</p></div><div className="all-media-heading-actions"><button className="btn" type="button" aria-pressed={selecting} disabled={deleting || (!visible.length && !selecting)} onClick={() => { setSelecting(!selecting); clearSelection(); }}><ListChecks size={16} />{selecting ? '取消批量' : '批量管理'}</button><button className="btn primary" type="button" disabled={deleting || uploading} onClick={triggerUpload}>{uploading ? <><LoaderCircle className="spin" size={16} />正在上传…</> : <><Upload size={16} />{uploadLabel}</>}</button></div></header>
     <div className="all-media-toolbar"><div className="all-media-tabs"><Categories filter={filter} onFilter={next => { if (next !== 'recent') { setFilter(next); clearSelection(); } }} counts={counts} categories={libraryCategories} /></div><SearchTools query={query} onQuery={next => { setQuery(next); clearSelection(); }} sort={sort} onSort={setSort} /></div>
     <div className="media-sync-note"><Cloud size={14} />{!publicAuthRequired ? <span>本机上传的素材保存在当前设备</span> : user ? <><span>{syncing ? '正在同步到云端…' : '已启用私有云端素材库'}</span><button type="button" disabled={syncing} onClick={() => void sync()}>同步素材</button></> : <><span>登录后查看账号的私有素材库</span><button type="button" onClick={onSignIn}>登录</button></>}</div>
     {selecting && <div className="all-media-selection-bar"><label className="all-media-select-all"><input type="checkbox" checked={allSelected} ref={node => { if (node) node.indeterminate = selectedItems.length > 0 && !allSelected; }} disabled={deleting || selectingAll || !visible.length} onChange={() => void toggleAll()} />全选当前结果</label><span role="status">{`已选择 ${selectedItems.length} 个素材`}</span><button className="btn media-bulk-delete" type="button" disabled={deleting || selectingAll || !selectedItems.length} onClick={async () => { if (await remove(selectedItems)) clearSelection(); }}>{deleting ? <LoaderCircle className="spin" size={15} /> : <Trash2 size={15} />}{deleting ? '正在删除…' : `删除所选 (${selectedItems.length})`}</button></div>}
@@ -341,7 +348,7 @@ export function MediaLibraryPage({ user, onSelect, onSignIn }: { user: User | nu
     {visible.length ? <div className="all-media-grid">{visible.map(item => <div className="all-media-item" key={item.id}><button type="button" className={`all-media-card ${selecting && selection.has(item.id) ? 'selected' : ''}`} disabled={deleting} onClick={() => selecting ? toggleSelection(item) : onSelect(item)} aria-pressed={selecting ? selection.has(item.id) : undefined} aria-label={`${selecting ? selection.has(item.id) ? '取消选择' : '选择' : '查看'} ${item.name}`}>
       <Thumbnail item={item} /><span className="all-media-card-name" title={item.name}>{item.name}</span><span className="all-media-card-meta">{item.kind === 'image' ? '图片' : '视频'}{sizeLabel(item.size) && ` · ${sizeLabel(item.size)}`}<BackupStatus item={item} size={12} /></span>
       {selecting && <span className="media-select-mark" aria-hidden="true">{selection.has(item.id) && <Check size={15} />}</span>}
-    </button>{!selecting && <DeleteMediaButton item={item} disabled={deleting} onDelete={() => void remove([item])} />}</div>)}</div> : <div className="asset-library-empty">{loading ? <><LoaderCircle className="spin" size={24} /><span>正在读取素材…</span></> : <><Grid2X2 size={30} /><strong>{query ? '没有找到匹配的素材' : '这里会收录你上传的素材'}</strong><span>{query ? '试试其他名称或分类。' : '添加图片或视频，之后可以在不同创意中引用。'}</span>{!query && <button className="btn" type="button" disabled={uploading} onClick={triggerUpload}>{uploading ? '正在上传…' : '添加素材'}</button>}</>}</div>}
+    </button>{!selecting && <DeleteMediaButton item={item} disabled={deleting} onDelete={() => void remove([item])} />}</div>)}</div> : <div className="asset-library-empty">{loading ? <><LoaderCircle className="spin" size={24} /><span>正在读取素材…</span></> : <><Grid2X2 size={30} /><strong>{query ? '没有找到匹配的素材' : templates ? '还没有个人模版' : '这里会收录你上传的素材'}</strong><span>{query ? '试试其他名称或分类。' : templates ? '添加图片或视频，随时在 Spark 中用作创作参考。' : '添加图片或视频，之后可以在不同创意中引用。'}</span>{!query && <button className="btn" type="button" disabled={uploading} onClick={triggerUpload}>{uploading ? '正在上传…' : uploadLabel}</button>}</>}</div>}
     {nextCursor && <LibraryMore loading={loading} auto={!warning} load={loadMore} />}
     {confirmation}
   </section>;
@@ -359,7 +366,7 @@ export default function AssetLibrary(props: AssetLibraryProps) {
 
 function AssetLibraryDialog({ open, user, target, initialSelection, onClose, onReference, onSignIn, project = null, workspaceProject = null }: AssetLibraryProps) {
   const [selected, setSelected] = useState<LibraryMedia | null>(initialSelection || null);
-  const [filter, setFilter] = useState<Filter>(target);
+  const [filter, setFilter] = useState<Filter>(initialSelection?.templateAt ? 'template' : target);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('recent');
   const { items, counts, loading, warning, nextCursor, refresh, loadMore } = useLibrary(user, filter, filter === 'recent' ? '' : query, sort, open);
@@ -411,8 +418,9 @@ function AssetLibraryDialog({ open, user, target, initialSelection, onClose, onR
     }
     setBusy('正在上传并收录素材…');
     try {
-      const uploaded = await uploadLibraryFiles(files);
-      setFilter(target); setQuery(''); setSelected(uploaded.at(-1) || null);
+      const template = filter === 'template';
+      const uploaded = await uploadLibraryFiles(files, { template });
+      setFilter(template ? 'template' : target); setQuery(''); setSelected(uploaded.at(-1) || null);
     } catch (error) { setError(message(error)); }
     finally { setBusy(''); }
   };
@@ -430,12 +438,12 @@ function AssetLibraryDialog({ open, user, target, initialSelection, onClose, onR
       <div className="asset-library-body">
         <aside className="asset-library-categories"><Categories filter={filter} onFilter={setFilter} counts={counts} categories={modalCategories} recentCount={recentItems.length} />
           <div className="asset-library-account"><Cloud size={14} /><small>{publicAuthRequired ? '私有云端素材' : '当前设备素材'}</small>{publicAuthRequired && !user && <button type="button" disabled={!!busy} onClick={onSignIn}>登录</button>}</div>
-          <button className="asset-library-local-upload" type="button" disabled={!!busy} onClick={() => input.current?.click()}><Upload size={16} /><span>本地上传内容</span></button>
+          <button className="asset-library-local-upload" type="button" disabled={!!busy} onClick={() => input.current?.click()}><Upload size={16} /><span>{filter === 'template' ? '添加模版' : '本地上传内容'}</span></button>
           <input ref={input} hidden type="file" multiple={target !== 'video'} accept={target === 'image' ? 'image/jpeg,image/png,image/webp' : target === 'video' ? 'video/mp4,video/quicktime,video/webm,.mov' : 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.mov'} onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ''; void upload(files); }} />
         </aside>
         <div className="asset-library-results">{visible.length ? <div className="asset-library-list">{visible.map(item => <div className="asset-library-item" key={item.id}><button type="button" className={`asset-library-row ${current?.id === item.id ? 'selected' : ''}`} disabled={!!busy} aria-pressed={current?.id === item.id} onClick={() => setSelected(item)}>
           <Thumbnail item={item} /><span className="asset-library-row-text"><strong title={item.name}>{item.name}</strong><small>{item.kind === 'image' ? '图片' : '视频'}<BackupStatus item={item} size={11} /></small></span>{current?.id === item.id && <Check size={14} />}
-        </button>{!item.id.startsWith('recent:') && <DeleteMediaButton item={item} disabled={!!busy} onDelete={async () => { if (await remove([item])) setSelected(previous => previous?.id === item.id ? null : previous); }} />}</div>)}</div> : <div className="asset-library-empty">{loading && filter !== 'recent' ? <><LoaderCircle className="spin" size={22} /><span>正在读取素材…</span></> : <><Grid2X2 size={26} /><strong>{query ? '没有匹配的素材' : filter === 'recent' ? '这项创意没有旧版生成的关键帧' : '还没有这类素材'}</strong><span>{query ? '试试其他名称或分类。' : filter === 'recent' ? '可在当前任务素材或任务进度中查看新生成的素材。' : '点击左下角“本地上传内容”，收录第一份素材。'}</span></>}</div>}{filter !== 'recent' && nextCursor && <LibraryMore loading={loading} auto={!warning} load={loadMore} />}</div>
+        </button>{!item.id.startsWith('recent:') && <DeleteMediaButton item={item} disabled={!!busy} onDelete={async () => { if (await remove([item])) setSelected(previous => previous?.id === item.id ? null : previous); }} />}</div>)}</div> : <div className="asset-library-empty">{loading && filter !== 'recent' ? <><LoaderCircle className="spin" size={22} /><span>正在读取素材…</span></> : <><Grid2X2 size={26} /><strong>{query ? '没有匹配的素材' : filter === 'recent' ? '这项创意没有旧版生成的关键帧' : '还没有这类素材'}</strong><span>{query ? '试试其他名称或分类。' : filter === 'recent' ? '可在当前任务素材或任务进度中查看新生成的素材。' : filter === 'template' ? '添加图片或视频，随时在 Spark 中用作创作参考。' : '点击左下角“本地上传内容”，收录第一份素材。'}</span></>}</div>}{filter !== 'recent' && nextCursor && <LibraryMore loading={loading} auto={!warning} load={loadMore} />}</div>
         <aside className="asset-library-preview"><div className="asset-library-preview-media">{current ? current.kind === 'image' ? <img key={current.id} src={current.url} alt={current.name} /> : <video key={current.id} src={current.url} poster={current.thumbnail} controls playsInline preload="metadata" /> : <div className="asset-library-preview-empty"><ImageIcon size={34} /><span>选择素材预览</span></div>}</div>
           <div className="asset-library-preview-info"><strong title={current?.name}>{current?.name || '素材预览'}</strong><span>{current ? `${current.kind === 'image' ? '图片' : '视频'}${sizeLabel(current.size) ? ` · ${sizeLabel(current.size)}` : ''}` : '可引用到当前创意'}</span>{current && <MediaMetadata item={current} />}{current && !compatible && <small>当前入口仅可引用{target === 'image' ? '图片' : '视频'}，可切换左侧分类。</small>}</div>
           <button className="asset-library-add" type="button" disabled={!compatible || !!busy} onClick={() => void reference()}>{busy ? <><LoaderCircle className="spin" size={16} />{busy}</> : '添加到当前创意'}</button>

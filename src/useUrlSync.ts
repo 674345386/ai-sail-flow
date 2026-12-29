@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, type MouseEvent } from 'react';
 import { readAuthCallback, supabase } from './auth';
 export type ComponentLibraryRoute = { kind: 'components'; creativeId?: string };
 export type AppRoute =
-  | { kind: 'landing'; mode?: 'agent' }
+  | { kind: 'landing'; mode?: 'agent' | 'templates' }
   | { kind: 'library' }
   | { kind: 'jobs' }
   | ComponentLibraryRoute
@@ -23,6 +23,7 @@ export function parseRoute(pathname: string, search = ''): AppRoute | null {
   const parts = pathname.split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return part; } });
   if (!parts.length) return { kind: 'landing' };
   if (parts[0] === 'agent' && parts.length === 1) return { kind: 'landing', mode: 'agent' };
+  if (parts[0] === 'templates' && parts.length === 1) return { kind: 'landing', mode: 'templates' };
   if (parts[0] === 'library' && parts.length === 1) return { kind: 'library' };
   if (parts[0] === 'jobs' && parts.length === 1) return { kind: 'jobs' };
   if (parts[0] === 'creative' && parts[1] === 'new' && parts.length === 2) {
@@ -36,7 +37,7 @@ export function parseRoute(pathname: string, search = ''): AppRoute | null {
 }
 
 export function routePath(route: AppRoute): string {
-  if (route.kind === 'landing') return route.mode === 'agent' ? '/agent' : '/';
+  if (route.kind === 'landing') return route.mode ? `/${route.mode}` : '/';
   if (route.kind === 'library') return '/library';
   if (route.kind === 'jobs') return '/jobs';
   if (route.kind === 'components') return route.creativeId
@@ -72,12 +73,13 @@ export function replaceNextUrl() { replaceNext = true; }
 // While an auth callback (/auth/callback, ?code=, #access_token) is still in the URL, leave it to auth.ts.
 const authCallbackPending = () => !!supabase && readAuthCallback().active;
 
-export function useUrlSync({ path, title, ready, paused, onRoute }: {
+export function useUrlSync({ path, title, ready, paused, onRoute, historyState }: {
   path: string; // desired pathname for the current state; '' = unknown yet
   title: string;
   ready: boolean; // initial URL has been applied to state
   paused: boolean; // a transition is in progress (e.g. busy); wait for it to settle
   onRoute: (route: AppRoute) => Promise<void> | void; // apply a URL (back/forward) to state
+  historyState?: Record<string, unknown>;
 }) {
   const onRouteRef = useRef(onRoute);
   const readyRef = useRef(ready);
@@ -92,7 +94,7 @@ export function useUrlSync({ path, title, ready, paused, onRoute }: {
     replaceNext = false;
     if (path === window.location.pathname || path === window.location.pathname + window.location.search) return;
     if (replace) window.history.replaceState(null, '', path);
-    else window.history.pushState(null, '', path);
+    else window.history.pushState(historyState ?? null, '', path);
   });
 
   useEffect(() => { if (title && document.title !== title) document.title = title; }, [title]);

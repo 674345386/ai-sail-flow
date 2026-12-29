@@ -35,20 +35,27 @@ async function fileHash(filename: string) {
   for await (const chunk of fs.createReadStream(workspaceUploadPath(filename))) hash.update(chunk);
   return hash.digest('hex');
 }
-export async function collectUploadedAsset(asset: Asset, createdAt = new Date().toISOString(), restoreDeleted = true, reuseCanonical = false) {
+type CollectOptions = { createdAt?: string; restoreDeleted?: boolean; reuseCanonical?: boolean; template?: boolean };
+export async function collectUploadedAsset(asset: Asset, { createdAt = new Date().toISOString(), restoreDeleted = true, reuseCanonical, template }: CollectOptions = {}) {
   if (!isUserUploadFilename(asset.filename)) throw new Error('任务素材仅保存在本机，不能自动收录到素材库。');
   const id = await fileHash(asset.filename);
   const { entries: media } = catalog();
   const existing = media.get(id);
   if (existing?.deletedAt && !restoreDeleted) return existing;
+  const templateAt = template ? createdAt : !existing?.deletedAt && (existing?.templateAt || cloudLibraryItem(id)?.templateAt);
+  let item: StoredLibraryMedia;
   if (existing && !existing.deletedAt && fs.existsSync(workspaceUploadPath(existing.filename!))) {
-    if (!reuseCanonical && asset.filename !== existing.filename && !existing.aliases?.includes(asset.filename)) {
-      existing.aliases = [...(existing.aliases || []), asset.filename]; persist();
-    }
-    return existing;
+    const alias = !reuseCanonical && asset.filename !== existing.filename && !existing.aliases?.includes(asset.filename);
+    if (!alias && !template) return existing;
+    item = { ...existing };
+    if (alias) item.aliases = [...(existing.aliases || []), asset.filename];
+  } else {
+    item = { ...asset, id, kind: asset.kind === 'video' ? 'video' : 'image', createdAt, origin: 'user-upload' };
   }
-  const item: LibraryMedia = { ...asset, id, kind: asset.kind === 'video' ? 'video' : 'image', createdAt, origin: 'user-upload' };
-  media.set(id, item); persist();
+  if (templateAt) item.templateAt = templateAt;
+  media.set(id, item);
+  try { persist(); }
+  catch (error) { if (existing) media.set(id, existing); else media.delete(id); throw error; }
   return item;
 }
 export function availableLocalMedia() {
@@ -97,6 +104,10 @@ const cloudCatalog = workspaceResource(() => {
 });
 export function cloudLibraryInitialized() { return cloudCatalog().initialized; }
 export function cloudLibraryItem(id: string) { return mediaWasDeleted(id) ? undefined : cloudCatalog().items.get(id); }
+export function templateBackupNeeded(id: string, remote = cloudLibraryItem(id)) {
+  const item = catalog().entries.get(id);
+  return !!item?.templateAt && !item.deletedAt && !remote?.templateAt;
+}
 export function mediaBackupFailed(id: string) { return cloudCatalog().failed.has(id); }
 export function queuedMediaBackups() { return cloudCatalog().queued; }
 export function updateCloudLibrary(change: { replace?: CloudLibraryMedia[]; uploaded?: CloudLibraryMedia; queued?: string; settled?: string; failed?: string; deleted?: readonly string[] }) {
@@ -109,34 +120,40 @@ export function updateCloudLibrary(change: { replace?: CloudLibraryMedia[]; uplo
   if (change.queued) queued.add(change.queued);
   if (change.settled) queued.delete(change.settled);
   if (change.failed) { failed.add(change.failed); queued.delete(change.failed); }
-  for (const id of items.keys()) {
+  for (const [id, remote] of items) {
+    if (templateBackupNeeded(id, remote)) continue;
     failed.delete(id);
-    if (items.get(id)?.coverPath) queued.delete(id);
+    if (remote.coverPath) queued.delete(id);
   }
   for (const id of change.deleted || []) { items.delete(id); failed.delete(id); queued.delete(id); }
-  if (change.uploaded) queued.delete(change.uploaded.id);
+  if (change.uploaded && !templateBackupNeeded(change.uploaded.id, change.uploaded)) queued.delete(change.uploaded.id);
   const temporary = `${index.filename}.${randomUUID()}.tmp`;
   fs.writeFileSync(temporary, JSON.stringify({ initialized, items: [...items.values()], failedIds: [...failed], queuedIds: [...queued] }), { mode: 0o600 });
   fs.renameSync(temporary, index.filename);
   Object.assign(index, { initialized, items, failed, queued });
 }
 
-type MediaOrderKey = Pick<LibraryMedia, 'id' | 'name' | 'createdAt'>;
+type MediaOrderKey = Pick<LibraryMedia, 'id' | 'name' | 'createdAt' | 'templateAt'>;
 const thumbnailUrl = (id: string) => `/media/library/${encodeURIComponent(id)}/thumbnail`;
 const originalUrl = (id: string) => `/media/library/${encodeURIComponent(id)}/original`;
 function queryLibrary(options: LibraryQuery) {
   const local = new Map(availableLocalMedia().map(item => [item.id, item]));
   const cloud = cloudCatalog().items;
   const combined = new Map<string, LibraryMedia>(cloud);
-  for (const [id, item] of local) combined.set(id, item);
-  const counts = { all: 0, image: 0, video: 0 };
+  for (const [id, item] of local) {
+    const templateAt = item.templateAt || cloud.get(id)?.templateAt;
+    combined.set(id, templateAt && !item.templateAt ? { ...item, templateAt } : item);
+  }
+  const counts = { all: 0, image: 0, video: 0, template: 0 };
   const matches: LibraryMedia[] = [];
   const query = options.query?.trim().toLocaleLowerCase() || '';
   for (const item of combined.values()) {
     if (mediaWasDeleted(item.id)) continue;
     counts.all++;
     counts[item.kind]++;
-    if ((!options.kind || item.kind === options.kind) && item.name.toLocaleLowerCase().includes(query)) matches.push(item);
+    if (item.templateAt) counts.template++;
+    const matchesKind = options.kind === 'template' ? !!item.templateAt : !options.kind || item.kind === options.kind;
+    if (matchesKind && item.name.toLocaleLowerCase().includes(query)) matches.push(item);
   }
   return { counts, matches, local, cloud };
 }
@@ -146,28 +163,29 @@ export function librarySelection(options: LibraryQuery) {
 }
 export function libraryPage(options: LibraryQuery, backup: (id: string) => MediaBackup | undefined, indexing: boolean, warning?: string): LibraryPage {
   const { counts, matches, local, cloud } = queryLibrary(options);
+  const sortDate = (item: MediaOrderKey) => options.kind === 'template' && item.templateAt || item.createdAt;
   const compare = (a: MediaOrderKey, b: MediaOrderKey) =>
-    (options.sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN') : (options.sort === 'oldest' ? 1 : -1) * a.createdAt.localeCompare(b.createdAt))
+    (options.sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN') : (options.sort === 'oldest' ? 1 : -1) * sortDate(a).localeCompare(sortDate(b)))
     || a.id.localeCompare(b.id);
   let cursor: MediaOrderKey | undefined;
   if (options.cursor) {
     try {
       const value = JSON.parse(Buffer.from(options.cursor, 'base64url').toString('utf8'));
-      if (typeof value?.id === 'string' && typeof value.name === 'string' && typeof value.createdAt === 'string') cursor = value;
+      if (typeof value?.id === 'string' && typeof value.name === 'string' && typeof value.createdAt === 'string') cursor = { id: value.id, name: value.name, createdAt: value.createdAt };
     } catch { /* An obsolete cursor starts a fresh page. */ }
   }
   const limit = options.limit || 40;
   const page = matches.filter(item => !cursor || compare(item, cursor) > 0).sort(compare).slice(0, limit + 1);
   const last = page.length > limit ? page[limit - 1] : undefined;
   const nextCursor = last
-    ? Buffer.from(JSON.stringify({ id: last.id, name: last.name, createdAt: last.createdAt })).toString('base64url')
+    ? Buffer.from(JSON.stringify({ id: last.id, name: last.name, createdAt: sortDate(last) })).toString('base64url')
     : undefined;
   if (last) page.pop();
   const localDetails = new Map(associate(page.flatMap(item => local.get(item.id) || [])).map(item => [item.id, item]));
   const items = page.map(item => {
     const details = localDetails.get(item.id);
     const remote = cloud.get(item.id);
-    if (details) return { ...details, thumbnail: thumbnailUrl(item.id), cloudPath: remote?.cloudPath, backup: backup(item.id) };
+    if (details) return { ...details, templateAt: item.templateAt, thumbnail: thumbnailUrl(item.id), cloudPath: remote?.cloudPath, backup: backup(item.id) };
     const { coverPath, ...fields } = remote!;
     return { ...fields, url: originalUrl(item.id), thumbnail: coverPath || item.kind === 'image' ? thumbnailUrl(item.id) : undefined, backup: 'synced' as const };
   });
@@ -218,7 +236,7 @@ export async function initializeMediaLibrary() {
     for (const asset of project.assets) {
       if (asset.kind === 'audio') continue;
       if (!isUserUploadFilename(asset.filename) || known.has(asset.filename) || !fs.existsSync(workspaceUploadPath(asset.filename))) continue;
-      await collectUploadedAsset(asset, fs.statSync(workspaceUploadPath(asset.filename)).birthtime.toISOString(), false); known.add(asset.filename);
+      await collectUploadedAsset(asset, { createdAt: fs.statSync(workspaceUploadPath(asset.filename)).birthtime.toISOString(), restoreDeleted: false }); known.add(asset.filename);
     }
   }
   for (const filename of fs.readdirSync(workspaceUploadDir())) {
@@ -229,6 +247,6 @@ export async function initializeMediaLibrary() {
     const info = fs.statSync(absolute), video = type.mime.startsWith('video/');
     await collectUploadedAsset({ id: randomUUID(), kind: video ? 'video' : 'product', filename,
       name: `历史上传-${filename.slice(0, 8)}.${type.ext}`, mime: type.mime, size: info.size, url: `/media/${filename}`,
-      ...(video && fs.existsSync(`${absolute}.jpg`) ? { thumbnail: `/media/${filename}.jpg` } : {}) }, info.birthtime.toISOString(), false);
+      ...(video && fs.existsSync(`${absolute}.jpg`) ? { thumbnail: `/media/${filename}.jpg` } : {}) }, { createdAt: info.birthtime.toISOString(), restoreDeleted: false });
   }
 }

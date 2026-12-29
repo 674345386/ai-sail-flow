@@ -50,6 +50,7 @@ const AgentLandingPage = lazy(() => import('./AgentLandingPage'));
 const LangfuseDevConsole = lazy(() => import('./LangfuseDevConsole'));
 const ComponentStudio = lazy(() => import('./component-comparison/ComponentStudio'));
 const studioOAuthOriginKey = 'sail-component-library-oauth-creative';
+const templatesOAuthOriginKey = 'sail-templates-oauth';
 
 type Status = {
   model?: string; effort?: string; configured?: boolean;
@@ -149,9 +150,16 @@ export default function App() {
   const [focusRequest, setFocusRequest] = useState(0);
   const [status, setStatus] = useState<Status>({ videoGeneration: { configured: false } });
   const [showLanding, setShowLanding] = useState(true);
-  const [sparkModal, setSparkModal] = useState<{ open: boolean; itemId?: string }>({ open: false });
+  const [sparkModal, setSparkModal] = useState<{ open: boolean; itemId?: string }>(() => {
+    const route = currentRoute();
+    return { open: route?.kind === 'landing' && route.mode === 'templates', itemId: window.history.state?.sparkItemId };
+  });
   const openSparkModal = useCallback((itemId?: string) => setSparkModal({ open: true, itemId }), []);
-  const closeSparkModal = useCallback(() => setSparkModal({ open: false }), []);
+  const closeSparkModal = useCallback(() => {
+    if (window.history.state?.sparkFromApp) { window.history.back(); return; }
+    replaceNextUrl();
+    setSparkModal({ open: false });
+  }, []);
   const [componentLibrary, setComponentLibrary] = useState<ComponentLibraryRoute | null>(() => {
     const route = currentRoute();
     return route?.kind === 'components' ? route : null;
@@ -163,6 +171,7 @@ export default function App() {
   const [agentEntryDraft, setAgentEntryDraft] = useState<{ id: string; text: string; autoSubmit?: boolean } | null>(null);
   const agentEntryStarting = useRef(false);
   const pendingAgentFiles = useRef<File[]>([]);
+  const pendingLibraryId = useRef<string | undefined>(undefined);
   const pendingAgentAutoSubmit = useRef(false);
   const consumeAgentEntryDraft = useCallback(() => setAgentEntryDraft(null), []);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
@@ -430,6 +439,12 @@ export default function App() {
     const finishCallback = () => {
       clearAuthCallback();
       try {
+        if (sessionStorage.getItem(templatesOAuthOriginKey)) {
+          sessionStorage.removeItem(templatesOAuthOriginKey);
+          window.history.replaceState(null, '', routePath({ kind: 'landing', mode: 'templates' }));
+          setSparkModal({ open: true });
+          return;
+        }
         const id = sessionStorage.getItem(studioOAuthOriginKey);
         if (id === null) return;
         sessionStorage.removeItem(studioOAuthOriginKey);
@@ -451,8 +466,10 @@ export default function App() {
       if (callback.active) {
         finishCallback();
         if (data.session) {
-          if (requestedRoute?.kind === 'landing') pendingLandingLaunchpadRef.current = true;
-          replaceNextUrl(); setProfileSetupPrompt(isNewUserFirstLogin(data.session.user)); setShowLanding(false); setAuthOpen(false);
+          const restored = currentRoute();
+          const inTemplates = restored?.kind === 'landing' && restored.mode === 'templates';
+          if (!inTemplates && requestedRoute?.kind === 'landing') pendingLandingLaunchpadRef.current = true;
+          replaceNextUrl(); setProfileSetupPrompt(isNewUserFirstLogin(data.session.user)); setShowLanding(inTemplates); setAuthOpen(false);
         }
         else { setAuthOpen(true); if (!failure) setAuth(current => ({ ...current, error: '登录授权未完成，请重新开始登录。' })); }
       }
@@ -504,6 +521,8 @@ export default function App() {
       if (error) throw error;
       if (!data.url) throw new Error(pick(AUTH_TEXT).status.incomplete);
       try {
+        if (sparkModal.open) sessionStorage.setItem(templatesOAuthOriginKey, '1');
+        else sessionStorage.removeItem(templatesOAuthOriginKey);
         if (componentLibrary) sessionStorage.setItem(studioOAuthOriginKey, componentLibrary.creativeId || '');
         else sessionStorage.removeItem(studioOAuthOriginKey);
       } catch { /* Tab storage is optional. */ }
@@ -535,8 +554,8 @@ export default function App() {
       if (!data.session || !data.user) throw new Error(pick(AUTH_TEXT).status.incomplete);
       setProfileSetupPrompt(isNewUserFirstLogin(data.user));
       setAuth(current => ({ ...current, session: data.session, user: data.user, status: pick(AUTH_TEXT).status.success, error: '' }));
-      if (showLanding && pendingAgentPrompt === null) pendingLandingLaunchpadRef.current = true;
-      setAuthCode(''); setAuthStage('email'); setAuthOpen(false); setShowLanding(false);
+      if (showLanding && !sparkModal.open && pendingAgentPrompt === null) pendingLandingLaunchpadRef.current = true;
+      setAuthCode(''); setAuthStage('email'); setAuthOpen(false); setShowLanding(sparkModal.open);
     } catch (error) { setAuth(current => ({ ...current, status: '', error: authErrorMessage(error) })); }
     finally { authRequest.current = false; setAuth(current => ({ ...current, busy: false })); }
   };
@@ -803,13 +822,14 @@ export default function App() {
     if (profileWelcomeOpen || pendingAgentPrompt !== null || !routeReady || !workspaceVisible) return;
     enterWorkspace();
   }, [componentLibrary, inviteGate.enabled, inviteGate.verified, auth.initialized, auth.session?.user.id, profileWelcomeOpen, pendingAgentPrompt, routeReady, workspaceVisible]);
-  const startAgentEntry = (prompt: string, files: File[] = [], options?: { autoSubmit?: boolean }) => {
+  const startAgentEntry = (prompt: string, files: File[] = [], options?: { autoSubmit?: boolean; libraryId?: string }) => {
     if (busy || agentEntryStarting.current) return;
-    if (!prompt.trim() && files.length === 0) {
+    if (!prompt.trim() && files.length === 0 && !options?.libraryId) {
       enterWorkspace();
       return;
     }
     pendingAgentFiles.current = files;
+    pendingLibraryId.current = options?.libraryId;
     pendingAgentAutoSubmit.current = Boolean(options?.autoSubmit);
     try { sessionStorage.setItem('sail-agent-entry-prompt', prompt); } catch { /* The in-memory draft still works. */ }
     setPendingAgentPrompt(prompt);
@@ -821,6 +841,7 @@ export default function App() {
   const clearAgentEntry = () => {
     setPendingAgentPrompt(null);
     pendingAgentFiles.current = [];
+    pendingLibraryId.current = undefined;
     pendingAgentAutoSubmit.current = false;
     try { sessionStorage.removeItem('sail-agent-entry-prompt'); } catch { /* Storage is optional. */ }
   };
@@ -838,6 +859,9 @@ export default function App() {
         const title = pendingAgentPrompt.trim().replace(/\s+/g, ' ').slice(0, 40) || (getLang() === 'en' ? 'New creative' : '新的创意');
         const parentProjectId = current.current?.parentProjectId;
         let next = await api<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ title, ...(parentProjectId ? { parentProjectId } : {}) }) });
+        if (pendingLibraryId.current) {
+          next = await api<Project>(`/api/projects/${next.id}/library-assets`, { method: 'POST', body: JSON.stringify({ mediaId: pendingLibraryId.current }) });
+        }
         for (const file of pendingAgentFiles.current) {
           const mediaKind = promptMediaKind(file);
           if (!mediaKind) throw new Error('不支持的附件类型，请选择视频、图片或音频。');
@@ -845,7 +869,7 @@ export default function App() {
           const body = new FormData(); body.append('file', file);
           next = await api<Project>(`/api/projects/${next.id}/assets/${kind}`, { method: 'POST', body });
         }
-        if (pendingAgentFiles.current.length) mediaChanged();
+        if (pendingLibraryId.current || pendingAgentFiles.current.length) mediaChanged();
         adopt(next, { status: 'idle', messages: [] });
         setLandingMode('agent');
         setShowMediaLibrary(false);
@@ -885,6 +909,13 @@ export default function App() {
     } finally { setBusy(''); }
   };
   const applyRoute = async (route: AppRoute) => {
+    if (route.kind === 'landing' && route.mode === 'templates') {
+      setComponentLibrary(null);
+      if (showLanding) setLandingMode('home');
+      setSparkModal({ open: true, itemId: window.history.state?.sparkItemId });
+      return;
+    }
+    setSparkModal({ open: false });
     if (route.kind === 'components') {
       setComponentLibrary(route);
       setSidebarOpen(false);
@@ -892,7 +923,7 @@ export default function App() {
     }
     setComponentLibrary(null);
     if (route.kind === 'landing') {
-      setLandingMode(route.mode || 'home');
+      setLandingMode(route.mode === 'agent' ? 'agent' : 'home');
       setShowLanding(true);
       return;
     }
@@ -924,18 +955,27 @@ export default function App() {
     setShowLangfuseDev(true);
     setSidebarOpen(false);
   };
-  const viewRoute: AppRoute | null = componentLibrary ?? (showLanding
-    ? { kind: 'landing', ...(landingMode === 'agent' ? { mode: 'agent' as const } : {}) }
+  const viewRoute: AppRoute | null = componentLibrary ?? (sparkModal.open
+    ? { kind: 'landing', mode: 'templates' }
+    : showLanding ? { kind: 'landing', mode: landingMode === 'agent' ? 'agent' : undefined }
     : showGenerationTasks ? { kind: 'jobs' } : showMediaLibrary ? { kind: 'library' }
     : project && isDraft(project) ? { kind: 'draft', parentProjectId: project.parentProjectId || defaultProjectId }
     : project ? { kind: 'creative', id: project.id } : null);
-  const viewTitle = !viewRoute || viewRoute.kind === 'landing'
+  const viewTitle = viewRoute?.kind === 'landing' && viewRoute.mode === 'templates' ? `Spark · 模版库 · ${appTitle}`
+    : !viewRoute || viewRoute.kind === 'landing'
     ? `${appTitle} · ${landingMode === 'agent' ? 'Agent 创作空间' : 'AI 创作工作台'}`
     : viewRoute.kind === 'components' ? `组件实验室 · ${appTitle}`
     : viewRoute.kind === 'jobs' ? `任务进度 · ${appTitle}`
     : viewRoute.kind === 'library' ? `所有媒体 · ${appTitle}`
     : `${project?.title.trim() || '未命名创意'} · 创作 Agent · ${appTitle}`;
-  useUrlSync({ path: viewRoute ? routePath(viewRoute) : '', title: viewTitle, ready: !!componentLibrary || routeReady && workspaceVisible, paused: !!busy && !showLanding && !showGenerationTasks, onRoute: applyRoute });
+  // Public landing routes (including Spark) also support history before workspace sign-in.
+  const publicRouteReady = showLanding && currentRoute()?.kind === 'landing';
+  useUrlSync({
+    path: viewRoute ? routePath(viewRoute) : '', title: viewTitle,
+    ready: publicRouteReady || !!componentLibrary || routeReady && workspaceVisible,
+    paused: !!busy && !showLanding && !showGenerationTasks, onRoute: applyRoute,
+    historyState: sparkModal.open ? { sparkFromApp: true, sparkItemId: sparkModal.itemId } : undefined,
+  });
 
   const L = useDict(LANDING);
   const profileDialogTheme = showLanding && !componentLibrary ? 'dark' : agentTheme.chatTheme === 'studio-white' ? 'light' : 'dark';
@@ -984,7 +1024,7 @@ export default function App() {
   const profileDialog = profileWelcomeOpen && auth.user ? <WelcomeProfileDialog key={auth.user.id} user={auth.user} avatarUrl={accountAvatar} firstRun={profileSetupPrompt && needsProfileSetup(auth.user)} theme={profileDialogTheme} onCancel={() => { setProfileEditing(false); setProfileSetupPrompt(false); }} onComplete={user => {
     setPendingBloub(null);
     setAuth(current => current.user?.id === user.id ? { ...current, user, session: current.session ? { ...current.session, user } : null } : current);
-    setProfileEditing(false); setProfileSetupPrompt(false); setAuthOpen(false); setShowLanding(false);
+    setProfileEditing(false); setProfileSetupPrompt(false); setAuthOpen(false); setShowLanding(sparkModal.open);
   }} /> : null;
   const handleInviteVerified = () => {
     setInviteGate({ initialized: true, enabled: true, verified: true });
@@ -1018,11 +1058,18 @@ export default function App() {
   const landingVisible = !componentLibrary && (showLanding || inviteBlocked || (publicAuthRequired && !auth.session));
   const sparkGallery = (
     <SparkGalleryModal
-      open={sparkModal.open}
+      key={workspaceAccount}
+      open={sparkModal.open && !authOpen && !inviteDialogOpen && !profileWelcomeOpen}
+      user={auth.user}
+      canUpload={!inviteBlocked && (!publicAuthRequired || !!auth.session)}
+      onRequestAccess={() => inviteBlocked ? setInviteDialogOpen(true) : openAuth()}
       initialItemId={sparkModal.itemId}
       onClose={closeSparkModal}
-      onEnterLab={() => { closeSparkModal(); enterWorkspace(); }}
-      onExecutePrompt={(prompt, files) => { closeSparkModal(); startAgentEntry(prompt, files, { autoSubmit: true }); }}
+      onExecutePrompt={(prompt, files, libraryId) => {
+        replaceNextUrl();
+        setSparkModal({ open: false });
+        startAgentEntry(prompt, files, { autoSubmit: true, libraryId });
+      }}
     />
   );
   if (landingVisible && landingMode === 'agent') return <>

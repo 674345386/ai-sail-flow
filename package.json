@@ -14,6 +14,7 @@
     "check": "tsc --noEmit",
     "check:llm": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/llm-check.ts",
     "check:agent-media": "node --import tsx scripts/agent-media-check.ts",
+    "check:media-templates": "node --import tsx scripts/media-templates-check.ts",
     "check:agent-prompt": "node --import tsx scripts/agent-prompt-check.ts",
     "check:agent-adaptation": "node --import tsx scripts/agent-adaptation-check.ts",
     "check:a2ui": "node --import tsx scripts/a2ui-check.ts",

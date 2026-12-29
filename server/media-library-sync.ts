@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { cloudMediaFolder, type LibraryMedia, type LibraryMediaAssociation, type MediaBackup } from '../shared/media-library';
 import { withWorkspaceAccount, workspaceAccountId, workspaceDirectory, workspaceUploadPath } from './workspace-storage';
-import { availableLocalMedia, cloudLibraryInitialized, cloudLibraryItem, getLibraryMedia, mediaBackupFailed, mediaWasDeleted, queuedMediaBackups, removeLibraryMedia, updateCloudLibrary, type CloudLibraryMedia } from './media-library';
+import { availableLocalMedia, cloudLibraryInitialized, cloudLibraryItem, getLibraryMedia, mediaBackupFailed, mediaWasDeleted, queuedMediaBackups, removeLibraryMedia, templateBackupNeeded, updateCloudLibrary, type CloudLibraryMedia } from './media-library';
 import { ensureMediaThumbnail } from './media';
 import { compressUploadedVideo } from './video-compression';
 
@@ -58,6 +58,9 @@ async function cloudFile(item: LibraryMedia) {
 }
 
 const assetId = (name: string) => /^([a-f0-9]{64})--/.exec(name)?.[1] || `cloud:${name}`;
+// A template may be added long after its original was backed up. This tiny
+// sibling object is visible in Storage listings even without user_metadata.
+const templateMarker = /^([a-f0-9]{64})\.template\.json$/;
 const safeObjectName = (name: string) => name && name !== '.' && name !== '..' && !/[/\\]/.test(name);
 const coverFolder = (userId: string) => `${cloudMediaFolder(userId)}/previews`;
 const coverObject = (userId: string, id: string) => `${coverFolder(userId)}/${id}.jpg`;
@@ -78,8 +81,15 @@ async function reconcileCloudCatalog({ storage, userId }: StorageSession) {
     if (item.id) covers.add(item.name);
   }
   const items: CloudLibraryMedia[] = [];
+  const templates = new Map<string, string>();
   for await (const entry of objects(storage, folder)) {
     if (!entry.id || !safeObjectName(entry.name)) continue;
+    const templateId = templateMarker.exec(entry.name)?.[1];
+    if (templateId) {
+      const added = Date.parse(entry.created_at || entry.updated_at || '');
+      if (Number.isFinite(added)) templates.set(templateId, new Date(added).toISOString());
+      continue;
+    }
     const mime = String(entry.metadata?.mimetype || '');
     const kind = mime.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(entry.name) ? 'image'
       : mime.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(entry.name) ? 'video' : undefined;
@@ -100,6 +110,7 @@ async function reconcileCloudCatalog({ storage, userId }: StorageSession) {
       size: Number(entry.metadata?.size || 0), createdAt, url: '', cloudPath, associations,
       coverPath: covers.has(`${id}.jpg`) ? coverObject(userId, id) : undefined });
   }
+  for (const item of items) item.templateAt = templates.get(item.id);
   updateCloudLibrary({ replace: items });
 }
 
@@ -122,6 +133,13 @@ async function backupItem({ storage, userId }: StorageSession, item: LibraryMedi
       createdAt: item.createdAt, url: '', cloudPath, associations: item.associations };
     updateCloudLibrary({ uploaded: archived });
   }
+  if (item.templateAt && !archived.templateAt) {
+    const marker = `${cloudMediaFolder(userId)}/${item.id}.template.json`;
+    const { error } = await storage.upload(marker, JSON.stringify({ templateAt: item.templateAt }), { contentType: 'application/json', upsert: false });
+    if (error && String(error.statusCode) !== '409') throw error;
+    archived = { ...archived, templateAt: item.templateAt };
+    updateCloudLibrary({ uploaded: archived });
+  }
   if (archived.coverPath) return;
   try {
     const thumbnail = await ensureMediaThumbnail(item.filename!, item.duration);
@@ -139,7 +157,7 @@ export function mediaSyncStatus(jobId: string): SyncStatus | undefined {
 }
 
 export function mediaBackupState(id: string): MediaBackup | undefined {
-  if (cloudLibraryItem(id)) return 'synced';
+  if (cloudLibraryItem(id) && !templateBackupNeeded(id)) return 'synced';
   const job = users.get(workspaceAccountId() || '');
   if (job?.status === 'running' && (job.activeId === id || job.pending.has(id))) return 'pending';
   if (mediaBackupFailed(id)) return 'failed';
@@ -150,7 +168,7 @@ function schedule(session: StorageSession, scan?: SyncJob['scan'], ids: Iterable
   const existing = users.get(userId);
   if (existing?.status === 'running') {
     if (scan === 'repair' || scan === 'index' && !existing.scan && !existing.indexing) existing.scan = scan;
-    for (const id of ids) if (id !== existing.activeId) existing.pending.add(id);
+    for (const id of ids) if (id !== existing.activeId || templateBackupNeeded(id)) existing.pending.add(id);
     return existing;
   }
   const job: SyncJob = { jobId: randomUUID(), userId, status: 'running', pending: new Set(ids), scan, indexing: false };
@@ -167,7 +185,9 @@ function schedule(session: StorageSession, scan?: SyncJob['scan'], ids: Iterable
             await reconcileCloudCatalog(session);
             indexFailures.delete(userId);
             if (scanMode === 'repair') {
-              for (const item of availableLocalMedia()) if (!cloudLibraryItem(item.id)?.coverPath) job.pending.add(item.id);
+              for (const item of availableLocalMedia()) {
+                if (!cloudLibraryItem(item.id)?.coverPath || templateBackupNeeded(item.id)) job.pending.add(item.id);
+              }
             }
           } catch {
             indexFailures.add(userId);
@@ -186,7 +206,7 @@ function schedule(session: StorageSession, scan?: SyncJob['scan'], ids: Iterable
             failed = true;
           }
         }
-        if (queuedMediaBackups().has(next)) updateCloudLibrary({ settled: next });
+        if (!job.pending.has(next) && queuedMediaBackups().has(next)) updateCloudLibrary({ settled: next });
         job.activeId = undefined;
       }
     } catch { failed = true; }
@@ -232,7 +252,7 @@ async function selectedCloudPaths(session: StorageSession, ids: Set<string>) {
   const folder = cloudMediaFolder(session.userId);
   const paths: string[] = [];
   for await (const entry of objects(session.storage, folder)) {
-    if (entry.id && safeObjectName(entry.name) && ids.has(assetId(entry.name))) paths.push(`${folder}/${entry.name}`);
+    if (entry.id && safeObjectName(entry.name) && ids.has(templateMarker.exec(entry.name)?.[1] || assetId(entry.name))) paths.push(`${folder}/${entry.name}`);
   }
   for await (const entry of objects(session.storage, coverFolder(session.userId))) {
     if (entry.id && entry.name.endsWith('.jpg') && ids.has(entry.name.slice(0, -4))) paths.push(`${coverFolder(session.userId)}/${entry.name}`);
@@ -271,7 +291,7 @@ export async function deleteMediaLibraryItems(ids: string[], token: string) {
 export function queueMediaSync(token: string, id: string) {
   if (!token || !workspaceAccountId()) return;
   try {
-    if (cloudLibraryItem(id)?.coverPath) return;
+    if (cloudLibraryItem(id)?.coverPath && !templateBackupNeeded(id)) return;
     updateCloudLibrary({ queued: id });
     const scan = !cloudLibraryInitialized() && !indexFailures.has(workspaceAccountId()!) ? 'index' : undefined;
     schedule(storageSession(token), scan, queuedMediaBackups());
