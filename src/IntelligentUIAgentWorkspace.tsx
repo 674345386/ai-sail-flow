@@ -18,7 +18,7 @@ import { computeCacheHitRate, estimateTokenCostUsd, formatCacheHitRate, formatCo
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
 import type { AgentState } from '../shared/intelligent-ui';
 import { agentPanelId, htmlPageTitle, parseAgentAnswer, type AgentAnswerPanel } from '../shared/agent-answer';
-import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL } from '../shared/agent-models';
+import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL, TOKEN_PLAN_MODELS, sessionModelOptions, type AgentModelOption } from '../shared/agent-models';
 import { PLATFORM_TOOL_PREFIXES } from '../shared/agent-tools';
 import { normalizeAgentPresentation } from '../shared/agent-presentation';
 import type { SkillAssetSummary } from '../shared/skill-assets';
@@ -73,7 +73,6 @@ import LangfuseUserPanel from './LangfuseUserPanel';
 import OrcaCodeLabPanel from './OrcaCodeLabPanel';
 import { useChatLayoutPreferences } from './chatLayoutPreferences';
 
-type AgentModelOption = { model: string; displayName?: string; provider?: string; supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[] };
 let cachedAgentModels: AgentModelOption[] | null = null;
 
 const workspaceTabs = [
@@ -98,6 +97,8 @@ function estimateTextTokens(text: string): number {
 
 function modelContextLimit(model: string): number {
   const id = model.toLowerCase();
+  const planModel = TOKEN_PLAN_MODELS.find(item => item.id === id);
+  if (planModel) return planModel.contextWindow;
   if (id.includes('gemini-4')) return 1_048_576;
   if (id.includes('gemini-2.5') || id.includes('gemini-3') || id.includes('gemini-1.5')) return 1_000_000;
   if (id.includes('claude') || id.includes('opus') || id.includes('sonnet') || id.includes('haiku') || id.includes('gpt-5') || id.includes('o3')) return 200_000;
@@ -254,7 +255,7 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
   const queuedMessages = agent.queue || [];
   const currentModel = agent.model || DEFAULT_AGENT_MODEL;
   const currentEffort = agent.effort || DEFAULT_AGENT_EFFORT;
-  const modelOptions = (models.length ? models : [{ model: currentModel, displayName: AGENT_MODELS.find(model => model.id === currentModel)?.label }]).map(model => ({
+  const modelOptions = sessionModelOptions(models, currentModel).map(model => ({
     ...model,
     label: (model.displayName !== model.model && model.displayName) || AGENT_MODELS.find(option => option.id === model.model)?.label || model.model,
   }));
@@ -628,14 +629,15 @@ export default function IntelligentUIAgentWorkspace({ theme, workspaceBackground
     return () => { window.removeEventListener('keydown', onKeyDown); window.removeEventListener('pointerdown', onOutsideInteraction); window.removeEventListener('focusin', onOutsideInteraction); };
   }, [summaryOpen, taskAssetsOpen, modelMenu, contextMenuOpen, bloubOpen, layoutMenuOpen, tabMenu, mentionOpen, slashOpen, coreTabs, rightView, openArtifactTabs, previewTabId]);
   useEffect(() => {
-    if (!modelMenu || cachedAgentModels?.length) return;
+    const needsCatalog = TOKEN_PLAN_MODELS.some(item => item.id === currentModel);
+    if ((!modelMenu && !needsCatalog) || cachedAgentModels?.length) return;
     let alive = true;
     void api<AgentModelOption[]>(saveDraft ? '/api/agent/models' : `/api/projects/${project.id}/agent/models`).then(list => {
       cachedAgentModels = list;
       if (alive) setModels(list);
     }).catch(() => {});
     return () => { alive = false; };
-  }, [project.id, modelMenu, saveDraft]);
+  }, [project.id, modelMenu, currentModel, saveDraft]);
   useEffect(() => {
     if (!nearBottom.current) return;
     const raf = window.requestAnimationFrame(() => {

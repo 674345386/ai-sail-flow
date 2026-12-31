@@ -15,7 +15,6 @@ export type ServerModelOption = {
 
 const ORCHESTRATOR_SUBMODELS = [
   { id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'gemini' as const, defaultEffort: 'high' },
-  { id: 'deepseek-flash', label: 'DeepSeek-V4.1-Flash-1017', provider: 'deepseek' as const, defaultEffort: 'high' },
   { id: 'claude-opus-5.5', label: 'Claude Opus 5.5', provider: 'claude' as const, defaultEffort: 'medium' },
 ];
 
@@ -66,6 +65,11 @@ function resolveModelEfforts(modelId: string, live?: ServerModelOption, fallback
   return [...effortsForAgentModel(modelId)];
 }
 
+function submenuOffset(parent: HTMLElement, row: HTMLElement, submenu: HTMLElement, available: number) {
+  const aligned = pageRect(row).top - pageRect(parent).top - 6;
+  return Math.max(0, Math.min(aligned, available - submenu.offsetHeight - 12));
+}
+
 export function AgentModelMenu({
   open,
   anchorEl,
@@ -95,26 +99,23 @@ export function AgentModelMenu({
 }) {
   const popoverRef = useRef<HTMLDivElement>(null);
   const submenuRef = useRef<HTMLDivElement>(null);
+  const tier3Ref = useRef<HTMLDivElement>(null);
+  const hoveredRowRef = useRef<HTMLButtonElement>(null);
+  const hoveredSubRef = useRef<HTMLButtonElement>(null);
   const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
   const [hoveredOrchSubId, setHoveredOrchSubId] = useState<string | null>(null);
   const [submenuTop, setSubmenuTop] = useState<number>(126);
   const [tier3Top, setTier3Top] = useState<number>(0);
-  const [coords, setCoords] = useState<{ left: number; bottom: number; flipLeft: boolean; flipTier3Left: boolean }>({
+  const [coords, setCoords] = useState({
     left: 16,
     bottom: 72,
     flipLeft: false,
-    flipTier3Left: false,
   });
 
   useEffect(() => {
     if (!open) return;
     setHoveredRowId(orchestratorEnabled ? 'orchestrator' : currentModel);
-    setHoveredOrchSubId(
-      orchestratorEnabled && ORCHESTRATOR_SUBMODELS.some(sub => sub.id === currentModel)
-        ? currentModel
-        : null,
-    );
-    setTier3Top(0);
+    setHoveredOrchSubId(orchestratorEnabled ? currentModel : null);
   }, [open, orchestratorEnabled, currentModel]);
 
   const serverById = useMemo(
@@ -138,7 +139,7 @@ export function AgentModelMenu({
     const extras: CuratedModelEntry[] = [];
     for (const live of serverModels) {
       if (knownIds.has(live.model)) continue;
-      if (live.model === currentModel || live.model === 'deepseek-flash') {
+      if (live.model === currentModel || live.model === 'deepseek-flash' || live.provider === 'token-plan') {
         const efforts = resolveModelEfforts(live.model, live);
         extras.push({
           id: live.model,
@@ -154,7 +155,10 @@ export function AgentModelMenu({
   }, [serverModels, serverById, currentModel]);
 
   const orchestratorSubmodels = useMemo(
-    () => ORCHESTRATOR_SUBMODELS.map(sub => {
+    () => [
+      ...ORCHESTRATOR_SUBMODELS,
+      ...rows.filter(row => row.id === 'deepseek-flash' || serverById.get(row.id)?.provider === 'token-plan'),
+    ].map(sub => {
       const live = serverById.get(sub.id);
       const efforts = resolveModelEfforts(sub.id, live, THINKING_EFFORTS);
       return {
@@ -164,7 +168,7 @@ export function AgentModelMenu({
         defaultEffort: efforts.includes(sub.defaultEffort) ? sub.defaultEffort : (efforts[0] || sub.defaultEffort),
       };
     }),
-    [serverById],
+    [rows, serverById],
   );
 
   useLayoutEffect(() => {
@@ -172,18 +176,32 @@ export function AgentModelMenu({
     const updatePosition = () => {
       const rect = pageRect(anchorEl);
       const viewport = pageViewport();
-      const menuWidth = popoverRef.current?.offsetWidth || 312;
-      const submenuWidth = 268;
-      const tier3Width = 184;
-      const left = Math.max(12, Math.min(rect.left - 8, viewport.width - menuWidth - 12));
-      const menuHeight = popoverRef.current?.offsetHeight ?? 0;
+      const popover = popoverRef.current;
+      const submenu = submenuRef.current;
+      const menuWidth = popover?.offsetWidth || 312;
+      // Reserve both submenus on one side so changing models never places
+      // the effort picker over the main list or moves the list during hover.
+      const cascadeWidth = 336 + 176 + 2 * 8;
+      const maxLeft = viewport.width - menuWidth - 12;
+      const target = rect.left - 8;
+      const flipLeft = target + cascadeWidth > maxLeft && target > (viewport.width - menuWidth) / 2;
+      const left = flipLeft
+        ? Math.min(maxLeft, Math.max(target, cascadeWidth + 12))
+        : Math.max(12, Math.min(target, maxLeft - cascadeWidth));
+      const menuHeight = popover?.offsetHeight ?? 0;
       const above = viewport.height - rect.top + 8;
       const below = viewport.height - rect.bottom - 8 - menuHeight;
       const bottom = Math.max(12, Math.min(viewport.height - menuHeight - 12,
         rect.top < menuHeight + 20 && below >= 12 ? below : above));
-      const flipLeft = left + menuWidth + submenuWidth + 16 > viewport.width;
-      const flipTier3Left = flipLeft || left + menuWidth + submenuWidth + tier3Width + 24 > viewport.width;
-      setCoords({ left, bottom, flipLeft, flipTier3Left });
+      setCoords({ left, bottom, flipLeft });
+      if (popover && submenu && hoveredRowRef.current) {
+        const available = menuHeight + bottom;
+        const top = submenuOffset(popover, hoveredRowRef.current, submenu, available);
+        setSubmenuTop(top);
+        if (tier3Ref.current && hoveredSubRef.current) {
+          setTier3Top(submenuOffset(submenu, hoveredSubRef.current, tier3Ref.current, available - top));
+        }
+      }
     };
     updatePosition();
     window.addEventListener('resize', updatePosition);
@@ -192,7 +210,7 @@ export function AgentModelMenu({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open, anchorEl]);
+  }, [open, anchorEl, rows.length, hoveredRowId, hoveredOrchSubId]);
 
   useEffect(() => {
     if (!open) return;
@@ -224,24 +242,10 @@ export function AgentModelMenu({
     ? orchestratorSubmodels.find(sub => sub.id === hoveredOrchSubId) || null
     : null;
 
-  const handleRowHover = (rowId: string, el: HTMLButtonElement | null) => {
+  const handleRowHover = (rowId: string) => {
     setHoveredRowId(rowId);
     if (rowId !== 'orchestrator') {
       setHoveredOrchSubId(null);
-    }
-    if (el && popoverRef.current) {
-      const rowRect = pageRect(el);
-      const popRect = pageRect(popoverRef.current);
-      setSubmenuTop(Math.max(16, rowRect.top - popRect.top - 6));
-    }
-  };
-
-  const handleOrchSubHover = (subId: string, el: HTMLButtonElement | null) => {
-    setHoveredOrchSubId(subId);
-    if (el && submenuRef.current) {
-      const rowRect = pageRect(el);
-      const subRect = pageRect(submenuRef.current);
-      setTier3Top(Math.max(0, rowRect.top - subRect.top - 6));
     }
   };
 
@@ -280,12 +284,13 @@ export function AgentModelMenu({
             return (
               <button
                 key={row.id}
+                ref={isHovered ? hoveredRowRef : undefined}
                 type="button"
                 role="menuitem"
                 disabled={modelSaving}
                 className={`iua-v2-model-row${isOrch ? ' is-orchestrator' : ''}${isHovered ? ' is-hovered' : ''}${isCurrent ? ' is-selected' : ''}`}
-                onMouseEnter={e => handleRowHover(row.id, e.currentTarget)}
-                onFocus={e => handleRowHover(row.id, e.currentTarget)}
+                onMouseEnter={() => handleRowHover(row.id)}
+                onFocus={() => handleRowHover(row.id)}
                 onClick={() => {
                   if (isOrch) {
                     const activeEfforts = resolveModelEfforts(currentModel, serverById.get(currentModel));
@@ -337,12 +342,13 @@ export function AgentModelMenu({
                 return (
                   <button
                     key={sub.id}
+                    ref={isSubHovered ? hoveredSubRef : undefined}
                     type="button"
                     role="menuitem"
                     disabled={modelSaving}
                     className={`iua-v2-sub-row${isSubHovered ? ' is-hovered' : ''}${selected ? ' is-selected' : ''}`}
-                    onMouseEnter={e => handleOrchSubHover(sub.id, e.currentTarget)}
-                    onFocus={e => handleOrchSubHover(sub.id, e.currentTarget)}
+                    onMouseEnter={() => setHoveredOrchSubId(sub.id)}
+                    onFocus={() => setHoveredOrchSubId(sub.id)}
                     onClick={() => onSelectModel(sub.id, subEffort, true)}
                   >
                     <span className="iua-v2-model-icon-slot" aria-hidden="true">
@@ -359,7 +365,8 @@ export function AgentModelMenu({
 
               {activeOrchSub && (
                 <div
-                  className={`iua-v2-submenu iua-v2-submenu-effort iua-v2-submenu-tier3${coords.flipTier3Left ? ' is-flip-left' : ''}`}
+                  ref={tier3Ref}
+                  className={`iua-v2-submenu iua-v2-submenu-effort iua-v2-submenu-tier3${coords.flipLeft ? ' is-flip-left' : ''}`}
                   style={{ top: tier3Top }}
                   role="menu"
                   aria-label={`${activeOrchSub.label} thinking effort`}

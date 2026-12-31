@@ -25,8 +25,11 @@ export type CatalogModelEntry = {
 
 // Codex owns the conversation, streaming and tools. Providers only supply
 // connection settings and, when needed, a model catalog for Codex.
-const id = process.env.SOP_AGENT_PROVIDER?.trim() || 'deepseek';
-if (!/^[a-zA-Z][\w-]{0,63}$/.test(id)) throw new Error('SOP_AGENT_PROVIDER 格式无效。');
+const preferredId = process.env.SOP_AGENT_PROVIDER?.trim() || 'deepseek';
+if (!/^[a-zA-Z][\w-]{0,63}$/.test(preferredId)) throw new Error('SOP_AGENT_PROVIDER 格式无效。');
+// Token Plan has its own URL, key and catalog. Keep the existing SOP_AGENT_*
+// settings attached to the original DeepSeek provider when both are enabled.
+const id = preferredId === 'token-plan' ? 'deepseek' : preferredId;
 const custom = id !== 'codex';
 const deepSeekBaseUrl = 'https://api.deepseek.com';
 const defaultGeminiBaseUrl = 'https://maiai.ai/v1';
@@ -41,7 +44,7 @@ function normalizeBaseUrl(value?: string) {
 const baseUrl = normalizeBaseUrl(process.env.SOP_AGENT_BASE_URL)
   || (id === 'deepseek' ? deepSeekBaseUrl : id === 'gemini' ? normalizeBaseUrl(process.env.SOP_GEMINI_BASE_URL) || defaultGeminiBaseUrl : undefined);
 
-export const agentProvider: AgentProviderConfig = {
+const configuredProvider: AgentProviderConfig = {
   id,
   custom,
   key: custom ? `${id}@${baseUrl || ''}` : id,
@@ -51,6 +54,23 @@ export const agentProvider: AgentProviderConfig = {
   apiKeyEnv: process.env.SOP_AGENT_API_KEY_ENV?.trim() || (id === 'deepseek' ? 'DEEPSEEK_API_KEY' : id === 'gemini' ? 'GEMINI_API_KEY' : 'SOP_AGENT_API_KEY'),
   catalog: process.env.SOP_AGENT_MODEL_CATALOG?.trim() || (id === 'deepseek' ? deepSeekCatalog : id === 'gemini' ? geminiCatalog : undefined),
 };
+
+const tokenPlanBaseUrl = normalizeBaseUrl(process.env.SOP_TOKEN_PLAN_BASE_URL)
+  || 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1';
+const tokenPlanProvider: AgentProviderConfig = {
+  id: 'token-plan',
+  custom: true,
+  key: `token-plan@${tokenPlanBaseUrl}`,
+  model: process.env.SOP_TOKEN_PLAN_MODEL?.trim() || 'deepseek-v4.1-flash-1214',
+  effort: process.env.SOP_AGENT_EFFORT?.trim() || DEFAULT_AGENT_EFFORT,
+  baseUrl: tokenPlanBaseUrl,
+  apiKeyEnv: 'SOP_TOKEN_PLAN_API_KEY',
+  catalog: path.join(projectRoot, 'server', 'providers', 'token-plan-models.json'),
+};
+
+export const agentProvider = preferredId === 'token-plan' ? tokenPlanProvider : configuredProvider;
+const secondaryProvider = preferredId === 'token-plan' ? configuredProvider
+  : preferredId === 'deepseek' ? tokenPlanProvider : undefined;
 
 function buildGeminiProvider(): AgentProviderConfig | undefined {
   const apiKeyEnv = process.env.SOP_GEMINI_API_KEY_ENV?.trim() || 'GEMINI_API_KEY';
@@ -70,6 +90,7 @@ function buildGeminiProvider(): AgentProviderConfig | undefined {
 
 export function availableAgentProviders(): AgentProviderConfig[] {
   const providers: AgentProviderConfig[] = [agentProvider];
+  if (secondaryProvider && process.env[secondaryProvider.apiKeyEnv]?.trim()) providers.push(secondaryProvider);
   if (agentProvider.id !== 'gemini') {
     const gemini = buildGeminiProvider();
     if (gemini) providers.push(gemini);
@@ -86,6 +107,9 @@ export function agentProviderForModel(model?: string): AgentProviderConfig {
   const trimmed = model?.trim();
   if (!trimmed) return agentProvider;
   const providers = availableAgentProviders();
+  // A saved session can outlive its API key. Resolve its original channel even
+  // when hidden from the picker, so a missing key can't cause cross-routing.
+  if (secondaryProvider && !providers.includes(secondaryProvider)) providers.push(secondaryProvider);
   for (const provider of providers) {
     if (catalogModelsForProvider(provider).some(entry => entry.model === trimmed)) return provider;
   }

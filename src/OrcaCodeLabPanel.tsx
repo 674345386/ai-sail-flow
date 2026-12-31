@@ -32,7 +32,7 @@ import {
   type OrcaHarnessDescriptor,
   type OrcaRouteProposal,
 } from '../shared/orca';
-import { AGENT_MODELS, effortsForAgentModel } from '../shared/agent-models';
+import { AGENT_MODELS, effortsForAgentModel, modelChoiceKey } from '../shared/agent-models';
 import { api } from './api';
 import { codePreviewHtml } from './experiment-code-runs';
 import './orca-code-lab.css';
@@ -413,10 +413,12 @@ export default function OrcaCodeLabPanel({
   const selectableModels = useMemo(() => {
     const map = new Map<string, { model: string; label: string; provider?: string }>();
     for (const option of modelOptions) {
-      map.set(option.model, { model: option.model, label: option.label || option.model, provider: option.provider });
+      map.set(modelChoiceKey(option.model), { model: option.model, label: option.label || option.model, provider: option.provider });
     }
     for (const builtin of AGENT_MODELS) {
-      if (!map.has(builtin.id)) map.set(builtin.id, { model: builtin.id, label: builtin.label });
+      if (builtin.provider === 'token-plan') continue; // Only offer enabled channels from modelOptions.
+      const key = modelChoiceKey(builtin.id);
+      if (!map.has(key)) map.set(key, { model: builtin.id, label: builtin.label });
     }
     return Array.from(map.values());
   }, [modelOptions]);
@@ -428,7 +430,7 @@ export default function OrcaCodeLabPanel({
   const [compareDim, setCompareDim] = useState<CompareDimensionMode>('approach');
   const [singleModel, setSingleModel] = useState<string>(currentModel);
   const [selectedModels, setSelectedModels] = useState<string[]>(() => {
-    const second = AGENT_MODELS.find(m => m.id !== currentModel)?.id;
+    const second = selectableModels.find(m => m.model !== currentModel)?.model;
     return second ? [currentModel, second] : [currentModel];
   });
   const [compareEffort, setCompareEffort] = useState<string>('low');

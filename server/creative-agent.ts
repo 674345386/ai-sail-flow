@@ -9,7 +9,7 @@ import { createWorkspaceCapabilities, withWorkspaceAccount, workspaceAccountId, 
 import { resolveProjectRoot } from './runtime-root';
 import { agentAttachmentContext, agentAttachmentDescription, agentMessageAttachments, sentAgentAttachmentIds, type AgentMessage, type AgentMessageImage, type AgentWorkStepKind } from '../shared/agent-message';
 import { appendAgentWorkDetail, createAgentWork, finishAgentWork, recordAgentWork, updateAgentWorkStep, type AgentWorkStepMeta } from '../shared/agent-work';
-import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, effortsForAgentModel, isAgentEffort } from '../shared/agent-models';
+import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, effortsForAgentModel, isAgentEffort, modelChoiceKey } from '../shared/agent-models';
 import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
 import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, creativeAgentEnabled, restrictedAgentFeatures, type AgentProviderConfig } from './agent-provider';
 import { canvasComponentInput, type CanvasComponent, type CanvasComponentInput } from '../shared/agent-canvas-ui';
@@ -926,8 +926,9 @@ export async function listAgentModels(id?: string, onLoading?: () => void): Prom
   const combined: AgentModelInfo[] = [];
   const seen = new Set<string>();
   const add = (entry: AgentModelInfo) => {
-    if (seen.has(entry.model)) return;
-    seen.add(entry.model);
+    const key = modelChoiceKey(entry.model);
+    if (seen.has(key)) return;
+    seen.add(key);
     combined.push(entry);
   };
   for (const provider of providers) {
@@ -1197,7 +1198,8 @@ export async function startAgentTurn(id: string, input: string | A2uiActionMessa
     let supportedEfforts: string[] = [];
     try {
       const models = await listAgentModels(id, () => reportAgentProgress(id, state, '正在读取模型配置…'));
-      const current = models.find(item => item.model === selected);
+      const current = models.find(item => item.model === selected)
+        ?? catalogModelsForProvider(provider).find(item => item.model === selected);
       supportedEfforts = (current?.supportedReasoningEfforts || []).map(option => option.reasoningEffort);
       if (supportedEfforts.length && effort && !supportedEfforts.includes(effort)) {
         effort = supportedEfforts.includes(DEFAULT_AGENT_EFFORT)

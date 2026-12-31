@@ -56,26 +56,16 @@ export function ClaudeBurstIcon({ size = 16, className, ...props }: SVGProps<SVG
   );
 }
 
-export function DeepSeekWhaleIcon({ size = 16, className, ...props }: SVGProps<SVGSVGElement> & { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true" {...props}>
-      <path
-        fill="#4D6BFE"
-        d="M21.95 11.45c-.38-.52-1.04-.7-1.68-.58-.75.14-1.26.44-1.68.82-.34-1.92-1.56-3.82-3.44-5.06-2.22-1.46-5.12-1.78-7.44-.74-.54.24-.92.62-.96 1.04-.04.46.32.86.88 1.04.76.24 1.42.68 1.88 1.28-.92-.22-1.92-.16-2.82.22-1.24.52-2.06 1.54-2.44 2.7-.58-.86-1.42-1.66-2.46-2.02-.48-.16-.96.1-.98.58-.04.88.24 1.86.82 2.66-.54.3-.94.78-1.04 1.32-.08.44.28.82.74.76.96-.12 1.86-.56 2.52-1.18.66 2.48 2.48 4.46 5.06 5.24 3.48 1.06 7.56.16 10.12-2.24 1.84-1.72 3.04-4.12 2.96-5.84Zm-9.9 6.32c-1.56-.14-2.88-.92-3.72-2.04.88.34 1.9.42 2.94.22.58-.12 1.18.14 1.44.64.26.5-.02 1.24-.66 1.18Z"
-      />
-      <circle cx="15.35" cy="11.15" r="1.05" fill="#ffffff" />
-    </svg>
-  );
-}
-
 export function ProviderModelIcon({ modelId, provider, size = 16 }: { modelId: string; provider?: string; size?: number }) {
   const key = `${provider || ''} ${modelId}`.toLowerCase();
   if (key.includes('gemini')) return <GeminiSparkleIcon size={size} />;
   if (key.includes('claude') || key.includes('opus') || key.includes('sonnet') || key.includes('haiku')) {
     return <ClaudeBurstIcon size={size} />;
   }
-  if (key.includes('deepseek')) {
-    return <DeepSeekWhaleIcon size={size} />;
+  // Original family marks from api-docs.deepseek.com/zh-cn/img/favicon.svg and qwenlm.github.io/favicon.png.
+  if (key.includes('deepseek') || key.includes('qwen')) {
+    const src = key.includes('qwen') ? '/assets/providers/qwen.png' : '/assets/providers/deepseek.svg';
+    return <img src={src} alt="" width={size} height={size} style={{ objectFit: 'contain', flex: 'none' }} />;
   }
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">

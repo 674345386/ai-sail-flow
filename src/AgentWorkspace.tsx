@@ -6,7 +6,7 @@ import remarkGfm from 'remark-gfm';
 import type { Project } from '../shared/domain';
 import type { AgentMessage as Message } from '../shared/agent-message';
 import type { CanvasComponent } from '../shared/agent-canvas-ui';
-import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL } from '../shared/agent-models';
+import { DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL, sessionModelOptions } from '../shared/agent-models';
 import { api } from './api';
 import { supabase } from './auth';
 import { groupAgentMedia, UNASSIGNED_MEDIA, type AgentMedia } from './agentMediaTimeline';
@@ -51,7 +51,7 @@ export default function AgentWorkspace({ project, disabled, onUploadVideo, onUpl
   const videoRunning = project.generatedVideos.some(video => video.status === 'running');
   const { mediaByMessage } = groupAgentMedia(agent.messages, project.agentImages || [], project.generatedVideos);
   const mediaVersion = [...mediaByMessage.values()].flat().map(result => `${result.kind}:${result.value.id}:${result.value.status}`).join('|');
-  const modelOptions = models.length ? models : [{ model: agent.model || DEFAULT_AGENT_MODEL, displayName: AGENT_MODELS.find(item => item.id === (agent.model || DEFAULT_AGENT_MODEL))?.label }];
+  const modelOptions = sessionModelOptions(models, agent.model || DEFAULT_AGENT_MODEL);
   const modelLabel = modelOptions.find(item => item.model === agent.model)?.displayName || agent.model || DEFAULT_AGENT_MODEL;
   useEffect(() => {
     const controller = new AbortController();

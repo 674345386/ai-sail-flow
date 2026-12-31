@@ -2,7 +2,7 @@
   "models": [
     {
       "slug": "deepseek-flash",
-      "display_name": "DeepSeek-V4.1-Flash-1017",
+      "display_name": "DeepSeek 4.1 Flash 1214",
       "description": "DeepSeek Flash with image input and tool calls.",
       "base_instructions": "You are a creative assistant. Follow the developer instructions, use the provided tools to complete the user's request, and report results accurately.",
       "prefer_websockets": false,
