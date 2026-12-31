@@ -16,6 +16,7 @@
       "supports_reasoning_summaries": false,
       "default_reasoning_level": "high",
       "supported_reasoning_levels": [
+        { "effort": "low", "description": "Fast responses with lighter reasoning" },
         { "effort": "high", "description": "Greater reasoning depth for complex problems" },
         { "effort": "max", "description": "Maximum reasoning depth for complex problems" }
       ],

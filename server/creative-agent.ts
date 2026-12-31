@@ -9,7 +9,7 @@ import { createWorkspaceCapabilities, withWorkspaceAccount, workspaceAccountId, 
 import { resolveProjectRoot } from './runtime-root';
 import { agentAttachmentContext, agentAttachmentDescription, agentMessageAttachments, sentAgentAttachmentIds, type AgentMessage, type AgentMessageImage, type AgentWorkStepKind } from '../shared/agent-message';
 import { appendAgentWorkDetail, createAgentWork, finishAgentWork, recordAgentWork, updateAgentWorkStep, type AgentWorkStepMeta } from '../shared/agent-work';
-import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, effortsForAgentModel, isAgentEffort, modelChoiceKey } from '../shared/agent-models';
+import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, TOKEN_PLAN_FLASH_MODEL, effortsForAgentModel, isAgentEffort, modelChoiceKey } from '../shared/agent-models';
 import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
 import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, resolveAgentModelChoice, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, creativeAgentEnabled, restrictedAgentFeatures, type AgentProviderConfig } from './agent-provider';
 import { canvasComponentInput, type CanvasComponent, type CanvasComponentInput } from '../shared/agent-canvas-ui';
@@ -1217,7 +1217,9 @@ export async function startAgentTurn(id: string, input: string | A2uiActionMessa
       }
     } catch { effort = undefined; }
     let turnEffort = effort;
-    if (qaMode && process.env.SOP_AGENT_QA_FAST_EFFORT !== 'false' && turnEffort === 'high') {
+    // Adding Low to Flash must not silently change existing High turns.
+    const fastQa = process.env.SOP_AGENT_QA_FAST_EFFORT ?? (selected === TOKEN_PLAN_FLASH_MODEL ? 'false' : 'true');
+    if (qaMode && fastQa !== 'false' && turnEffort === 'high') {
       const candidates = supportedEfforts.length ? supportedEfforts : [...effortsForAgentModel(selected)];
       if (candidates.includes('low')) turnEffort = 'low';
       else if (candidates.includes('medium')) turnEffort = 'medium';

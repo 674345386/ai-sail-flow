@@ -1,9 +1,10 @@
 export const AGENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type AgentEffort = typeof AGENT_EFFORTS[number];
+export const TOKEN_PLAN_FLASH_MODEL = 'deepseek-v4.1-flash-1214';
 
 // Local display metadata while the server's list of enabled providers loads.
 export const TOKEN_PLAN_MODELS = [
-  { id: 'deepseek-v4.1-flash-1214', label: 'DeepSeek 4.1 Flash 1214', provider: 'token-plan', efforts: ['high', 'max'] as readonly AgentEffort[], contextWindow: 1_000_000 },
+  { id: TOKEN_PLAN_FLASH_MODEL, label: 'DeepSeek 4.1 Flash 1214', provider: 'token-plan', efforts: ['low', 'high', 'max'] as readonly AgentEffort[], contextWindow: 1_000_000 },
   { id: 'qwen4-max', label: 'Qwen4 Max', provider: 'token-plan', efforts: ['low', 'high', 'xhigh'] as readonly AgentEffort[], contextWindow: 983_616 },
 ] as const;
 
@@ -26,7 +27,7 @@ export const DEFAULT_AGENT_EFFORT: AgentEffort = 'high';
 // Both providers serve the same Flash release. Only group their picker entries,
 // never replace the provider-specific model ID on an actual request.
 export function modelChoiceKey(model: string) {
-  return model === 'deepseek-v4.1-flash-1214' ? 'deepseek-flash' : model;
+  return model === TOKEN_PLAN_FLASH_MODEL ? 'deepseek-flash' : model;
 }
 
 export type AgentModelOption = {

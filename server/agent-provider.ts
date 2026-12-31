@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL } from '../shared/agent-models';
+import { DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MODEL, TOKEN_PLAN_FLASH_MODEL } from '../shared/agent-models';
 import { accountWorkspacesEnabled, workspaceDirectory } from './workspace-storage';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -57,12 +57,11 @@ const configuredProvider: AgentProviderConfig = {
 
 const tokenPlanBaseUrl = normalizeBaseUrl(process.env.SOP_TOKEN_PLAN_BASE_URL)
   || 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1';
-const tokenPlanFlashModel = 'deepseek-v4.1-flash-1214';
 const tokenPlanProvider: AgentProviderConfig = {
   id: 'token-plan',
   custom: true,
   key: `token-plan@${tokenPlanBaseUrl}`,
-  model: process.env.SOP_TOKEN_PLAN_MODEL?.trim() || tokenPlanFlashModel,
+  model: process.env.SOP_TOKEN_PLAN_MODEL?.trim() || TOKEN_PLAN_FLASH_MODEL,
   effort: process.env.SOP_AGENT_EFFORT?.trim() || DEFAULT_AGENT_EFFORT,
   baseUrl: tokenPlanBaseUrl,
   apiKeyEnv: 'SOP_TOKEN_PLAN_API_KEY',
@@ -77,7 +76,7 @@ const secondaryProvider = preferredId === 'token-plan' ? configuredProvider
 // Flash menu choice. Resolve it before looking up a provider or starting a thread.
 export function resolveAgentModelChoice(model: string, effort?: string) {
   if (agentProvider.id === 'token-plan' && model === 'deepseek-flash') {
-    return { model: tokenPlanFlashModel, effort: effort === 'low' ? DEFAULT_AGENT_EFFORT : effort };
+    return { model: TOKEN_PLAN_FLASH_MODEL, effort };
   }
   return { model, effort };
 }
