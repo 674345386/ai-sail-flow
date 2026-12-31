@@ -11,7 +11,7 @@ import { agentAttachmentContext, agentAttachmentDescription, agentMessageAttachm
 import { appendAgentWorkDetail, createAgentWork, finishAgentWork, recordAgentWork, updateAgentWorkStep, type AgentWorkStepMeta } from '../shared/agent-work';
 import { AGENT_MODELS, DEFAULT_AGENT_EFFORT, effortsForAgentModel, isAgentEffort, modelChoiceKey } from '../shared/agent-models';
 import { PLATFORM_TOOL_SERVER_NAME } from '../shared/agent-tools';
-import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, creativeAgentEnabled, restrictedAgentFeatures, type AgentProviderConfig } from './agent-provider';
+import { agentProvider, agentProviderArgs, agentProviderForKey, agentProviderForModel, availableAgentProviders, catalogModelsForProvider, resolveAgentModelChoice, agentSandbox, agentSandboxPolicy, agentCodexHome, agentApprovalPolicy, agentMcpApprovalMode, creativeAgentEnabled, restrictedAgentFeatures, type AgentProviderConfig } from './agent-provider';
 import { canvasComponentInput, type CanvasComponent, type CanvasComponentInput } from '../shared/agent-canvas-ui';
 import { formatPublicAgentError, type AgentState } from '../shared/intelligent-ui';
 import { summarizeAgentActivity, type AgentActivity } from '../shared/agent-activity';
@@ -104,6 +104,15 @@ function syncAgentProvider(state: AgentState) {
   state.provider = target.key;
   state.model ||= target.model;
   state.effort ||= target.effort || DEFAULT_AGENT_EFFORT;
+  const choice = resolveAgentModelChoice(state.model, state.effort);
+  if (choice.model !== state.model) {
+    state.model = choice.model;
+    state.provider = agentProviderForModel(choice.model).key;
+    state.effort = choice.effort;
+    // Keep the prior thread for history seeding, but never resume its old provider.
+    state.instructionsVersion = undefined;
+    return true;
+  }
   return changed;
 }
 export function getAgentState(id: string): AgentState {
@@ -1593,7 +1602,7 @@ export async function interruptCodexSideChatTurn(id: string, chatId: string): Pr
 export async function setAgentModel(id: string, model?: string, effort?: string): Promise<AgentState> {
   const state = getAgentState(id);
   if (state.status === 'running') throw new AgentTurnConflictError('Agent 正在执行，无法切换模型或推理强度。');
-  const targetModel = (model?.trim() || state.model || agentProvider.model);
+  const { model: targetModel, effort: targetEffort } = resolveAgentModelChoice(model?.trim() || state.model || agentProvider.model, effort?.trim());
   if (!/^[\w./:-]{1,120}$/.test(targetModel)) throw new AgentInputError('模型名称格式无效。');
 
   const provider = agentProviderForModel(targetModel);
@@ -1601,14 +1610,13 @@ export async function setAgentModel(id: string, model?: string, effort?: string)
     || [...effortsForAgentModel(targetModel)];
 
   const providerChanged = state.provider !== provider.key;
-  let nextEffort = (effort === undefined && providerChanged ? provider.effort : state.effort) || provider.effort || DEFAULT_AGENT_EFFORT;
-  if (effort !== undefined) {
-    const trimmedEffort = effort.trim();
-    if (!isAgentEffort(trimmedEffort)) throw new AgentInputError('推理强度档位无效。');
-    if (supportedEfforts.length && !supportedEfforts.includes(trimmedEffort)) {
-      throw new AgentInputError(`当前模型不支持 ${trimmedEffort} 推理强度。`);
+  let nextEffort = (providerChanged ? provider.effort : state.effort) || provider.effort || DEFAULT_AGENT_EFFORT;
+  if (targetEffort !== undefined) {
+    if (!isAgentEffort(targetEffort)) throw new AgentInputError('推理强度档位无效。');
+    if (supportedEfforts.length && !supportedEfforts.includes(targetEffort)) {
+      throw new AgentInputError(`当前模型不支持 ${targetEffort} 推理强度。`);
     }
-    nextEffort = trimmedEffort;
+    nextEffort = targetEffort;
   } else if (supportedEfforts.length && !supportedEfforts.includes(nextEffort)) {
     nextEffort = supportedEfforts.includes(provider.effort) ? provider.effort : supportedEfforts.includes(DEFAULT_AGENT_EFFORT) ? DEFAULT_AGENT_EFFORT : supportedEfforts[0];
   }

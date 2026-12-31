@@ -11,6 +11,7 @@ import {
   agentSandbox,
   agentSandboxPolicy,
   creativeAgentEnabled,
+  resolveAgentModelChoice,
   restrictedAgentFeatures,
 } from '../agent-provider';
 import { PLATFORM_TOOL_SERVER_NAME } from '../../shared/agent-tools';
@@ -59,7 +60,8 @@ export const codexHarnessAdapter: AgentHarnessAdapter = {
 
   async runIsolatedTurn(request: OrcaHarnessTurnRequest): Promise<OrcaHarnessTurnResult> {
     const startedAt = Date.now();
-    const provider = agentProviderForModel(request.model);
+    const choice = resolveAgentModelChoice(request.model, request.effort);
+    const provider = agentProviderForModel(choice.model);
     const sharedCodexHome = agentCodexHome(dataDir);
     const cmd = process.env.SOP_AGENT_CODEX_BIN || 'codex';
     const extraBins = ['/opt/homebrew/bin', '/usr/local/bin'].filter(dir => fs.existsSync(dir));
@@ -70,8 +72,8 @@ export const codexHarnessAdapter: AgentHarnessAdapter = {
     const isolatedCodexHome = prepareIsolatedCodexHome(request.cwd, sharedCodexHome);
     const env = { ...process.env, PATH: mergedPath, CODEX_HOME: isolatedCodexHome };
 
-    const effort = request.effort || provider.effort;
-    const proc = spawn(cmd, ['app-server', '--stdio', ...agentProviderArgs(provider, request.model, effort)], {
+    const effort = choice.effort || provider.effort;
+    const proc = spawn(cmd, ['app-server', '--stdio', ...agentProviderArgs(provider, choice.model, effort)], {
       cwd: request.cwd,
       env,
       detached: process.platform !== 'win32',
@@ -195,7 +197,7 @@ export const codexHarnessAdapter: AgentHarnessAdapter = {
       await sendRequest('initialize', { clientInfo: { name: PLATFORM_TOOL_SERVER_NAME, title: 'RunMatrix Codex Harness', version: '0.1.0' } }, 90_000);
       proc.stdin.write(`${JSON.stringify({ method: 'initialized', params: {} })}\n`);
       const startedThread = await sendRequest('thread/start', {
-        model: request.model,
+        model: choice.model,
         cwd: request.cwd,
         sandbox: agentSandbox,
         approvalPolicy: agentApprovalPolicy,
@@ -215,7 +217,7 @@ export const codexHarnessAdapter: AgentHarnessAdapter = {
         cwd: request.cwd,
         approvalPolicy: agentApprovalPolicy,
         sandboxPolicy: agentSandboxPolicy,
-        model: request.model,
+        model: choice.model,
         ...(effort ? { effort } : {}),
       }, 60_000);
       if (startedTurn.turn?.id) {

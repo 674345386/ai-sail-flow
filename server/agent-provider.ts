@@ -57,11 +57,12 @@ const configuredProvider: AgentProviderConfig = {
 
 const tokenPlanBaseUrl = normalizeBaseUrl(process.env.SOP_TOKEN_PLAN_BASE_URL)
   || 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1';
+const tokenPlanFlashModel = 'deepseek-v4.1-flash-1214';
 const tokenPlanProvider: AgentProviderConfig = {
   id: 'token-plan',
   custom: true,
   key: `token-plan@${tokenPlanBaseUrl}`,
-  model: process.env.SOP_TOKEN_PLAN_MODEL?.trim() || 'deepseek-v4.1-flash-1214',
+  model: process.env.SOP_TOKEN_PLAN_MODEL?.trim() || tokenPlanFlashModel,
   effort: process.env.SOP_AGENT_EFFORT?.trim() || DEFAULT_AGENT_EFFORT,
   baseUrl: tokenPlanBaseUrl,
   apiKeyEnv: 'SOP_TOKEN_PLAN_API_KEY',
@@ -71,6 +72,15 @@ const tokenPlanProvider: AgentProviderConfig = {
 export const agentProvider = preferredId === 'token-plan' ? tokenPlanProvider : configuredProvider;
 const secondaryProvider = preferredId === 'token-plan' ? configuredProvider
   : preferredId === 'deepseek' ? tokenPlanProvider : undefined;
+
+// Old sessions and open tabs may still send the previous ID for the single
+// Flash menu choice. Resolve it before looking up a provider or starting a thread.
+export function resolveAgentModelChoice(model: string, effort?: string) {
+  if (agentProvider.id === 'token-plan' && model === 'deepseek-flash') {
+    return { model: tokenPlanFlashModel, effort: effort === 'low' ? DEFAULT_AGENT_EFFORT : effort };
+  }
+  return { model, effort };
+}
 
 function buildGeminiProvider(): AgentProviderConfig | undefined {
   const apiKeyEnv = process.env.SOP_GEMINI_API_KEY_ENV?.trim() || 'GEMINI_API_KEY';

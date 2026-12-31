@@ -15,8 +15,10 @@ const {
   agentProviderArgs,
   agentSandboxPolicy,
   providerStandaloneWebSearchEnabled,
+  resolveAgentModelChoice,
   restrictedAgentFeatures,
 } = await import('../server/agent-provider');
+assert.deepEqual(resolveAgentModelChoice('deepseek-flash', 'low'), { model: 'deepseek-flash', effort: 'low' });
 const settings = agentProviderArgs();
 assert(settings.includes('web_search="live"'));
 assert(settings.includes('features.standalone_web_search=true'));

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { TOKEN_PLAN_MODELS } from '../shared/agent-models';
 
+const dataDir = await mkdtemp(path.join(os.tmpdir(), 'sop-flash-check-'));
 Object.assign(process.env, {
+  SOP_DATA_DIR: dataDir,
+  SOP_REQUIRE_AUTH: 'false',
   SOP_AGENT_PROVIDER: 'token-plan',
   SOP_AGENT_MODEL: 'deepseek-flash',
   SOP_AGENT_BASE_URL: 'https://api.deepseek.com/',
@@ -39,7 +45,36 @@ assert.equal(official.key, 'deepseek@https://api.deepseek.com');
 assert.equal(official.apiKeyEnv, 'DEEPSEEK_API_KEY');
 assert.equal(providerStandaloneWebSearchEnabled(official), true);
 assert.equal(agentProviderForModel('gemini-4-neon').id, 'gemini');
+try {
+  const { getAgentState, listAgentModels, setAgentModel } = await import('../server/creative-agent');
+  const dir = path.join(dataDir, 'agent-sessions');
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, 'legacy.json');
+  const messages = [{ id: 'm1', role: 'user', text: 'Previous turn', createdAt: new Date().toISOString() }];
+  await writeFile(file, JSON.stringify({
+    provider: official.key, model: 'deepseek-flash', effort: 'low', status: 'failed',
+    instructionsVersion: 'old', threadId: 'old-thread', messages,
+  }));
+  const restored = getAgentState('legacy');
+  assert.equal(restored.model, agentProvider.model);
+  assert.equal(restored.provider, agentProvider.key);
+  assert.equal(restored.effort, 'high');
+  assert.equal(restored.instructionsVersion, undefined);
+  assert.equal(restored.threadId, 'old-thread');
+  assert.deepEqual(restored.messages, messages);
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).model, agentProvider.model);
+  const models = await listAgentModels();
+  assert.deepEqual(models.filter(m => m.model.startsWith('deepseek')).map(m => m.model), [agentProvider.model]);
+  await setAgentModel('legacy', 'qwen4-max', 'low');
+  assert.equal(getAgentState('legacy').model, 'qwen4-max');
+  const selected = await setAgentModel('legacy', 'deepseek-flash', 'max');
+  assert.equal(selected.model, agentProvider.model);
+  assert.equal(selected.provider, agentProvider.key);
+  assert.equal(selected.effort, 'max');
+} finally {
+  await rm(dataDir, { recursive: true, force: true });
+}
 delete process.env.DEEPSEEK_API_KEY;
 assert(!availableAgentProviders().includes(official));
 assert.throws(() => agentProviderArgs(agentProviderForModel('deepseek-flash')), /DEEPSEEK_API_KEY/);
-console.log('Token Plan routing, catalog and credential isolation passed.');
+console.log('Token Plan routing, saved Flash sessions, catalog and credential isolation passed.');
